@@ -11,8 +11,11 @@ import pytest
 
 from jkbms2mqtt.config import Settings, flatten_options, load_settings
 from jkbms2mqtt.options_migration import (
+    FETCH_ATTEMPTS,
+    FETCH_DELAY_S,
     SUPERVISOR_INFO_URL,
     SUPERVISOR_OPTIONS_URL,
+    OptionsUnavailable,
     fetch_options,
     migrate,
     migrated_options,
@@ -180,8 +183,24 @@ class TestMigrate:
     def test_without_token_does_nothing(self) -> None:
         assert migrate(None) is None
 
-    def test_unreadable_options_do_nothing(self) -> None:
-        assert migrate("tok", lambda r: _Response(200, {})) is None
+    def test_unreadable_options_raise_after_retries(self) -> None:
+        sleeps: list[float] = []
+        with pytest.raises(OptionsUnavailable):
+            migrate("tok", lambda r: _Response(200, {}), sleeper=sleeps.append)
+        assert sleeps == [FETCH_DELAY_S] * (FETCH_ATTEMPTS - 1)
+
+    def test_a_later_attempt_succeeds(self) -> None:
+        calls = 0
+
+        def flaky(request: urllib.request.Request) -> _Response:
+            nonlocal calls
+            calls += 1
+            if calls < 3:
+                raise OSError("supervisor busy")
+            return _Response(200, {"data": {"options": {"bus": {}}}})
+
+        assert migrate("tok", flaky, sleeper=lambda s: None) is None
+        assert calls == 3
 
     def test_failed_save_still_uses_the_values(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.INFO)

@@ -79,12 +79,27 @@ SerialFactory = Callable[[str], _SerialPort]
 
 
 def _open_serial(path: str) -> _SerialPort:  # pragma: no cover - hardware
+    """Open ``path`` for receiving with RTS and DTR held low.
+
+    pyserial asserts RTS and DTR when it opens a port. On a USB-RS485 adapter
+    whose driver-enable follows RTS, that would drive the bus for as long as
+    the port is open. Configuring the port unopened and opening it with both
+    lines already low avoids that edge entirely.
+    """
     import serial  # type: ignore[import-untyped]
 
-    port: _SerialPort = serial.Serial(
-        path, baudrate=JK_BAUD_RATE, bytesize=8, parity="N", stopbits=1, timeout=SERIAL_POLL_S
-    )
-    return port
+    port = serial.Serial()
+    port.port = path
+    port.baudrate = JK_BAUD_RATE
+    port.bytesize = 8
+    port.parity = "N"
+    port.stopbits = 1
+    port.timeout = SERIAL_POLL_S
+    port.rts = False
+    port.dtr = False
+    port.open()
+    opened: _SerialPort = port
+    return opened
 
 
 async def serial_chunks(

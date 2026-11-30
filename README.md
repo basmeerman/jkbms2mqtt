@@ -93,7 +93,7 @@ lovelace:
 ```
 
 A **JK-BMS** dashboard appears in the sidebar — bank summary + a tile per pack,
-each linking to a detail page. Change `bms_ids` later and restart the add-on (with `auto`, a new pack is added by itself);
+each linking to a detail page. Change `bms_ids` later and restart the add-on (with `auto`, passive listening adds a new pack by itself; active polling finds it at the next start);
 the dashboard regenerates with no re-paste. Toggling a write tier needs no
 regeneration at all: each settings row follows the bridge's tier sensors.
 

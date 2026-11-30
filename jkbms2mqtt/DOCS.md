@@ -123,8 +123,10 @@ the groups automatically on the first start (logged as `options migration`).
 
 After Start, the log names the mode. In active polling it shows one `INFO`
 line per BMS with its model / FW version / serial, then steady-state polling
-output. In passive listening it shows `passive: found pack at bus address N`
-for every pack within about ten seconds.
+output. In passive listening it shows `passive: connected … (receive only)`;
+packs it discovers itself (`bms_ids: auto`, first run) log `passive: found pack
+at bus address N` within about ten seconds. Listed or remembered packs are
+announced at start and turn available as soon as their first frame arrives.
 
 From any host with `mosquitto_sub` (the HA Mosquitto add-on includes it):
 
@@ -222,9 +224,16 @@ procedure, with the evidence behind each setting, is in
 
 **What you get.** Per pack, every live value and every setting the master
 reads — the same entities as active polling. Not available, because the master
-never asks for them: model, hardware/software version and serial number
-(*Nameplate*), and temperature probes 3–5. These stay *unknown*; nothing is
-filled in with zeros.
+never asks for them or they lie outside its frames: model, hardware/software
+version and serial number (*Nameplate*), temperature probes 3–5, and the
+packed-bit switches (smart sleep, PCL module, timed stored data; hidden unless
+`debug_unverified_fields`). The add-on publishes these as *unknown*, replacing
+any value active polling left behind; nothing is filled in with zeros.
+
+**USB adapter.** If you listen through a USB RS485 adapter instead of a
+gateway, use one with automatic direction control. The add-on opens the port
+with RTS and DTR low, but an adapter whose transmitter follows RTS could still
+drive the bus if its driver behaves differently.
 
 **Settings are read-only.** Both write tiers are forced off: every control is
 greyed out, the dashboard says why, and a command sent over MQTT anyway is
@@ -233,9 +242,18 @@ if `passive_listening` is combined with `enable_basic_writes` or
 `enable_safety_writes`.
 
 **Freshness.** Each pack has its own availability: a pack that stops sending
-for `stale_after_s` goes *unavailable* while the others stay current. With
-`bank_completeness: strict` the bank totals then go unavailable too, rather
-than silently totalling fewer packs.
+for `stale_after_s` goes *unavailable* while the others stay current. After a
+restart every pack starts unavailable until its first frame (a few seconds),
+so a pack that died while the add-on was down never shows old values as
+current. With `bank_completeness: strict` the bank totals go unavailable
+while a pack is missing, rather than silently totalling fewer packs.
+
+**Remembered packs.** With `bms_ids: auto` the packs found are remembered, so
+the dashboard is complete straight after a restart. A remembered pack that
+stays silent for an hour is forgotten — dropped from the dashboard and the
+bank totals — and comes back by itself when it is heard again. Its entities
+stay (unavailable) until `clean_orphaned_discovery` removes them. A pack listed
+in `bms_ids` is never forgotten.
 
 ## Moving a pack to another address
 
@@ -268,11 +286,13 @@ change `bms_name_prefix`.
 Set `clean_orphaned_discovery: true` and restart the add-on. On startup it
 reads the retained discovery configs on the broker and clears the ones that
 belong to this bridge (its `discovery_prefix` and `bms_name_prefix`) for
-addresses it no longer serves — not in `bms_ids`, or, with `bms_ids: auto`, not
-among the packs it has found. Every cleared topic is logged. The packs you
-still poll are untouched. With `bms_ids: auto` in passive listening the cleanup
-waits until the add-on has found its packs once, so it never runs against an
-empty list; listing the packs makes it run immediately.
+addresses it no longer serves — not in `bms_ids`, or, with `bms_ids: auto` in
+passive listening, not among the packs it remembers. It runs before any pack is
+announced. Every cleared topic is logged. The packs you still poll are
+untouched. With `bms_ids: auto` the cleanup is careful: in active polling it is
+skipped altogether (one startup scan is no proof that a pack is gone), and in
+passive listening it waits until packs have been found once. List the packs in
+`bms_ids` to make it run.
 
 > **Why it is off by default.** Two bridges can share one broker. A pack this
 > instance does not poll may legitimately belong to the other one, and clearing

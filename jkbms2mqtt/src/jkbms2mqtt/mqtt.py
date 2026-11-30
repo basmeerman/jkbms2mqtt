@@ -633,6 +633,31 @@ def state_messages_from_live(
     return out
 
 
+# HA's MQTT sensor and binary_sensor turn this payload into "unknown"
+# (homeassistant/components/mqtt const.PAYLOAD_NONE).
+PAYLOAD_NONE = "None"
+
+
+def unknown_state_messages(
+    bms_name: str, *, live_fields: frozenset[str]
+) -> list[tuple[str, str]]:
+    """Retained ``None`` for every state the current source cannot provide.
+
+    Passive listening never sees device info, the packed-bit switches or the
+    ``live_fields`` beyond a native frame. Active polling may have left them
+    retained on the broker for the same ``BMS_<n>``; without this, Home
+    Assistant would keep showing those old values as current.
+    """
+    topics = [_state_topic(bms_name, e.topic_suffix) for e in FIXED_SENSORS]
+    topics += [_state_topic(bms_name, p.topic_suffix) for p in PACKED_BIT_ENTITIES]
+    topics += [
+        _state_topic(bms_name, e.topic_suffix)
+        for e in LIVE_SENSORS
+        if e.source_field in live_fields
+    ]
+    return [(topic, PAYLOAD_NONE) for topic in topics]
+
+
 def state_message_last_seen(bms_name: str, when: datetime) -> tuple[str, str]:
     """``(topic, payload)`` for the ``last_seen`` timestamp sensor.
 

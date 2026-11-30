@@ -35,6 +35,7 @@ from jkbms2mqtt.mqtt import (
     state_message_last_seen,
     state_messages_from_live,
     state_messages_from_settings,
+    unknown_state_messages,
 )
 from jkbms2mqtt.protocol.jk_modbus import (
     MAX_CELLS,
@@ -62,6 +63,10 @@ PacksChangedFn = Callable[[list[int]], None]
 
 # Status frames needed before an unlisted address becomes a pack.
 CONFIRM_FRAMES = 2
+# With bms_ids auto, a found pack that stays silent this long is forgotten:
+# dropped from the remembered set and the dashboard, so a removed pack does
+# not hold the bank totals unavailable forever. Heard again, it comes back.
+FORGET_AFTER_S = 3600.0
 
 REJECTION = (
     "write rejected: this bridge runs in passive_listening and never transmits "
@@ -98,18 +103,23 @@ class PassiveListener:
 
     # -- lifecycle -------------------------------------------------------------
 
-    async def start(self) -> None:
-        """Announce the packs that are expected before any frame arrives.
+    @property
+    def expected(self) -> list[int]:
+        """Packs expected before any traffic: listed, or remembered (auto)."""
+        return sorted(self.settings.bms_ids or self.known)
 
-        They stay as the broker last knew them until a frame proves them
-        current, or ``stale_after_s`` passes without one.
+    async def start(self) -> None:
+        """Announce the expected packs, as unavailable until a frame arrives.
+
+        Their retained availability may still say ``online`` from the last run;
+        a pack that died meanwhile must not show its old values as current.
         """
         self._started_at = self.monotonic()
-        expected = self.settings.bms_ids or self.known
-        for address in expected:
+        for address in self.expected:
             pack = self._pack(address)
             pack.confirmed = True
             await self._announce(pack)
+            await self.publish(pack_availability_topic(pack.bms_name), "offline", 1, True)
 
     def reset_stream(self) -> None:
         """The byte stream restarted (reconnect): drop any partial frame."""
@@ -191,14 +201,30 @@ class PassiveListener:
     # -- freshness -------------------------------------------------------------
 
     async def check_stale(self) -> None:
-        """Mark every confirmed pack without a recent frame as offline."""
+        """Mark every confirmed pack without a recent frame as offline.
+
+        With ``bms_ids: auto``, a pack silent for ``FORGET_AFTER_S`` is also
+        forgotten. A listed pack never is: the list is the user's statement.
+        """
         now = self.monotonic()
+        forgotten = False
         for pack in self._packs.values():
             if not pack.confirmed:
                 continue
             since = pack.last_frame if pack.last_frame is not None else self._started_at
             if now - since > self.settings.stale_after_s:
                 await self._set_online(pack, False)
+            if not self.settings.bms_ids and now - since > FORGET_AFTER_S:
+                pack.confirmed = False
+                pack.status_frames = 0
+                forgotten = True
+                logger.warning(
+                    "passive: %s silent for %.0f min; forgotten (it returns when heard "
+                    "again; clean_orphaned_discovery removes its entities)",
+                    pack.bms_name, FORGET_AFTER_S / 60,
+                )
+        if forgotten and self.on_packs_changed is not None:
+            self.on_packs_changed(self.packs)
 
     async def _set_online(self, pack: _Pack, online: bool) -> None:
         if pack.online is online:
@@ -253,6 +279,10 @@ class PassiveListener:
         ):
             topic, payload = render(message)
             await self.publish(topic, payload.decode(), 1, True)
+        for state_topic, none in unknown_state_messages(
+            pack.bms_name, live_fields=RT_FIELDS_BEYOND_NATIVE_FRAME
+        ):
+            await self.publish(state_topic, none, 1, True)
 
 
 # -- byte pump ------------------------------------------------------------------------

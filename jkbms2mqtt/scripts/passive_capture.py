@@ -150,7 +150,12 @@ def _open_tcp(host: str, port: int, timeout: float) -> tuple[ReceiveOnly, Callab
 def _open_serial(port: str, baud: int, timeout: float) -> tuple[ReceiveOnly, Callable[[], None]]:
     import serial  # pyserial, pulled in by pymodbus[serial]
 
-    ser = serial.Serial(port, baudrate=baud, bytesize=8, parity="N", stopbits=1, timeout=timeout)
+    # Opened with RTS and DTR already low: pyserial asserts both on open, and
+    # an adapter whose driver-enable follows RTS would then drive the bus.
+    ser = serial.Serial()
+    ser.port, ser.baudrate, ser.bytesize, ser.parity, ser.stopbits = port, baud, 8, "N", 1
+    ser.timeout, ser.rts, ser.dtr = timeout, False, False
+    ser.open()
 
     def recv(n: int) -> bytes:
         data: bytes = ser.read(max(1, min(n, ser.in_waiting or 1)))

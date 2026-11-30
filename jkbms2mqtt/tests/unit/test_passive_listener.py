@@ -19,6 +19,7 @@ import pytest
 from jkbms2mqtt.config import Settings, Topology
 from jkbms2mqtt.passive_listener import (
     CONFIRM_FRAMES,
+    FORGET_AFTER_S,
     INITIAL_BACKOFF_S,
     MAX_BACKOFF_S,
     REJECTION,
@@ -116,10 +117,15 @@ class TestReplayOfRecordedBus:
     async def test_fields_the_bus_does_not_carry_stay_unknown(self) -> None:
         listener, rec = _listener()
         await _replay(listener)
-        topics = set(rec.topics())
-        for missing in ("Probe_3_temp", "Probe_4_temp", "Probe_5_temp", "model", "sw", "serialnb"):
-            assert f"BMS_0/{missing}" not in topics
-        assert "BMS_0/Probe_1_temp" in topics
+        # Published once, retained, as HA's "None" (= unknown): it replaces
+        # whatever active polling may have left on the broker for BMS_<n>.
+        for missing in ("Probe_3_temp", "Probe_4_temp", "Probe_5_temp", "bms", "sw",
+                        "serialnb", "control/smart_sleep_switch"):
+            topic = f"BMS_0/{missing}"
+            assert rec.count(topic) == 1, topic
+            assert rec.last(topic) == "None"
+            assert all(r for t, _, _, r in rec.messages if t == topic)
+        assert rec.last("BMS_0/Probe_1_temp") != "None"
 
     async def test_never_publishes_a_command(self) -> None:
         listener, rec = _listener()
@@ -208,7 +214,8 @@ class TestFreshness:
         await listener.check_stale()
         await listener.check_stale()
         assert rec.last("BMS_2/availability") == "offline"
-        assert rec.count("BMS_2/availability") == 2  # online, then offline once
+        # offline at start, online on its first frame, offline once when stale
+        assert rec.count("BMS_2/availability") == 3
         assert rec.last("BMS_3/availability") == "online"
         assert "BMS_2 sent nothing" in caplog.text
         await listener.feed(_status(2))
@@ -231,6 +238,42 @@ class TestFreshness:
         clock.now += 100
         await listener.check_stale()
         assert rec.messages == []
+
+
+    async def test_expected_packs_start_offline(self) -> None:
+        listener, rec = _listener(known=[5, 3])
+        assert listener.expected == [3, 5]
+        await listener.start()
+        assert rec.last("BMS_3/availability") == "offline"
+        await listener.feed(_status(3))
+        assert rec.last("BMS_3/availability") == "online"
+
+    async def test_silent_found_pack_is_forgotten_and_can_return(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        clock = Clock()
+        changes: list[list[int]] = []
+        listener, _ = _listener(clock, known=[1, 2], on_packs_changed=changes.append)
+        await listener.start()
+        clock.now += 1800
+        await listener.feed(_status(2))
+        clock.now += FORGET_AFTER_S - 1700  # pack 1 silent > 1 h, pack 2 not
+        await listener.check_stale()
+        assert listener.packs == [2]
+        assert changes == [[2]]
+        assert "BMS_1 silent for 60 min; forgotten" in caplog.text
+        await listener.check_stale()
+        assert changes == [[2]]  # reported once
+        await listener.feed(_status(1) + _status(1))
+        assert listener.packs == [1, 2]
+
+    async def test_listed_pack_is_never_forgotten(self) -> None:
+        clock = Clock()
+        listener, _ = _listener(clock, settings=_settings(bms_ids=[1]))
+        await listener.start()
+        clock.now += FORGET_AFTER_S * 2
+        await listener.check_stale()
+        assert listener.packs == [1]
 
 
 class TestHomeAssistant:

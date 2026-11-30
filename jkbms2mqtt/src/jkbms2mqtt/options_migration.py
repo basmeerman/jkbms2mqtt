@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.request
 from collections.abc import Callable
 from typing import Any
@@ -32,6 +33,18 @@ logger = logging.getLogger(__name__)
 
 SUPERVISOR_OPTIONS_URL = "http://supervisor/addons/self/options"
 SUPERVISOR_INFO_URL = "http://supervisor/addons/self/info"
+
+# The Supervisor can be busy right after boot; try for about 15 s.
+FETCH_ATTEMPTS = 5
+FETCH_DELAY_S = 3.0
+
+
+class OptionsUnavailable(Exception):
+    """The stored options could not be read, so a migration cannot be ruled out.
+
+    ``/data/options.json`` may then hold only defaults where the user's 2.5.x
+    values belong; the caller decides whether it is safe to start.
+    """
 
 
 def migrated_options(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -101,18 +114,29 @@ def save_options(options: dict[str, Any], token: str, opener: Opener | None = No
     return ok
 
 
-def migrate(token: str | None, opener: Opener | None = None) -> dict[str, Any] | None:
-    """Migrate flat options if any are stored. Never raises.
+def migrate(
+    token: str | None,
+    opener: Opener | None = None,
+    sleeper: Callable[[float], None] = time.sleep,
+) -> dict[str, Any] | None:
+    """Migrate flat options if any are stored.
 
     Returns the grouped options this start must use — the user's own values —
     or None when there is nothing to migrate (or no Supervisor to ask), in
-    which case ``/data/options.json`` is current.
+    which case ``/data/options.json`` is current. Raises ``OptionsUnavailable``
+    when the Supervisor cannot be read after ``FETCH_ATTEMPTS`` tries.
     """
     if not token:
         return None
-    stored = fetch_options(token, opener)
+    stored = None
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        stored = fetch_options(token, opener)
+        if stored is not None:
+            break
+        if attempt < FETCH_ATTEMPTS:
+            sleeper(FETCH_DELAY_S)
     if stored is None:
-        return None
+        raise OptionsUnavailable("the Supervisor did not return the add-on's options")
     options = migrated_options(stored)
     if options is None:
         return None

@@ -65,6 +65,20 @@ async def scan_bus(client: ModbusClient, addresses: tuple[int, ...] = SCAN_ADDRE
     the next start (or list it in ``bms_ids``).
     """
     found: list[int] = []
+    # pymodbus logs every unanswered request as an error, and after a few in a
+    # row reconnects; for a scan of mostly absent addresses that is expected.
+    pymodbus_log = logging.getLogger("pymodbus")
+    level = pymodbus_log.level
+    pymodbus_log.setLevel(logging.CRITICAL)
+    try:
+        await _scan(client, addresses, found)
+    finally:
+        pymodbus_log.setLevel(level)
+    logger.info("scan: packs found at %s", found or "no address")
+    return found
+
+
+async def _scan(client: ModbusClient, addresses: tuple[int, ...], found: list[int]) -> None:
     for address in addresses:
         try:
             response = await client.read_holding_registers(
@@ -79,5 +93,3 @@ async def scan_bus(client: ModbusClient, addresses: tuple[int, ...] = SCAN_ADDRE
             logger.debug("scan: address %d answered with an error: %s", address, response)
             continue
         found.append(address)
-    logger.info("scan: packs found at %s", found or "no address")
-    return found

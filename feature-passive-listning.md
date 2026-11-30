@@ -178,12 +178,12 @@ De standaardwaarde wordt `auto`. Een expliciete lijst, zoals `"0,2,3,4,5,6"`, bl
 
 - Een adres wordt een pack na een geldig frame (checksum klopt en een ACK met dat adres volgt) in minstens twee cycli. Eén los frame maakt geen device aan.
 - Toewijzing gebeurt op het ACK-adres, niet op de laatst gestelde vraag. De capture van 30 november toont dat de eigen frames van master 0 direct volgen op een probe naar adres 15; toewijzen op de laatste vraag zou ze aan adres 15 geven.
-- Een pack dat verdwijnt wordt na `stale_after_s` onbeschikbaar. Het wordt niet verwijderd.
+- Een pack dat verdwijnt wordt na `stale_after_s` onbeschikbaar. **Implementatie 2.6.0 (na review):** een onthouden pack (`auto`) dat een uur zwijgt, wordt vergeten: uit `/data/known_packs.json`, het dashboard en de banktotalen, zodat een verwijderd pack de banktotalen niet blijvend onbeschikbaar houdt. Gehoord, keert het vanzelf terug. Een pack in `bms_ids` wordt nooit vergeten. Bij een start zijn alle verwachte packs eerst onbeschikbaar tot hun eerste frame.
 - Met een expliciete lijst worden frames van andere adressen genegeerd en eenmalig gelogd.
 
 **Actieve modus:**
 
-- Bij de start worden adressen 1–15 eenmalig afgetast met een korte time-out (0,5 s, zonder retries). **Implementatie 2.6.0:** geen periodieke herscan; een herscan zou de pollinglus seconden blokkeren. Antwoordt geen enkel adres, dan wordt elke 30 s opnieuw gescand. Een pack dat de scan mist, verschijnt bij de volgende start; voor een bank die altijd volledig moet zijn, staat de lijst in `bms_ids`. Gevonden packs worden onthouden in `/data/known_packs.json`.
+- Bij de start worden adressen 1–15 eenmalig afgetast met een korte time-out (0,5 s, zonder retries). **Implementatie 2.6.0:** geen periodieke herscan; een herscan zou de pollinglus seconden blokkeren. Antwoordt geen enkel adres, dan wordt elke 30 s opnieuw gescand. Een pack dat de scan mist, verschijnt bij de volgende start; voor een bank die altijd volledig moet zijn, staat de lijst in `bms_ids`. Met `auto` slaat actieve modus het opruimen van verweesde discovery over: één scan bewijst niet dat een pack weg is.
 - **Adres 0 wordt in actieve modus nooit bevraagd.** In Modbus RTU is 0 het broadcastadres: geen pack antwoordt, en een schrijfopdracht naar 0 bereikt alle packs tegelijk. Een expliciete `0` in `bms_ids` bij actieve modus wordt geweigerd.
 
 Validatie: geldige adressen zijn 0–15 in passieve modus en 1–15 in actieve modus; dubbele adressen worden geweigerd.
@@ -335,6 +335,7 @@ De add-on migreert daarom bij de eerste start, vóór de configuratie wordt gele
 2. De platte waarden worden naar hun groep verplaatst; `master_poll` wordt `active_polling`.
 3. Het resultaat wordt opgeslagen met `POST /addons/self/options`, zoals bashio `bashio::app.options` doet (bashio `lib/apps.sh`, commit `77665f10`). `hassio_api: true` is al ingesteld.
 4. Deze eerste start gebruikt direct de gemigreerde opties. Mislukt het opslaan, dan draait de add-on toch met de juiste waarden en vraagt de log om de configuratie één keer op te slaan.
+5. Kan de Supervisor na vijf pogingen (ca. 15 s) niet worden gelezen en bevat `/data/options.json` precies de standaardwaarden, dan weigert de add-on te starten: anders zou een geüpgradede installatie zonder melding met de standaardgateway en -broker draaien.
 
 `topology: active_polling` is de standaard; een gemigreerde installatie verandert niet stilzwijgend van modus.
 

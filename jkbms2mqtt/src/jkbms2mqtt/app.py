@@ -35,7 +35,7 @@ from jkbms2mqtt.mqtt import (
     render,
     tier_state_messages,
 )
-from jkbms2mqtt.options_migration import migrate
+from jkbms2mqtt.options_migration import OptionsUnavailable, migrate
 from jkbms2mqtt.packs import load_known_packs, save_known_packs, scan_bus
 from jkbms2mqtt.passive_listener import PassiveListener, pump
 from jkbms2mqtt.passive_source import chunks_for
@@ -128,6 +128,10 @@ async def _clean_orphaned_discovery(  # pragma: no cover - MQTT glue
         len(seen),
         len(removals),
     )
+    if removals:
+        # Let Home Assistant drop those entities before new discovery may claim
+        # their ids (moving a pack to a new address relies on this).
+        await asyncio.sleep(DISCOVERY_SETTLE_S)
 
 
 # A dropped broker connection ends the session; aiomqtt does not reconnect on
@@ -248,7 +252,15 @@ async def _run_session(  # pragma: no cover - top-level glue
         # configured. Must happen before the /set subscriptions below — see the
         # helper's docstring.
         if settings.clean_orphaned_discovery:
-            await _clean_orphaned_discovery(mqtt, settings, ids)
+            if settings.bms_ids:
+                await _clean_orphaned_discovery(mqtt, settings, ids)
+            else:
+                # One scan is no proof a pack is gone: a pack that missed it
+                # would lose its device, area and names in Home Assistant.
+                logger.info(
+                    "orphaned-discovery cleanup skipped: bms_ids is auto. List the "
+                    "packs in bms_ids to remove the entities of others"
+                )
 
         # Always subscribe to every /set topic. The write executor enforces tier
         # gating and publishes a structured error to <bms>/error if a user posts
@@ -339,16 +351,18 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             known=[] if settings.bms_ids else load_known_packs(),
             on_packs_changed=packs_changed,
         )
-        await listener.start()
 
+        # Before any pack is announced: a pack that moved to a new address
+        # must give up its old ids first, so the new device can take them.
         if settings.clean_orphaned_discovery:
-            if listener.packs:
-                await _clean_orphaned_discovery(mqtt, settings, listener.packs)
+            if listener.expected:
+                await _clean_orphaned_discovery(mqtt, settings, listener.expected)
             else:
                 logger.info(
                     "orphaned-discovery cleanup skipped: no pack known yet. It runs "
                     "on the next start, or list the packs in bms_ids"
                 )
+        await listener.start()
 
         # Every /set topic of every pack, so a write attempt is answered with a
         # rejection instead of silence.
@@ -395,7 +409,6 @@ async def _resolve_active_ids(  # pragma: no cover - top-level glue
         finally:
             scanner.close()
         if found:
-            save_known_packs(found)
             return found
         logger.warning("scan: no pack answered; scanning again in %.0f s", RESCAN_S)
         try:
@@ -500,7 +513,22 @@ def main() -> None:  # pragma: no cover - entrypoint
     logging.basicConfig(level=logging.INFO, force=True)
     # Before anything reads the options: a first start after upgrading from
     # 2.5.x must use the user's own values, which /data/options.json lacks.
-    migrated = migrate(os.environ.get("SUPERVISOR_TOKEN"))
+    try:
+        migrated = migrate(os.environ.get("SUPERVISOR_TOKEN"))
+    except OptionsUnavailable as exc:
+        settings = load_settings()
+        if settings == Settings():
+            # Exactly the shipped defaults: possibly an upgraded install whose
+            # own values the Supervisor would not hand over. Starting would
+            # point at the default gateway and broker; refuse instead.
+            logger.error(
+                "cannot start: %s, and /data/options.json holds only defaults. "
+                "Restart the add-on; if this persists, open its Configuration "
+                "tab, check the values and save.", exc,
+            )
+            raise SystemExit(1) from exc
+        logger.warning("options migration not checked (%s); using /data/options.json", exc)
+        migrated = None
     settings = load_settings(options=migrated)
     configure_logging(settings)
     asyncio.run(run(settings))
