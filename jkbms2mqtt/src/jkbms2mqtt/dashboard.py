@@ -34,6 +34,7 @@ import yaml
 
 from jkbms2mqtt.entities import (
     BRIDGE_DEVICE_NAME,
+    BRIDGE_MODE_NAME,
     BRIDGE_SENSORS,
     CELL_STATS_SENSORS,
     FIXED_SENSORS,
@@ -629,8 +630,30 @@ def _diagnostics_section(n: int) -> dict:
                 {"entity": sensor(n, "serial_number"), "name": "Serial number"},
             ],
         },
+        _when_passive({
+            "type": "markdown",
+            "content": _Block(
+                "Not available in passive listening: the JK master never asks\n"
+                "its packs for this, so it never appears on the bus.\n"
+            ),
+        }),
     ]
     return {"type": "grid", "cards": cards}
+
+
+# The bridge's operating-mode sensor: device "jkbms2mqtt" + entity "Mode".
+MODE_SENSOR = f"sensor.{BRIDGE_DEVICE_NAME}_{_ha_slugify(BRIDGE_MODE_NAME)}"
+
+
+def _when_passive(card: dict) -> dict:
+    """Show ``card`` only while the bridge runs in passive listening."""
+    return {
+        "type": "conditional",
+        "conditions": [
+            {"condition": "state", "entity": MODE_SENSOR, "state": "passive_listening"}
+        ],
+        "card": card,
+    }
 
 
 def _tier_sensor(tier: WriteTier) -> str:
@@ -685,8 +708,14 @@ def _controls_section(n: int) -> dict:
         f"- Safety thresholds: `{_tier_sensor(WriteTier.SAFETY)}`\n\n"
         "⚠️ Safety thresholds can damage cells or cause a fire if set wrong.\n"
     )
+    passive = _Block(
+        "**Passive listening — settings are read-only.** The bridge only listens\n"
+        "to the JK master's bus and never transmits. Change settings in the JK\n"
+        "app or on the master.\n"
+    )
     cards = [
         _heading("Controls", icon="mdi:tune"),
+        _when_passive({"type": "markdown", "content": passive}),
         {"type": "markdown", "content": note},
         {"type": "entities", "title": "Basic settings",
          "entities": rows(BASIC_SWITCHES + BASIC_NUMBERS)},
@@ -760,6 +789,24 @@ def _numeric_agg(ids: list[int], object_id: str, reducer: str) -> _Block:
     )
 
 
+def _all_reporting(ids: list[int], object_id: str) -> _Block:
+    """Availability template: true only when every pack has a current value.
+
+    ``bank_completeness: strict``. A pack that stops reporting is unavailable
+    (its availability topic, or the bridge's), so a total over the others
+    would silently be a total over fewer packs.
+    """
+    ents = _entity_list(ids, object_id)
+    return _Block(
+        "{% set ns = namespace(n=0) %}\n"
+        f"{{% for e in {ents} %}}\n"
+        "  {% if states(e) not in ['', 'unknown', 'unavailable'] %}"
+        "{% set ns.n = ns.n + 1 %}{% endif %}\n"
+        "{% endfor %}\n"
+        f"{{{{ ns.n == {len(ids)} }}}}\n"
+    )
+
+
 def _pairs(ids: list[int], object_id: str) -> str:
     """Jinja list of ``[bms_id, entity_id]`` pairs, for argmin/argmax loops."""
     return "[" + ", ".join(f"[{n}, '{sensor(n, object_id)}']" for n in ids) + "]"
@@ -796,9 +843,16 @@ def _alarming_bms(ids: list[int]) -> _Block:
     )
 
 
-def aggregates_package(ids: list[int]) -> dict:
+def aggregates_package(ids: list[int], *, strict: bool = True) -> dict:
+    """Bank template sensors over ``ids``.
+
+    ``strict`` (``bank_completeness: strict``): a total is unavailable unless
+    every pack reports, and the alarm sensor is unavailable — not "off" — when
+    no pack alarms but one cannot be read. A reported alarm is always "on".
+    ``strict=False`` totals whichever packs report.
+    """
     alarm_list = _entity_list(ids, "alarms")
-    return {
+    package: dict = {
         "template": [
             {
                 "binary_sensor": [
@@ -852,6 +906,37 @@ def aggregates_package(ids: list[int]) -> dict:
             }
         ]
     }
+    if strict:
+        block = package["template"][0]
+        for entry in block["sensor"]:
+            source = _STRICT_SOURCE[entry["unique_id"]]
+            entry["availability"] = _all_reporting(ids, source)
+        (alarm,) = block["binary_sensor"]
+        # A pack with no alarm publishes an empty alarm list, which Home
+        # Assistant may show as "unknown"; whether the pack reports at all is
+        # judged by its pack voltage instead.
+        voltages = _entity_list(ids, "total_voltage")
+        alarm["availability"] = _Block(
+            "{% set ns = namespace(active=false, n=0) %}\n"
+            f"{{% for e in {alarm_list} %}}\n"
+            f"  {{% if states(e) not in {EMPTIES} %}}{{% set ns.active = true %}}{{% endif %}}\n"
+            "{% endfor %}\n"
+            f"{{% for e in {voltages} %}}\n"
+            "  {% if states(e) not in ['', 'unknown', 'unavailable'] %}"
+            "{% set ns.n = ns.n + 1 %}{% endif %}\n"
+            "{% endfor %}\n"
+            f"{{{{ ns.active or ns.n == {len(ids)} }}}}\n"
+        )
+    return package
+
+
+# Which per-pack sensor each bank sensor is built from, for its availability.
+_STRICT_SOURCE = {
+    "jkbms_bank_total_power_w": "total_power",
+    "jkbms_bank_total_current_a": "total_current",
+    "jkbms_bank_min_soc": "soc_percentage",
+    "jkbms_bank_max_temp": "mos_temp",
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -929,8 +1014,8 @@ def verify_template(ids: list[int], cells: dict[int, int]) -> str:
 def parse_ids(raw: str) -> list[int]:
     ids = [int(p.strip()) for p in raw.split(",") if p.strip()]
     for i in ids:
-        if not 1 <= i <= 15:
-            raise SystemExit(f"bms id {i} out of range (1..15)")
+        if not 0 <= i <= 15:
+            raise SystemExit(f"bms id {i} out of range (0..15)")
     return ids
 
 
@@ -979,19 +1064,22 @@ def write_files(
     dashboard_path: Path,
     package_path: Path,
     verify_path: Path | None = None,
+    strict: bool = True,
 ) -> None:
     """Render the dashboard + package (+ optional probe) and write them to disk."""
     header = _header(ids, cells)
     dashboard_path.parent.mkdir(parents=True, exist_ok=True)
     dashboard_path.write_text(header + dump_yaml(build_dashboard(ids, cells)))
     package_path.parent.mkdir(parents=True, exist_ok=True)
-    package_path.write_text(header + dump_yaml(aggregates_package(ids)))
+    package_path.write_text(header + dump_yaml(aggregates_package(ids, strict=strict)))
     if verify_path is not None:
         verify_path.parent.mkdir(parents=True, exist_ok=True)
         verify_path.write_text(verify_template(ids, cells))
 
 
-def install(config_dir: Path, ids: list[int], cells: dict[int, int]) -> tuple[Path, Path]:
+def install(
+    config_dir: Path, ids: list[int], cells: dict[int, int], *, strict: bool = True
+) -> tuple[Path, Path]:
     """Write the auto-install dashboard + package into the HA config dir.
 
     Files land under ``<config>/jkbms2mqtt/`` so the one-time
@@ -1002,7 +1090,7 @@ def install(config_dir: Path, ids: list[int], cells: dict[int, int]) -> tuple[Pa
     package_path = base / "packages" / "jkbms_aggregates.yaml"
     write_files(
         ids=ids, cells=cells,
-        dashboard_path=dashboard_path, package_path=package_path,
+        dashboard_path=dashboard_path, package_path=package_path, strict=strict,
     )
     return dashboard_path, package_path
 
@@ -1011,7 +1099,7 @@ def main(default_dir: Path | None = None) -> int:
     here = default_dir if default_dir is not None else Path.cwd()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bms-ids", default="1,2,3,4,5,6",
-                    help="comma-separated slave ids (1..15), e.g. 1,3,7")
+                    help="comma-separated bus addresses (0..15), e.g. 0,2,3")
     ap.add_argument("--cells", default="16",
                     help="cells per pack: '16' or per-id '1=16,3=8,7=24'")
     ap.add_argument("--out", default=str(here / "out" / "jkbms2mqtt-dashboard.yaml"))

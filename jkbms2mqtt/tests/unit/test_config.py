@@ -8,11 +8,15 @@ from pathlib import Path
 import pytest
 
 from jkbms2mqtt.config import (
+    LEGACY_KEYS,
+    OPTION_GROUPS,
+    BankCompleteness,
     LogLevel,
     Settings,
     Topology,
     Transport,
     _coerce_env_value,
+    flatten_options,
     load_settings,
 )
 
@@ -21,8 +25,10 @@ class TestTransportCombos:
     def test_default_construct(self) -> None:
         s = Settings()
         assert s.transport is Transport.TCP_GATEWAY
-        assert s.bms_ids == [1]
-        assert s.topology is Topology.MASTER_POLL
+        assert s.bms_ids == []
+        assert s.auto_discover
+        assert s.topology is Topology.ACTIVE_POLLING
+        assert not s.passive
         assert s.log_level is LogLevel.INFO
         assert s.mqtt_host == "core-mosquitto.local.hass.io"
 
@@ -40,17 +46,21 @@ class TestTransportCombos:
 
 
 class TestBmsIds:
-    def test_empty_list_rejected(self) -> None:
-        with pytest.raises(ValueError, match="at least one"):
-            Settings(bms_ids=[])
+    def test_empty_list_means_auto(self) -> None:
+        assert Settings(bms_ids=[]).auto_discover
 
     def test_duplicates_rejected(self) -> None:
         with pytest.raises(ValueError, match="duplicates"):
             Settings(bms_ids=[1, 2, 2])
 
-    def test_zero_rejected(self) -> None:
-        with pytest.raises(ValueError):
+    def test_zero_rejected_in_active_polling(self) -> None:
+        with pytest.raises(ValueError, match="broadcast"):
             Settings(bms_ids=[0])
+
+    def test_zero_accepted_in_passive_listening(self) -> None:
+        s = Settings(topology=Topology.PASSIVE_LISTENING, bms_ids=[0, 2, 3])
+        assert s.bms_ids == [0, 2, 3]
+        assert not s.auto_discover
 
     def test_above_15_rejected(self) -> None:
         with pytest.raises(ValueError):
@@ -76,9 +86,9 @@ class TestBmsIds:
         s = Settings(bms_ids="3")  # type: ignore[arg-type]
         assert s.bms_ids == [3]
 
-    def test_empty_string_rejected(self) -> None:
-        with pytest.raises(ValueError, match="at least one"):
-            Settings(bms_ids="")  # type: ignore[arg-type]
+    @pytest.mark.parametrize("value", ["", "auto", " AUTO "])
+    def test_auto_strings(self, value: str) -> None:
+        assert Settings(bms_ids=value).auto_discover  # type: ignore[arg-type]
 
     def test_string_with_invalid_int_rejected(self) -> None:
         with pytest.raises(ValueError):
@@ -87,6 +97,87 @@ class TestBmsIds:
     def test_string_out_of_range_rejected(self) -> None:
         with pytest.raises(ValueError):
             Settings(bms_ids="1,2,99")  # type: ignore[arg-type]
+
+
+class TestTopology:
+    def test_legacy_master_poll_is_active_polling(self) -> None:
+        s = Settings(topology="master_poll")  # type: ignore[arg-type]
+        assert s.topology is Topology.ACTIVE_POLLING
+
+    def test_passive_listening(self) -> None:
+        s = Settings(topology="passive_listening")  # type: ignore[arg-type]
+        assert s.passive
+
+    @pytest.mark.parametrize("tier", ["enable_basic_writes", "enable_safety_writes"])
+    def test_passive_refuses_writes(self, tier: str) -> None:
+        with pytest.raises(ValueError, match="never transmits"):
+            Settings(topology=Topology.PASSIVE_LISTENING, **{tier: True})
+
+    def test_unknown_topology_rejected(self) -> None:
+        with pytest.raises(ValueError):
+            Settings(topology="sniff")  # type: ignore[arg-type]
+
+    def test_non_string_topology_rejected(self) -> None:
+        with pytest.raises(ValueError):
+            Settings(topology=3)  # type: ignore[arg-type]
+
+    def test_stale_after_range(self) -> None:
+        assert Settings().stale_after_s == 15.0
+        with pytest.raises(ValueError):
+            Settings(stale_after_s=1.0)
+
+
+class TestGroupedOptions:
+    def test_groups_map_onto_fields(self) -> None:
+        flat = flatten_options({
+            "connection": {"transport": "usb_serial", "serial_device": "/dev/ttyACM0",
+                           "gateway_host": "h", "gateway_port": 4196},
+            "bus": {"topology": "passive_listening", "bms_ids": "auto", "bms_name_prefix": "BMS"},
+            "mqtt": {"host": "broker", "port": 1884, "user": "u", "password": "p",
+                     "discovery_prefix": "ha", "ha_status_topic": ""},
+            "passive_listening": {"stale_after_s": 20},
+            "home_assistant": {"bank_completeness": "partial"},
+            "diagnostics": {"log_level": "debug"},
+        })
+        s = Settings.model_validate(flat)
+        assert s.jkbms_path == "/dev/ttyACM0"
+        assert s.mqtt_host == "broker"
+        assert s.mqtt_port == 1884
+        assert s.gateway_port == 4196
+        assert s.passive
+        assert s.stale_after_s == 20
+        assert s.bank_completeness is BankCompleteness.PARTIAL
+        assert s.log_level is LogLevel.DEBUG
+
+    def test_flat_key_wins_over_group_default(self) -> None:
+        # First start after upgrading: HA has filled the new groups with their
+        # defaults while the user's own value is still under the old flat key.
+        flat = flatten_options({
+            "gateway_host": "192.168.8.153",
+            "connection": {"gateway_host": "192.168.1.100"},
+        })
+        assert flat["gateway_host"] == "192.168.8.153"
+
+    def test_unknown_option_in_group_rejected(self) -> None:
+        with pytest.raises(ValueError, match="unknown option"):
+            flatten_options({"mqtt": {"hostname": "x"}})
+
+    def test_non_dict_group_value_is_ignored_then_rejected_by_model(self) -> None:
+        flat = flatten_options({"mqtt": "not a group"})
+        assert flat == {"mqtt": "not a group"}
+        with pytest.raises(ValueError):
+            Settings.model_validate(flat)
+
+    def test_every_field_belongs_to_exactly_one_group(self) -> None:
+        fields = [f for g in OPTION_GROUPS.values() for f in g.values()]
+        assert len(fields) == len(set(fields))
+        assert set(fields) == set(Settings.model_fields)
+        assert set(fields) == LEGACY_KEYS
+
+    def test_load_settings_reads_grouped_options(self, tmp_path: Path) -> None:
+        opts = tmp_path / "options.json"
+        opts.write_text(json.dumps({"bus": {"bms_ids": "2,3"}}))
+        assert load_settings(options_path=opts, env={}).bms_ids == [2, 3]
 
 
 class TestNumericRanges:

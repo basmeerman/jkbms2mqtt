@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from jkbms2mqtt.entities import PACKED_BIT_ENTITIES, WRITABLE_ENTITIES
 from jkbms2mqtt.mqtt import (
     build_discovery_messages,
+    pack_availability_topic,
     render,
     state_message_last_seen,
     state_messages_from_live,
@@ -160,6 +161,9 @@ class BmsRunner:
         ):
             topic, payload = render(msg)
             await self.publish(topic, payload.decode(), 1, True)
+        # Active polling keeps every configured pack available; a failing
+        # poll shows as an ageing ``last_seen`` instead, as before 2.6.
+        await self.publish(pack_availability_topic(self.bms_name), "online", 1, True)
         self._discovery_announced = True
 
     async def poll_loop(self) -> None:

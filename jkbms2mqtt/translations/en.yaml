@@ -1,0 +1,122 @@
+configuration:
+  connection:
+    name: Connection
+    description: How the add-on reaches the RS485 bus.
+    fields:
+      transport:
+        name: Transport
+        description: >-
+          tcp_gateway = an RS485-to-Ethernet gateway in transparent mode;
+          usb_serial = a USB RS485 adapter on the Home Assistant host.
+      gateway_host:
+        name: Gateway host
+        description: IP address or host name of the gateway (tcp_gateway only).
+      gateway_port:
+        name: Gateway port
+        description: TCP port of the gateway (tcp_gateway only).
+      serial_device:
+        name: Serial device
+        description: Path of the USB RS485 adapter, e.g. /dev/ttyUSB0 (usb_serial only).
+  bus:
+    name: BMS bus
+    description: Operating mode and which packs to serve.
+    fields:
+      topology:
+        name: Operating mode
+        description: >-
+          active_polling = this add-on is the bus master, polls the packs and may
+          write settings. passive_listening = a JK master (address 0) polls the
+          packs; this add-on only listens and never transmits, so settings are
+          read-only.
+      bms_ids:
+        name: BMS addresses
+        description: >-
+          "auto" to find the packs (active polling scans 1-15 at startup; passive
+          listening adds every pack it hears), or a comma-separated list of bus
+          addresses such as 0,2,3,4,5,6. Address 0 is a JK master and only works
+          in passive_listening.
+      bms_name_prefix:
+        name: Device name prefix
+        description: Packs are named "<prefix>_<address>", e.g. BMS_0.
+  active_polling:
+    name: Active polling
+    description: Only used in active_polling. Ignored in passive_listening.
+    fields:
+      poll_interval_s:
+        name: Poll interval (s)
+        description: Pause between two polls of the same pack.
+      min_frame_gap_ms:
+        name: Minimum frame gap (ms)
+        description: Silence enforced between Modbus frames. 50 ms suits JK PB packs.
+      enable_basic_writes:
+        name: Allow basic setting writes
+        description: Make operational settings (switches, balancing, SoC voltages) editable.
+      enable_safety_writes:
+        name: Allow safety setting writes
+        description: >-
+          Make protection thresholds editable. Wrong values can damage cells or
+          cause a fire.
+  passive_listening:
+    name: Passive listening
+    description: Only used in passive_listening. Ignored in active_polling.
+    fields:
+      stale_after_s:
+        name: Mark pack unavailable after (s)
+        description: >-
+          A pack that sends nothing valid for this long is shown as unavailable.
+          The JK master polls every pack about every 5 s.
+  mqtt:
+    name: MQTT
+    description: The MQTT broker Home Assistant uses.
+    fields:
+      host:
+        name: Broker host
+        description: Host name of the MQTT broker.
+      port:
+        name: Broker port
+        description: Port of the MQTT broker.
+      user:
+        name: Broker user
+        description: User name, if the broker needs one.
+      password:
+        name: Broker password
+        description: Password, if the broker needs one.
+      discovery_prefix:
+        name: Discovery prefix
+        description: Home Assistant's MQTT discovery prefix.
+      ha_status_topic:
+        name: Home Assistant status topic
+        description: >-
+          Home Assistant's birth topic; when it says "online" the add-on re-sends
+          everything. Empty disables this.
+  home_assistant:
+    name: Home Assistant
+    description: Dashboard and entity housekeeping.
+    fields:
+      install_dashboard:
+        name: Install dashboard
+        description: Write the JK-BMS dashboard and bank sensors into the Home Assistant config folder.
+      dashboard_cells:
+        name: Cells per pack on dashboard
+        description: Cell rows shown per pack.
+      clean_orphaned_discovery:
+        name: Remove orphaned entities
+        description: At startup, remove entities of packs this add-on no longer serves.
+      bank_completeness:
+        name: Bank totals when a pack is missing
+        description: >-
+          strict = bank totals become unavailable while any pack is missing;
+          partial = total the packs that report.
+  diagnostics:
+    name: Diagnostics
+    description: Logging and troubleshooting.
+    fields:
+      log_level:
+        name: Log level
+        description: Amount of detail in the add-on log.
+      debug_unverified_fields:
+        name: Publish unverified fields
+        description: Also publish fields whose position has not been confirmed on real hardware.
+      recording_enabled:
+        name: Record transactions
+        description: Log every Modbus transaction (active_polling only).

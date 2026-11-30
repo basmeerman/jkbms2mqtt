@@ -1,6 +1,6 @@
 ---
 name: jkbms2mqtt
-version: "2.5.2"
+version: "2.6.0"
 slug: jkbms2mqtt
 description: JK-BMS to MQTT bridge using the standard RS485 Modbus V1.0 / V1.1 protocol
 url: https://github.com/basmeerman/jkbms2mqtt
@@ -26,61 +26,82 @@ map:
 
 # Every option below has a default. None are nullable / optional — that's
 # what suppresses the "Show unused optional configuration options" toggle in
-# the HA Configuration tab.
+# the HA Configuration tab. Options are grouped (one level deep, the maximum
+# the Supervisor supports for a dict); translations/en.yaml gives each group
+# and option its label and description. 2.5.x flat options are migrated into
+# these groups on the first start (src/jkbms2mqtt/options_migration.py).
 options:
-  transport: tcp_gateway
-  gateway_host: 192.168.1.100
-  gateway_port: 502
-  jkbms_path: /dev/ttyUSB0
-  bms_ids: "1"
-  topology: master_poll
-  poll_interval_s: 5.0
-  min_frame_gap_ms: 50
-  mqtt_host: core-mosquitto.local.hass.io
-  mqtt_port: 1883
-  mqtt_user: ""
-  mqtt_password: ""
-  discovery_prefix: homeassistant
-  bms_name_prefix: BMS
-  ha_status_topic: homeassistant/status
-  enable_basic_writes: false
-  enable_safety_writes: false
-  debug_unverified_fields: false
-  log_level: info
-  recording_enabled: false
-  install_dashboard: true
-  dashboard_cells: 16
-  clean_orphaned_discovery: false
+  connection:
+    transport: tcp_gateway
+    gateway_host: 192.168.1.100
+    gateway_port: 502
+    serial_device: /dev/ttyUSB0
+  bus:
+    topology: active_polling
+    bms_ids: auto
+    bms_name_prefix: BMS
+  active_polling:
+    poll_interval_s: 5.0
+    min_frame_gap_ms: 50
+    enable_basic_writes: false
+    enable_safety_writes: false
+  passive_listening:
+    stale_after_s: 15.0
+  mqtt:
+    host: core-mosquitto.local.hass.io
+    port: 1883
+    user: ""
+    password: ""
+    discovery_prefix: homeassistant
+    ha_status_topic: homeassistant/status
+  home_assistant:
+    install_dashboard: true
+    dashboard_cells: 16
+    clean_orphaned_discovery: false
+    bank_completeness: strict
+  diagnostics:
+    log_level: info
+    debug_unverified_fields: false
+    recording_enabled: false
 
 schema:
-  transport: list(tcp_gateway|usb_serial)
-  gateway_host: str
-  gateway_port: port
-  jkbms_path: str
-  # Comma-separated list of slave IDs in 1..15. The regex permits whitespace
-  # around commas so "1, 2, 3" works.
-  bms_ids: match(^\s*\d+(\s*,\s*\d+)*\s*$)
-  topology: list(master_poll)
-  poll_interval_s: float(1,60)
-  # Silent interval between Modbus frames. RTU needs a gap; without one the BMS
-  # ignores the request and only pymodbus's retry succeeds, costing ~3 s per
-  # read. 35 ms is the measured threshold on PB2A16S20P; 50 ms leaves margin.
-  min_frame_gap_ms: int(0,500)
-  mqtt_host: str
-  mqtt_port: port
-  mqtt_user: str
-  mqtt_password: password
-  discovery_prefix: str
-  bms_name_prefix: str
-  # Home Assistant's birth/will topic. "online" here means HA restarted, so the
-  # bridge re-announces discovery and re-sends all retained state. Separate
-  # from discovery_prefix in HA's own settings. Empty disables it.
-  ha_status_topic: str
-  enable_basic_writes: bool
-  enable_safety_writes: bool
-  debug_unverified_fields: bool
-  log_level: list(debug|info|warning|error)
-  recording_enabled: bool
-  install_dashboard: bool
-  dashboard_cells: int(1,32)
-  clean_orphaned_discovery: bool
+  connection:
+    transport: list(tcp_gateway|usb_serial)
+    gateway_host: str
+    gateway_port: port
+    serial_device: str
+  bus:
+    topology: list(active_polling|passive_listening)
+    # "auto", or comma-separated bus addresses 0..15 (whitespace around commas
+    # allowed). Address 0 only in passive_listening — checked at startup.
+    bms_ids: match(^\s*(auto|\d+(\s*,\s*\d+)*)\s*$)
+    bms_name_prefix: str
+  active_polling:
+    poll_interval_s: float(1,60)
+    # Silent interval between Modbus frames. RTU needs a gap; without one the
+    # BMS ignores the request and only pymodbus's retry succeeds, costing ~3 s
+    # per read. 35 ms is the measured threshold on PB2A16S20P; 50 ms leaves margin.
+    min_frame_gap_ms: int(0,500)
+    enable_basic_writes: bool
+    enable_safety_writes: bool
+  passive_listening:
+    stale_after_s: float(5,600)
+  mqtt:
+    host: str
+    port: port
+    user: str
+    password: password
+    discovery_prefix: str
+    # Home Assistant's birth/will topic. "online" here means HA restarted, so
+    # the bridge re-announces discovery and re-sends all retained state.
+    # Separate from discovery_prefix in HA's own settings. Empty disables it.
+    ha_status_topic: str
+  home_assistant:
+    install_dashboard: bool
+    dashboard_cells: int(1,32)
+    clean_orphaned_discovery: bool
+    bank_completeness: list(strict|partial)
+  diagnostics:
+    log_level: list(debug|info|warning|error)
+    debug_unverified_fields: bool
+    recording_enabled: bool

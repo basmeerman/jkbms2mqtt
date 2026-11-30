@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 JK_BAUD_RATE = 115200
 DEFAULT_TIMEOUT_S = 3.0
+DEFAULT_RETRIES = 3  # pymodbus's own default
 
 INITIAL_BACKOFF_S = 1.0
 MAX_BACKOFF_S = 30.0
@@ -119,11 +120,18 @@ class FrameGapClient:
 ModbusClient = AsyncModbusTcpClient | AsyncModbusSerialClient | FrameGapClient
 
 
-def build_client(settings: Settings) -> ModbusClient:
+def build_client(
+    settings: Settings,
+    *,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+    retries: int = DEFAULT_RETRIES,
+) -> ModbusClient:
     """Construct a pymodbus async client matching ``settings.transport``.
 
     Both client types use ``FramerType.RTU`` — RTU on raw serial, and RTU-over-
     TCP for the typical pass-through gateway (Elfin EW10/EW11, Waveshare, etc.).
+    The bus scan of ``bms_ids: auto`` builds a second, short-lived client with
+    a short timeout and no retries, so absent addresses cost little.
     """
     inner: AsyncModbusTcpClient | AsyncModbusSerialClient
     if settings.transport == "tcp_gateway":
@@ -136,7 +144,8 @@ def build_client(settings: Settings) -> ModbusClient:
             host=settings.gateway_host,
             port=settings.gateway_port,
             framer=FramerType.RTU,
-            timeout=DEFAULT_TIMEOUT_S,
+            timeout=timeout_s,
+            retries=retries,
         )
     else:
         logger.info("Building USB-serial client (port=%s)", settings.jkbms_path)
@@ -147,7 +156,8 @@ def build_client(settings: Settings) -> ModbusClient:
             parity="N",
             stopbits=1,
             framer=FramerType.RTU,
-            timeout=DEFAULT_TIMEOUT_S,
+            timeout=timeout_s,
+            retries=retries,
         )
     logger.info("Enforcing a %d ms minimum gap between Modbus frames",
                 settings.min_frame_gap_ms)
