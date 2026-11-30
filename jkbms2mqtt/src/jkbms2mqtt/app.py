@@ -324,7 +324,7 @@ SCAN_TIMEOUT_S = 0.5
 
 
 async def _run_passive_session(  # pragma: no cover - top-level glue
-    settings: Settings, shutdown_event: asyncio.Event
+    settings: Settings, shutdown_event: asyncio.Event, *, first: bool
 ) -> None:
     """One MQTT connection's lifetime in passive listening.
 
@@ -339,6 +339,8 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             await mqtt.publish(topic, payload=payload, qos=qos, retain=retain)
 
         def packs_changed(ids: list[int]) -> None:
+            if not ids:
+                return  # never shrink to nothing; see PassiveListener.check_stale
             if settings.auto_discover:
                 save_known_packs(ids)
             if settings.install_dashboard:
@@ -350,6 +352,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             monotonic=time.monotonic,
             known=[] if settings.bms_ids else load_known_packs(),
             on_packs_changed=packs_changed,
+            start_offline=first,
         )
 
         # Before any pack is announced: a pack that moved to a new address
@@ -456,9 +459,14 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
         initial = settings.bms_ids or load_known_packs()
         if settings.install_dashboard and initial:
             _install_dashboard(settings, initial)
-        await _run_with_backoff(
-            lambda: _run_passive_session(settings, shutdown_event), shutdown_event
-        )
+        sessions = 0
+
+        async def session() -> None:
+            nonlocal sessions
+            sessions += 1
+            await _run_passive_session(settings, shutdown_event, first=sessions == 1)
+
+        await _run_with_backoff(session, shutdown_event)
         return
 
     logger.info("mode: active_polling")

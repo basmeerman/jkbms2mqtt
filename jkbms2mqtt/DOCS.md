@@ -250,7 +250,8 @@ while a pack is missing, rather than silently totalling fewer packs.
 
 **Remembered packs.** With `bms_ids: auto` the packs found are remembered, so
 the dashboard is complete straight after a restart. A remembered pack that
-stays silent for an hour is forgotten — dropped from the dashboard and the
+stays silent for an hour while the other packs keep reporting is forgotten —
+dropped from the dashboard and the
 bank totals — and comes back by itself when it is heard again. Its entities
 stay (unavailable) until `clean_orphaned_discovery` removes them. A pack listed
 in `bms_ids` is never forgotten.

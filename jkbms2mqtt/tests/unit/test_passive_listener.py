@@ -220,7 +220,7 @@ class TestFreshness:
         assert "BMS_2 sent nothing" in caplog.text
         await listener.feed(_status(2))
         assert rec.last("BMS_2/availability") == "online"
-        assert "BMS_2 is reporting again" in caplog.text
+        assert "BMS_2 is reporting" in caplog.text
 
     async def test_expected_pack_never_heard_goes_offline(self) -> None:
         clock = Clock()
@@ -255,9 +255,8 @@ class TestFreshness:
         changes: list[list[int]] = []
         listener, _ = _listener(clock, known=[1, 2], on_packs_changed=changes.append)
         await listener.start()
-        clock.now += 1800
-        await listener.feed(_status(2))
-        clock.now += FORGET_AFTER_S - 1700  # pack 1 silent > 1 h, pack 2 not
+        clock.now += FORGET_AFTER_S + 1  # pack 1 silent > 1 h ...
+        await listener.feed(_status(2))  # ... while pack 2 shows the bus works
         await listener.check_stale()
         assert listener.packs == [2]
         assert changes == [[2]]
@@ -266,6 +265,31 @@ class TestFreshness:
         assert changes == [[2]]  # reported once
         await listener.feed(_status(1) + _status(1))
         assert listener.packs == [1, 2]
+
+    async def test_outage_of_the_whole_bus_forgets_nothing(self) -> None:
+        clock = Clock()
+        changes: list[list[int]] = []
+        listener, _ = _listener(clock, known=[1, 2], on_packs_changed=changes.append)
+        await listener.start()
+        await listener.feed(_status(1) + _status(2))
+        clock.now += FORGET_AFTER_S * 3  # gateway down: every pack silent
+        await listener.check_stale()
+        assert listener.packs == [1, 2]
+        assert changes == []
+
+    async def test_later_session_does_not_blink_packs_offline(self) -> None:
+        listener, rec = _listener(known=[3], start_offline=False)
+        await listener.start()
+        await listener.resend_all()
+        # Left as the broker holds it until the pack's first frame.
+        assert "BMS_3/availability" not in rec.topics()
+
+    async def test_never_heard_pack_is_offline_after_ha_restart(self) -> None:
+        listener, rec = _listener(known=[3])
+        await listener.start()
+        rec.messages.clear()
+        await listener.resend_all()
+        assert rec.last("BMS_3/availability") == "offline"
 
     async def test_listed_pack_is_never_forgotten(self) -> None:
         clock = Clock()
@@ -286,7 +310,7 @@ class TestHomeAssistant:
         await listener.resend_all()
         assert "homeassistant/sensor/BMS_2_device_total_voltage/config" in rec.topics()
         assert rec.last("BMS_2/availability") == "online"
-        assert "BMS_3/availability" not in rec.topics()  # never heard yet
+        assert rec.last("BMS_3/availability") == "offline"  # never heard yet
         assert not any(t.startswith("BMS_9") or "BMS_9" in t for t in rec.topics())
         rec.messages.clear()
         await listener.feed(_settings_frame(2))

@@ -96,6 +96,10 @@ class PassiveListener:
     known: list[int] = field(default_factory=list)
     on_packs_changed: PacksChangedFn | None = None
     framer: NativeFramer = field(default_factory=NativeFramer)
+    # Mark expected packs offline until their first frame. True for the first
+    # session after the add-on starts; a reconnect within a run keeps the
+    # packs as they were rather than blinking every pack unavailable.
+    start_offline: bool = True
 
     _packs: dict[int, _Pack] = field(default_factory=dict, init=False)
     _ignored: set[int] = field(default_factory=set, init=False)
@@ -119,7 +123,9 @@ class PassiveListener:
             pack = self._pack(address)
             pack.confirmed = True
             await self._announce(pack)
-            await self.publish(pack_availability_topic(pack.bms_name), "offline", 1, True)
+            if self.start_offline:
+                await self.publish(pack_availability_topic(pack.bms_name), "offline", 1, True)
+                pack.online = False
 
     def reset_stream(self) -> None:
         """The byte stream restarted (reconnect): drop any partial frame."""
@@ -208,13 +214,21 @@ class PassiveListener:
         """
         now = self.monotonic()
         forgotten = False
+        # Forget only while the bus demonstrably works: some pack is current.
+        # A gateway or bus outage silences every pack at once and must not
+        # wipe the remembered set and the dashboard.
+        bus_alive = any(
+            p.confirmed and p.last_frame is not None
+            and now - p.last_frame <= self.settings.stale_after_s
+            for p in self._packs.values()
+        )
         for pack in self._packs.values():
             if not pack.confirmed:
                 continue
             since = pack.last_frame if pack.last_frame is not None else self._started_at
             if now - since > self.settings.stale_after_s:
                 await self._set_online(pack, False)
-            if not self.settings.bms_ids and now - since > FORGET_AFTER_S:
+            if bus_alive and not self.settings.bms_ids and now - since > FORGET_AFTER_S:
                 pack.confirmed = False
                 pack.status_frames = 0
                 forgotten = True
@@ -237,8 +251,8 @@ class PassiveListener:
                 "passive: %s sent nothing for %.0f s; marked unavailable",
                 pack.bms_name, self.settings.stale_after_s,
             )
-        elif pack.online is False:
-            logger.info("passive: %s is reporting again", pack.bms_name)
+        elif pack.online is False and pack.last_frame is not None:
+            logger.info("passive: %s is reporting", pack.bms_name)
         pack.online = online
 
     # -- Home Assistant ----------------------------------------------------------
