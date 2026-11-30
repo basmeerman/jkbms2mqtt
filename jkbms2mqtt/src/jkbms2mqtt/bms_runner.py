@@ -290,7 +290,7 @@ class BmsRunner:
                 self.slave_addr, len(resp.registers), INFO_BLOCK_WORDS,
             )
             return
-        info = decode_static_info(resp.registers)
+        info = decode_static_info(list(resp.registers))
         logger.info(
             "BMS %d: model=%r hw=%r sw=%r serial=%r",
             self.slave_addr,
