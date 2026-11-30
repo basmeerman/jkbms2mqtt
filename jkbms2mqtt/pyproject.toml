@@ -46,6 +46,8 @@ addopts = [
     "--strict-config",
 ]
 asyncio_mode = "auto"
+# pytest-asyncio >= 1.5 warns (an error here, see filterwarnings) when unset.
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "error",
     # Asyncio TCP servers occasionally leak a socket during GC; not a code bug.

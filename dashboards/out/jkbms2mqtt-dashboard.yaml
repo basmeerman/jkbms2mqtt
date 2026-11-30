@@ -945,12 +945,33 @@ views:
         name: Software version
       - entity: sensor.bms_1_serial_number
         name: Serial number
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          Not available in passive listening: the JK master never asks
+          its packs for this, so it never appears on the bus.
   - type: grid
     cards:
     - type: heading
       heading: Controls
       heading_style: title
       icon: mdi:tune
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          **Passive listening — settings are read-only.** The bridge only listens
+          to the JK master's bus and never transmits. Change settings in the JK
+          app or on the master.
     - type: markdown
       content: |
         **Settings always show the BMS's current value.** Each row follows its
@@ -1772,12 +1793,33 @@ views:
         name: Software version
       - entity: sensor.bms_2_serial_number
         name: Serial number
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          Not available in passive listening: the JK master never asks
+          its packs for this, so it never appears on the bus.
   - type: grid
     cards:
     - type: heading
       heading: Controls
       heading_style: title
       icon: mdi:tune
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          **Passive listening — settings are read-only.** The bridge only listens
+          to the JK master's bus and never transmits. Change settings in the JK
+          app or on the master.
     - type: markdown
       content: |
         **Settings always show the BMS's current value.** Each row follows its
@@ -2599,12 +2641,33 @@ views:
         name: Software version
       - entity: sensor.bms_3_serial_number
         name: Serial number
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          Not available in passive listening: the JK master never asks
+          its packs for this, so it never appears on the bus.
   - type: grid
     cards:
     - type: heading
       heading: Controls
       heading_style: title
       icon: mdi:tune
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          **Passive listening — settings are read-only.** The bridge only listens
+          to the JK master's bus and never transmits. Change settings in the JK
+          app or on the master.
     - type: markdown
       content: |
         **Settings always show the BMS's current value.** Each row follows its
@@ -3426,12 +3489,33 @@ views:
         name: Software version
       - entity: sensor.bms_4_serial_number
         name: Serial number
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          Not available in passive listening: the JK master never asks
+          its packs for this, so it never appears on the bus.
   - type: grid
     cards:
     - type: heading
       heading: Controls
       heading_style: title
       icon: mdi:tune
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          **Passive listening — settings are read-only.** The bridge only listens
+          to the JK master's bus and never transmits. Change settings in the JK
+          app or on the master.
     - type: markdown
       content: |
         **Settings always show the BMS's current value.** Each row follows its
@@ -4253,12 +4337,33 @@ views:
         name: Software version
       - entity: sensor.bms_5_serial_number
         name: Serial number
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          Not available in passive listening: the JK master never asks
+          its packs for this, so it never appears on the bus.
   - type: grid
     cards:
     - type: heading
       heading: Controls
       heading_style: title
       icon: mdi:tune
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          **Passive listening — settings are read-only.** The bridge only listens
+          to the JK master's bus and never transmits. Change settings in the JK
+          app or on the master.
     - type: markdown
       content: |
         **Settings always show the BMS's current value.** Each row follows its
@@ -5080,12 +5185,33 @@ views:
         name: Software version
       - entity: sensor.bms_6_serial_number
         name: Serial number
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          Not available in passive listening: the JK master never asks
+          its packs for this, so it never appears on the bus.
   - type: grid
     cards:
     - type: heading
       heading: Controls
       heading_style: title
       icon: mdi:tune
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.jkbms2mqtt_mode
+        state: passive_listening
+      card:
+        type: markdown
+        content: |
+          **Passive listening — settings are read-only.** The bridge only listens
+          to the JK master's bus and never transmits. Change settings in the JK
+          app or on the master.
     - type: markdown
       content: |
         **Settings always show the BMS's current value.** Each row follows its

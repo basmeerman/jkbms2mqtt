@@ -4,20 +4,33 @@ The operating manual for the add-on (also shown in Home Assistant's add-on
 **Documentation** tab). New here? Start with the [repository README](../README.md)
 for the quick get-started; this manual is the full reference.
 
-A Python service that reads one or more JK-BMS battery packs over RS485 using
-the standard **JK BMS RS485 Modbus V1.0 / V1.1** protocol and publishes their
-telemetry to MQTT with Home Assistant auto-discovery.
+A Python service that publishes the telemetry of one or more JK-BMS battery
+packs to MQTT with Home Assistant auto-discovery. It runs in one of two modes:
+
+- **Active polling** (`active_polling`) — the add-on is the bus master. It polls
+  every pack over RS485 using the standard **JK BMS RS485 Modbus V1.0 / V1.1**
+  protocol and can write settings.
+- **Passive listening** (`passive_listening`) — a JK master pack (bus address 0)
+  already polls its slaves, typically to feed a Victron Cerbo GX over CAN. The
+  add-on only listens to that traffic on the master's RS485-2 bus and **never
+  transmits**; settings are read-only. See [Passive listening](#passive-listening).
 
 ## Before you start
+
+Active polling:
 
 - **Firmware**: every BMS must run firmware ≥ 19 (any recent JK-BMS).
 - **UART1 protocol** on every BMS: set to `001 — JK BMS RS485 Modbus V1.0` via
   the BMS display or BLE app.
 - **DIP switches**: each BMS gets a *unique* address 1..15 on its DIP-switch
-  bank. (Avoid address 0 — that's master-mode and is not used here.)
+  bank. Address 0 makes a pack a JK master; that needs passive listening.
 - **Termination**: a 120 Ω resistor at each end of the RS485 bus.
 - **Common ground**: all BMS GND pins tied together, and to the RS485 adapter
   / gateway GND.
+
+Passive listening: the packs keep their JK master/slave setup (master at
+address 0, slaves 1..15 on RS485-2). Only the gateway is added — see
+[Passive listening](#passive-listening).
 
 ## Wiring
 
@@ -43,34 +56,77 @@ Two supported transports between the bus and this add-on:
 
 ## Add-on configuration
 
+The options are grouped. Each group and option has a label and a description
+in the Configuration tab. Upgrading from 2.5.x moves your existing values into
+the groups automatically on the first start (logged as `options migration`).
+
+**Connection**
+
 | Option | Default | Notes |
 |---|---|---|
-| `transport` | `tcp_gateway` | Dropdown: `tcp_gateway` or `usb_serial`. |
+| `transport` | `tcp_gateway` | `tcp_gateway` or `usb_serial`. |
 | `gateway_host` | `192.168.1.100` | IP / hostname of the TCP-RS485 gateway. |
 | `gateway_port` | `502` | TCP port of the gateway. |
-| `jkbms_path` | `/dev/ttyUSB0` | Serial device path when `transport: usb_serial`. |
-| `bms_ids` | `1` | Comma-separated list of Modbus slave addresses (DIP-switch IDs) on the bus. E.g. `1,2,3,4,5,6` for a 6-pack array; non-contiguous like `2,5,7` is fine. Whitespace around commas is OK. |
-| `topology` | `master_poll` | Dropdown. (Currently the only mode for this protocol.) |
+| `serial_device` | `/dev/ttyUSB0` | Serial device path when `transport: usb_serial` (was `jkbms_path`). |
+
+**BMS bus**
+
+| Option | Default | Notes |
+|---|---|---|
+| `topology` | `active_polling` | `active_polling` or `passive_listening` (see above). 2.5.x's `master_poll` becomes `active_polling`. |
+| `bms_ids` | `auto` | `auto` finds the packs: active polling scans addresses 1..15 at startup, passive listening adds every pack it hears (after two valid frames). Or a comma-separated list of bus addresses, e.g. `1,2,3` or `0,2,3,4,5,6`; then only those are served. Address 0 is only valid in passive listening. A pack missed by the active scan is found at the next start — list the packs for a bank that must always be complete. |
+| `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. |
+
+**Active polling** (ignored in passive listening)
+
+| Option | Default | Notes |
+|---|---|---|
 | `poll_interval_s` | `5.0` | Seconds between poll cycles. |
-| `min_frame_gap_ms` | `50` | Minimum silent interval between Modbus frames. RS485 RTU needs a quiet period between requests; without one the BMS ignores the request and only pymodbus's retry succeeds, turning a ~25 ms read into a ~3 s one — invisibly, because the retry works and nothing is logged as failed. Measured threshold on a PB2A16S20P is 35 ms; `50` leaves margin. Raise it if you see slow or timing-out reads, lower it only if you have measured that your hardware tolerates it. |
-| `mqtt_host` | `core-mosquitto.local.hass.io` | The HA Mosquitto broker. |
-| `mqtt_port` | `1883` | |
-| `mqtt_user` / `mqtt_password` | empty | Only needed if your broker requires auth. |
+| `min_frame_gap_ms` | `50` | Minimum silent interval between Modbus frames. RS485 RTU needs a quiet period between requests; without one the BMS ignores the request and only pymodbus's retry succeeds, turning a ~25 ms read into a ~3 s one — invisibly, because the retry works and nothing is logged as failed. Measured threshold on a PB2A16S20P is 35 ms; `50` leaves margin. |
+| `enable_basic_writes` | `false` | Allow writes to operational settings (charge/discharge/balance switches, balance thresholds, etc.). |
+| `enable_safety_writes` | `false` | Allow writes to safety-critical thresholds (OVP/UVP, max charge/discharge current, OTP/UTP). A wrong value here can damage cells. |
+
+**Passive listening** (ignored in active polling)
+
+| Option | Default | Notes |
+|---|---|---|
+| `stale_after_s` | `15` | A pack that sends nothing valid for this long becomes *unavailable* in Home Assistant; the others stay current. The JK master polls each pack about every 4.8 s, so 15 s allows three missed cycles. |
+
+**MQTT**
+
+| Option | Default | Notes |
+|---|---|---|
+| `host` | `core-mosquitto.local.hass.io` | The HA Mosquitto broker. |
+| `port` | `1883` | |
+| `user` / `password` | empty | Only needed if your broker requires auth. |
 | `discovery_prefix` | `homeassistant` | HA MQTT discovery prefix. |
-| `bms_name_prefix` | `BMS` | Devices appear as `BMS_<n>`. |
-| `ha_status_topic` | `homeassistant/status` | Home Assistant's birth/will topic. When HA publishes `online` there — i.e. it has just restarted — the bridge re-announces discovery and re-sends every retained value, so nothing is missing if the broker lost its retained set. This is a separate setting inside Home Assistant from the discovery prefix, even though both default to `homeassistant`; change it here to match if you changed it there. Set to empty to disable. |
-| `enable_basic_writes` | `false` | Allow writes to operational settings (charge/discharge/balance switches, balance thresholds, etc.). Off by default. |
-| `enable_safety_writes` | `false` | Allow writes to safety-critical thresholds (OVP/UVP, max charge/discharge current, OTP/UTP). Off by default — a wrong value here can damage cells. |
-| `log_level` | `info` | Dropdown: `debug`, `info`, `warning`, `error`. |
-| `recording_enabled` | `false` | When on, every Modbus transaction is logged to the add-on log at DEBUG (no separate file). |
-| `install_dashboard` | `true` | Auto-write a ready-made Lovelace dashboard + bank-aggregates package into `<config>/jkbms2mqtt/` on startup. See [Dashboard](#dashboard) below. |
-| `dashboard_cells` | `16` | Cells per pack for that generated dashboard (homogeneous bank). Leave at your largest pack; unused cell rows just show *Unavailable*. |
-| `clean_orphaned_discovery` | `false` | On startup, clear retained discovery configs of packs no longer in `bms_ids`. See [Removing a pack](#removing-a-pack). |
+| `ha_status_topic` | `homeassistant/status` | Home Assistant's birth/will topic. When HA publishes `online` there — i.e. it has just restarted — the bridge re-announces discovery and re-sends every retained value. A separate setting inside Home Assistant from the discovery prefix; set to empty to disable. |
+
+**Home Assistant**
+
+| Option | Default | Notes |
+|---|---|---|
+| `install_dashboard` | `true` | Write a ready-made Lovelace dashboard + bank-aggregates package into `<config>/jkbms2mqtt/`. See [Dashboard](#dashboard). |
+| `dashboard_cells` | `16` | Cells per pack on that dashboard. |
+| `clean_orphaned_discovery` | `false` | On startup, clear retained discovery configs of packs this add-on no longer serves. See [Removing a pack](#removing-a-pack). |
+| `bank_completeness` | `strict` | `strict`: the bank totals (power, current, minimum SoC, maximum temperature) become unavailable while any pack has no current value, and the bank alarm is unavailable rather than "off" when it cannot see every pack — a reported alarm always shows. `partial`: total whichever packs report. |
+
+**Diagnostics**
+
+| Option | Default | Notes |
+|---|---|---|
+| `log_level` | `info` | `debug`, `info`, `warning`, `error`. |
+| `debug_unverified_fields` | `false` | Also publish fields not yet confirmed on real hardware. |
+| `recording_enabled` | `false` | Log every Modbus transaction at DEBUG (active polling only). |
 
 ## Verifying it works
 
-After Start, the add-on log should show one `INFO` line per BMS with its
-model / FW version / serial, then steady-state polling output.
+After Start, the log names the mode. In active polling it shows one `INFO`
+line per BMS with its model / FW version / serial, then steady-state polling
+output. In passive listening it shows `passive: connected … (receive only)`;
+packs it discovers itself (`bms_ids: auto`, first run) log `passive: found pack
+at bus address N` within about ten seconds. Listed or remembered packs are
+announced at start and turn available as soon as their first frame arrives.
 
 From any host with `mosquitto_sub` (the HA Mosquitto add-on includes it):
 
@@ -79,10 +135,11 @@ mosquitto_sub -h <broker> -t 'BMS_+/Total_Voltage_V'
 ```
 
 You should see a value (e.g. `53.250`) within roughly one `poll_interval_s`
-for every BMS that's responding.
+(or one JK master cycle) for every BMS that's responding.
 
-Devices appear under **Settings → Devices** as `BMS_1`, `BMS_2`, …, one per
-configured `bms_ids` entry. Each device exposes the full set of entities
+Devices appear under **Settings → Devices** as `BMS_<address>` — `BMS_1`,
+`BMS_2`, …, or `BMS_0` for a JK master — one per pack. The bridge's own device
+`jkbms2mqtt` shows the mode (`sensor.jkbms2mqtt_mode`) and the two write tiers. Each device exposes the full set of entities
 documented in [docs/ENTITIES.md](docs/ENTITIES.md).
 
 ## Dashboard
@@ -96,9 +153,16 @@ Assistant config directory every time it starts:
 <config>/jkbms2mqtt/packages/jkbms_aggregates.yaml
 ```
 
-It is generated from your `bms_ids` and `dashboard_cells`, so it always matches
-your setup. Home Assistant can't let an add-on register a dashboard for you, so
-there is a small one-time setup:
+It is generated for the packs the add-on serves — your `bms_ids`, or with
+`bms_ids: auto` the packs it has found (remembered in the add-on's data, so a
+restart rebuilds it before any traffic) — and `dashboard_cells`. When passive
+listening finds a new pack, both files are rewritten straight away; reload
+**Developer tools → YAML → Template entities** and refresh the browser to pick
+up the change. In passive listening the Controls section says why every setting
+is read-only, and the Nameplate card explains why it stays empty.
+
+Home Assistant can't let an add-on register a dashboard for you, so there is a
+small one-time setup:
 
 **1. Install the frontend cards** (once) via [HACS](https://hacs.xyz/) → Frontend,
 then restart HA: **Mushroom**, **entity-progress-card**, **stack-in-card**.
@@ -133,6 +197,84 @@ as editable controls for a tier that is on, as read-only rows otherwise.
 
 To opt out entirely, set `install_dashboard: false`; nothing is written.
 
+## Passive listening
+
+Use this when a JK master pack (address 0) already polls the other packs on
+its RS485-2 bus — for example because it feeds a Victron Cerbo GX over CAN. The
+add-on must not poll that bus itself: two masters collide, and the master's
+data to the Cerbo suffers. Passive listening reads the master's own traffic
+instead and never sends a byte.
+
+**Gateway.** Connect an RS485-to-Ethernet gateway (or a USB adapter) to the
+master's RS485-2 port. For a Waveshare RS485 TO ETH (B):
+
+| Setting | Value |
+|---|---|
+| Work Mode | TCP Server |
+| Device Port | e.g. `502` |
+| Baud Rate / Databits / Parity / Stopbits | `115200` / `8` / `None` / `1` |
+| Flow control | `None` |
+| Protocol | `None` (transparent — **not** Modbus TCP to RTU) |
+| Enable Multi-host | `No` |
+| No-Data-Restart | `Disable` |
+
+Watch the gateway's TX LED the first time: it must never light. The full
+procedure, with the evidence behind each setting, is in
+[docs/PASSIVE_CAPTURE.md](docs/PASSIVE_CAPTURE.md).
+
+**What you get.** Per pack, every live value and every setting the master
+reads — the same entities as active polling. Not available, because the master
+never asks for them or they lie outside its frames: model, hardware/software
+version and serial number (*Nameplate*), temperature probes 3–5, and the
+packed-bit switches (smart sleep, PCL module, timed stored data; hidden unless
+`debug_unverified_fields`). The add-on publishes these as *unknown*, replacing
+any value active polling left behind; nothing is filled in with zeros.
+
+**USB adapter.** If you listen through a USB RS485 adapter instead of a
+gateway, use one with automatic direction control. The add-on opens the port
+with RTS and DTR low, but an adapter whose transmitter follows RTS could still
+drive the bus if its driver behaves differently.
+
+**Settings are read-only.** Both write tiers are forced off: every control is
+greyed out, the dashboard says why, and a command sent over MQTT anyway is
+answered on `<BMS>/error` and never reaches a bus. The add-on refuses to start
+if `passive_listening` is combined with `enable_basic_writes` or
+`enable_safety_writes`.
+
+**Freshness.** Each pack has its own availability: a pack that stops sending
+for `stale_after_s` goes *unavailable* while the others stay current. After a
+restart every pack starts unavailable until its first frame (a few seconds),
+so a pack that died while the add-on was down never shows old values as
+current. With `bank_completeness: strict` the bank totals go unavailable
+while a pack is missing, rather than silently totalling fewer packs.
+
+**Remembered packs.** With `bms_ids: auto` the packs found are remembered, so
+the dashboard is complete straight after a restart. A remembered pack that
+stays silent for an hour while the other packs keep reporting is forgotten —
+dropped from the dashboard and the
+bank totals — and comes back by itself when it is heard again. Its entities
+stay (unavailable) until `clean_orphaned_discovery` removes them. A pack listed
+in `bms_ids` is never forgotten.
+
+## Moving a pack to another address
+
+The bus address is the pack's identity: a pack at address 0 is `BMS_0`. When a
+pack changes address — typically slave 1 becoming the JK master at address 0 —
+Home Assistant gets a new device. To keep the old device's history:
+
+1. Stop the add-on.
+2. Run `scripts/migrate_bms_address.py --from 1 --to 0` (dry run), then again
+   with `--apply`. It renames every `bms_1_*` entity to its `bms_0_*` id;
+   Home Assistant moves history and statistics with a rename. It also lists
+   dashboard cards that still use `bms_1_` ids. Usage is in the script.
+3. Set `topology: passive_listening`, `bms_ids: 0,2,3,4,5,6` and
+   `clean_orphaned_discovery: true`, then start the add-on. It removes the old
+   `BMS_1` device; the new `BMS_0` entities take over the renamed ids and their
+   history.
+4. Check the history graph of e.g. `sensor.bms_0_total_voltage`.
+5. Only then assign an area to the `BMS_0` device (an area set earlier ends up
+   in new entity ids, issue #29).
+
 ## Removing a pack
 
 Home Assistant learns about entities from *retained* MQTT discovery messages.
@@ -144,9 +286,14 @@ change `bms_name_prefix`.
 
 Set `clean_orphaned_discovery: true` and restart the add-on. On startup it
 reads the retained discovery configs on the broker and clears the ones that
-belong to this bridge (its `discovery_prefix` and `bms_name_prefix`) for slave
-addresses that are no longer in `bms_ids`. Every cleared topic is logged. The
-packs you still poll are untouched.
+belong to this bridge (its `discovery_prefix` and `bms_name_prefix`) for
+addresses it no longer serves — not in `bms_ids`, or, with `bms_ids: auto` in
+passive listening, not among the packs it remembers. It runs before any pack is
+announced. Every cleared topic is logged. The packs you still poll are
+untouched. With `bms_ids: auto` the cleanup is careful: in active polling it is
+skipped altogether (one startup scan is no proof that a pack is gone), and in
+passive listening it waits until packs have been found once. List the packs in
+`bms_ids` to make it run.
 
 > **Why it is off by default.** Two bridges can share one broker. A pack this
 > instance does not poll may legitimately belong to the other one, and clearing
@@ -233,6 +380,13 @@ units, decimals, and the tier required to write them.
 - **`block A returned Modbus error`** — the BMS rejected the read. Most often
   this is the protocol-001 setting; sometimes a fresh BMS hasn't finished
   booting yet.
+- **Passive listening: no pack found** — the log shows `passive: connected` but
+  no `found pack`. The gateway is not transparent (Protocol must be `None`), the
+  baud rate is not 115200, or it is not on the master's RS485-2 port. Never
+  "wake up" the bus by sending something: run `scripts/passive_capture.py` and
+  `scripts/passive_analyze.py` to see what arrives (docs/PASSIVE_CAPTURE.md).
+- **Passive listening: `sent nothing for … s; marked unavailable`** — that pack
+  dropped off the master's bus, or the master stopped polling it.
 - **`block B / block C` debug-level errors** — non-fatal. Some BMS firmware
   versions have a memory hole at `0x1278..0x12EF` so block B reads fail; the
   bridge fills in zeros and the add-on still publishes everything in block A.

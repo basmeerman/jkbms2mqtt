@@ -77,6 +77,28 @@ _OFF_PROBE_5_TEMP: Final = 0xF6      # SPEC-DEVIATION — spec says 0x7E
 # by the BMS app is sourced from the proprietary BLE/UART-TTL protocol, not
 # from any Modbus register.
 
+# Field widths of the real-time block, by word offset. The Modbus reply is
+# big-endian per field, so this decoder needs no such table; the native
+# master/slave frame (``jk_native``) carries the same block as little-endian
+# memory and must know each field's width to rebuild these register words.
+# Every word not listed here is a single 16-bit value.
+RT_U32_OFFSETS: Final = frozenset({
+    _OFF_CELL_PRESENT, _OFF_TOTAL_V, _OFF_TOTAL_POWER, _OFF_TOTAL_CURRENT,
+    _OFF_ALARM_BITS, _OFF_REMAINING_CAP, _OFF_NOMINAL_CAP, _OFF_CYCLE_COUNT,
+    _OFF_TOTAL_CYCLE_CAP, _OFF_RUNTIME,
+})
+# Words holding two independent bytes (``u8 hi | u8 lo``), not one integer.
+RT_BYTE_PAIR_OFFSETS: Final = frozenset({
+    _OFF_BALANCE_STATE_SOC, _OFF_SOH_PRECHARGE, _OFF_CHARGE_DISCHARGE,
+    _OFF_TEMP_SENSOR_HEATING,
+})
+# Source fields stored beyond word 0x91 — outside a native status frame, whose
+# 300 bytes hold a 6-byte header, words 0x00..0x91, one spare byte and a
+# checksum.
+RT_FIELDS_BEYOND_NATIVE_FRAME: Final = frozenset({
+    "probe_3_temp_c", "probe_4_temp_c", "probe_5_temp_c",
+})
+
 MAX_CELLS: Final = 16
 RT_BLOCK_WORDS: Final = 0x110        # total real-time block size we expect
 INFO_BLOCK_WORDS: Final = 0x50       # static info block size

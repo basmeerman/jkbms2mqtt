@@ -26,6 +26,8 @@ from jkbms2mqtt.config import Settings
 from jkbms2mqtt.entities import (
     BRIDGE_DEVICE_ID,
     BRIDGE_DEVICE_NAME,
+    BRIDGE_MODE_NAME,
+    BRIDGE_MODE_OBJECT_ID,
     BRIDGE_SENSORS,
     BRIDGE_TIER_SENSORS,
     CELL_STATS_SENSORS,
@@ -57,6 +59,22 @@ logger = logging.getLogger(__name__)
 # Retained LWT for the bridge process: ``online`` on connect, ``offline`` when
 # the MQTT session dies. Payloads match HA's availability defaults.
 BRIDGE_AVAILABILITY_TOPIC = "jkbms2mqtt/availability"
+
+# Retained ``active_polling`` / ``passive_listening`` for the bridge's mode sensor.
+BRIDGE_MODE_TOPIC = "jkbms2mqtt/mode"
+
+
+def pack_availability_topic(bms_name: str) -> str:
+    """Retained ``online`` / ``offline`` for one pack.
+
+    Every entity of the pack lists it as an availability topic next to the
+    bridge's own, so a pack that stops reporting goes unavailable on its own
+    while the others stay current. Active polling marks a pack online when it
+    starts polling it; passive listening marks it online while its frames keep
+    arriving and offline once they stop (``stale_after_s``).
+    """
+    return f"{bms_name}/availability"
+
 
 def tier_topic(tier: WriteTier) -> str:
     """Retained topic carrying ``online`` / ``offline`` for one write tier.
@@ -139,7 +157,9 @@ def discovery_removal(
     )
 
 
-def orphan_removals(topics: Iterable[str], *, settings: Settings) -> list[DiscoveryMessage]:
+def orphan_removals(
+    topics: Iterable[str], *, settings: Settings, keep: Iterable[int] | None = None
+) -> list[DiscoveryMessage]:
     """Removals for retained discovery configs of packs this bridge no longer polls.
 
     ``topics`` is what the broker replayed under
@@ -151,6 +171,9 @@ def orphan_removals(topics: Iterable[str], *, settings: Settings) -> list[Discov
     packs we still poll (whose own removals ``build_discovery_messages``
     already handles).
 
+    ``keep`` is the set of packs in use; it defaults to ``bms_ids`` and must
+    be given when those are discovered (``bms_ids: auto``).
+
     Pure on purpose. What gets deleted is decided here, under test; the
     subscribe / collect side is glue in ``app.run``.
     """
@@ -159,7 +182,7 @@ def orphan_removals(topics: Iterable[str], *, settings: Settings) -> list[Discov
         rf"{re.escape(settings.bms_name_prefix)}_(?P<slave>\d+)_device_[^/]+/config$"
     )
     components = {c.value for c in Component}
-    configured = set(settings.bms_ids)
+    configured = set(settings.bms_ids if keep is None else keep)
 
     out: list[DiscoveryMessage] = []
     for topic in topics:
@@ -216,7 +239,11 @@ def _base_payload(
         "device": _device_info(bms_name),
     }
     if follows_bridge_availability:
-        payload["availability_topic"] = BRIDGE_AVAILABILITY_TOPIC
+        payload["availability"] = [
+            {"topic": BRIDGE_AVAILABILITY_TOPIC},
+            {"topic": pack_availability_topic(bms_name)},
+        ]
+        payload["availability_mode"] = "all"
     if entity_category is not None:
         payload["entity_category"] = entity_category
     return payload
@@ -298,11 +325,7 @@ def _gate_on_tier(payload: dict[str, Any], tier: WriteTier) -> None:
     refused anyway. ``availability`` (a list) must replace ``availability_topic``:
     the two cannot be used together.
     """
-    payload.pop("availability_topic", None)
-    payload["availability"] = [
-        {"topic": BRIDGE_AVAILABILITY_TOPIC},
-        {"topic": tier_topic(tier)},
-    ]
+    payload["availability"] = [*payload["availability"], {"topic": tier_topic(tier)}]
     payload["availability_mode"] = "all"
 
 
@@ -426,12 +449,36 @@ def discovery_for_bridge_tier(
     )
 
 
+def discovery_for_bridge_mode(*, discovery_prefix: str) -> DiscoveryMessage:
+    """Discovery for the bridge's operating-mode sensor."""
+    unique_id = f"{BRIDGE_DEVICE_ID}_{BRIDGE_MODE_OBJECT_ID}"
+    payload: dict[str, Any] = {
+        "name": BRIDGE_MODE_NAME,
+        "state_topic": BRIDGE_MODE_TOPIC,
+        "unique_id": unique_id,
+        "device": _bridge_device_info(),
+        "availability_topic": BRIDGE_AVAILABILITY_TOPIC,
+        "entity_category": "diagnostic",
+        "icon": "mdi:swap-horizontal",
+    }
+    return DiscoveryMessage(
+        topic=f"{discovery_prefix}/{Component.SENSOR.value}/{unique_id}/config",
+        payload=payload,
+    )
+
+
 def bridge_discovery_messages(*, discovery_prefix: str) -> list[DiscoveryMessage]:
     """Discovery for the bridge device's entities — published once, not per pack."""
     return [
-        discovery_for_bridge_tier(s, discovery_prefix=discovery_prefix)
-        for s in BRIDGE_TIER_SENSORS
+        *(discovery_for_bridge_tier(s, discovery_prefix=discovery_prefix)
+          for s in BRIDGE_TIER_SENSORS),
+        discovery_for_bridge_mode(discovery_prefix=discovery_prefix),
     ]
+
+
+def mode_state_message(settings: Settings) -> tuple[str, str]:
+    """Retained ``(topic, payload)`` for the bridge's mode sensor."""
+    return BRIDGE_MODE_TOPIC, settings.topology.value
 
 
 def tier_state_messages(settings: Settings) -> list[tuple[str, str]]:
@@ -545,16 +592,25 @@ def _tier_enabled(settings: Settings, tier: WriteTier) -> bool:
 
 
 def state_messages_from_live(
-    live: JkRealtime, bms_name: str, *, debug_unverified: bool = False
+    live: JkRealtime,
+    bms_name: str,
+    *,
+    debug_unverified: bool = False,
+    skip_fields: frozenset[str] = frozenset(),
 ) -> list[tuple[str, str]]:
     """Build ``(topic, payload)`` pairs for every live entity from a JkRealtime.
 
     Unverified entities are skipped unless ``debug_unverified`` is True.
+    ``skip_fields`` names ``JkRealtime`` fields the source did not carry — a
+    native status frame ends before probes 3-5 — so they stay unknown rather
+    than being published as zero.
     """
     out: list[tuple[str, str]] = []
 
     for e in LIVE_SENSORS:
         if not e.verified and not debug_unverified:
+            continue
+        if e.source_field in skip_fields:
             continue
         value = getattr(live, e.source_field)
         out.append((_state_topic(bms_name, e.topic_suffix), _format(value, e.decimals)))
@@ -575,6 +631,31 @@ def state_messages_from_live(
     for i, r in enumerate(live.cell_resistances_ohm):
         out.append((f"{bms_name}/Cell_{i + 1}_ohm", _format(r, 3)))
     return out
+
+
+# HA's MQTT sensor and binary_sensor turn this payload into "unknown"
+# (homeassistant/components/mqtt const.PAYLOAD_NONE).
+PAYLOAD_NONE = "None"
+
+
+def unknown_state_messages(
+    bms_name: str, *, live_fields: frozenset[str]
+) -> list[tuple[str, str]]:
+    """Retained ``None`` for every state the current source cannot provide.
+
+    Passive listening never sees device info, the packed-bit switches or the
+    ``live_fields`` beyond a native frame. Active polling may have left them
+    retained on the broker for the same ``BMS_<n>``; without this, Home
+    Assistant would keep showing those old values as current.
+    """
+    topics = [_state_topic(bms_name, e.topic_suffix) for e in FIXED_SENSORS]
+    topics += [_state_topic(bms_name, p.topic_suffix) for p in PACKED_BIT_ENTITIES]
+    topics += [
+        _state_topic(bms_name, e.topic_suffix)
+        for e in LIVE_SENSORS
+        if e.source_field in live_fields
+    ]
+    return [(topic, PAYLOAD_NONE) for topic in topics]
 
 
 def state_message_last_seen(bms_name: str, when: datetime) -> tuple[str, str]:

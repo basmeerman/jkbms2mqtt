@@ -4,6 +4,27 @@ This document describes the MQTT topic naming convention used by `jkbms2mqtt`
 and the write-tier safety policy. It is also the reference for anyone porting
 dashboards or automations from another JK-BMS-to-MQTT solution.
 
+## Upgrading to 2.6.0
+
+- **Options are grouped** (Connection, BMS bus, Active polling, Passive
+  listening, MQTT, Home Assistant, Diagnostics) and labelled in the UI. On the
+  first start the add-on reads your 2.5.x values from the Supervisor, moves
+  them into the groups and saves them; the log says `options migration: moved
+  …`. Renamed on the way: `jkbms_path` → `connection.serial_device`,
+  `mqtt_host`/`mqtt_port`/`mqtt_user`/`mqtt_password` → `mqtt.host`/`port`/
+  `user`/`password`, `topology: master_poll` → `active_polling`.
+- **New mode `passive_listening`** for a bank run by a JK master — see the
+  manual.
+- **`bms_ids: auto`** is the default for new installs. A migrated install keeps
+  its list.
+- **Per-pack availability.** Every entity now also follows
+  `<bms_name>/availability`. Active polling keeps it `online`; passive
+  listening turns a silent pack `offline` after `stale_after_s`.
+- **Bank sensors** follow `bank_completeness` (default `strict`): unavailable
+  while a pack is missing, instead of totalling fewer packs.
+- **Address 0** is valid in passive listening (`BMS_0`). Moving a pack to a
+  new address keeps its history with `scripts/migrate_bms_address.py`.
+
 ## MQTT topic naming convention
 
 Every published topic is anchored at `<bms_name>/<suffix>`. `<bms_name>` is
@@ -11,7 +32,14 @@ Every published topic is anchored at `<bms_name>/<suffix>`. `<bms_name>` is
 `slave_id` is the Modbus address (DIP-switch setting) of the BMS. So with
 `bms_ids: [1, 2, 3, 4, 5, 6]` and the default prefix you get topics under
 `BMS_1/…`, `BMS_2/…`, … `BMS_6/…`. The HA device id for the same BMS is
-`BMS_<slave_id>_device`.
+`BMS_<slave_id>_device`. A JK master heard in passive listening is address 0:
+`BMS_0/…`.
+
+Bridge-level topics (retained): `jkbms2mqtt/availability` (bridge LWT),
+`jkbms2mqtt/basic_writes` and `jkbms2mqtt/safety_writes` (write tiers),
+`jkbms2mqtt/mode` (`active_polling` / `passive_listening`). Per pack,
+`<bms_name>/availability` (`online` / `offline`) is an availability topic of
+every entity of that pack except `Last_seen` — since 2.6.0.
 
 Topic suffixes follow the convention widely used in other JK-BMS Home
 Assistant integrations.

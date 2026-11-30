@@ -47,9 +47,13 @@ two-tier write policy are documented in [`../MIGRATION.md`](../MIGRATION.md).
 
 ```
 src/jkbms2mqtt/
-├── app.py             # orchestrator (signal handling, MQTT setup, task spawn)
-├── bms_runner.py      # per-BMS read/decode/publish loop
-├── config.py          # pydantic Settings + load_settings()
+├── app.py             # orchestrator: active polling or passive listening
+├── bms_runner.py      # per-BMS read/decode/publish loop (active polling)
+├── config.py          # pydantic Settings, option groups, load_settings()
+├── options_migration.py # one-time 2.5.x flat → grouped options migration
+├── packs.py           # remembered pack set + active-mode bus scan
+├── passive_listener.py # native-bus frames → MQTT state (passive listening)
+├── passive_source.py  # receive-only TCP / serial byte sources
 ├── dashboard.py       # Lovelace dashboard generator (auto-install + CLI)
 ├── entities.py        # declarative entity table → MQTT topic suffixes
 ├── mqtt.py            # HA Discovery payload + state-message builders
@@ -57,6 +61,7 @@ src/jkbms2mqtt/
 ├── write_executor.py  # /set MQTT command consumer; write tier gating
 └── protocol/
     ├── jk_modbus.py   # register-offset decoder for blocks 0x1200, 0x1400
+    ├── jk_native.py   # JK master/slave bus framer + frame → register words
     └── jk_settings.py # writable register table + value→words encoder
 ```
 

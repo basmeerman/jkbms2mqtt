@@ -16,6 +16,7 @@ from jkbms2mqtt.entities import (
 )
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
+    BRIDGE_MODE_TOPIC,
     DiscoveryMessage,
     _format,
     bridge_discovery_messages,
@@ -25,7 +26,9 @@ from jkbms2mqtt.mqtt import (
     discovery_for_packed_bit_control,
     discovery_for_read_only,
     discovery_for_writable,
+    mode_state_message,
     orphan_removals,
+    pack_availability_topic,
     render,
     state_message_last_seen,
     state_messages_from_live,
@@ -33,7 +36,7 @@ from jkbms2mqtt.mqtt import (
     state_messages_from_static,
     tier_state_messages,
 )
-from jkbms2mqtt.protocol.jk_modbus import JkRealtime, JkStaticInfo
+from jkbms2mqtt.protocol.jk_modbus import RT_BLOCK_WORDS, JkRealtime, JkStaticInfo, decode_realtime
 
 
 def _settings(**overrides) -> Settings:
@@ -161,6 +164,7 @@ class TestStaleDiscoveryRemoval:
         payload = discovery_for_control(w, "BMS_1", discovery_prefix="homeassistant").payload
         assert payload["availability"] == [
             {"topic": BRIDGE_AVAILABILITY_TOPIC},
+            {"topic": "BMS_1/availability"},
             {"topic": "jkbms2mqtt/safety_writes"},
         ]
         assert payload["availability_mode"] == "all"
@@ -300,6 +304,36 @@ class TestBuildDiscoveryMessages:
         ):
             assert topic in topics
 
+    def test_mode_sensor(self) -> None:
+        msgs = bridge_discovery_messages(discovery_prefix="homeassistant")
+        payload = msgs[-1].payload
+        assert payload is not None
+        assert payload["name"] == "Mode"
+        assert payload["state_topic"] == BRIDGE_MODE_TOPIC
+        assert payload["unique_id"] == "jkbms2mqtt_bridge_mode"
+        assert mode_state_message(_settings()) == (BRIDGE_MODE_TOPIC, "active_polling")
+        passive = _settings(topology="passive_listening")
+        assert mode_state_message(passive) == (BRIDGE_MODE_TOPIC, "passive_listening")
+
+    def test_pack_availability_topic(self) -> None:
+        assert pack_availability_topic("BMS_0") == "BMS_0/availability"
+
+    def test_orphan_removals_with_explicit_keep_set(self) -> None:
+        topics = [
+            "homeassistant/sensor/BMS_1_device_total_voltage/config",
+            "homeassistant/sensor/BMS_0_device_total_voltage/config",
+        ]
+        s = _settings(topology="passive_listening", bms_ids=[])
+        removals = orphan_removals(topics, settings=s, keep={0, 2})
+        assert [m.topic for m in removals] == [topics[0]]
+
+    def test_live_messages_skip_fields_the_source_lacks(self) -> None:
+        live = decode_realtime([0] * RT_BLOCK_WORDS)
+        topics = {t for t, _ in state_messages_from_live(
+            live, "BMS_0", skip_fields=frozenset({"probe_3_temp_c"}))}
+        assert "BMS_0/Probe_3_temp" not in topics
+        assert "BMS_0/Probe_1_temp" in topics
+
     def test_tier_state_messages_are_online_offline(self) -> None:
         on = dict(tier_state_messages(_settings(enable_basic_writes=True)))
         assert on["jkbms2mqtt/basic_writes"] == "online"
@@ -311,6 +345,7 @@ class TestBuildDiscoveryMessages:
         assert topics == [
             "homeassistant/binary_sensor/jkbms2mqtt_bridge_basic_writes/config",
             "homeassistant/binary_sensor/jkbms2mqtt_bridge_safety_writes/config",
+            "homeassistant/sensor/jkbms2mqtt_bridge_mode/config",
         ]
         payload = msgs[0].payload
         assert payload["name"] == "Basic writes"
@@ -630,12 +665,16 @@ class TestFreshness:
                 continue
             if m.payload["unique_id"] == "BMS_1_device_last_seen":
                 assert "availability_topic" not in m.payload
-            elif "availability" in m.payload:
-                # A control: bridge LWT *and* its write tier (issue #30).
-                assert m.payload["availability"][0] == {"topic": BRIDGE_AVAILABILITY_TOPIC}
-                assert m.payload["availability_mode"] == "all"
-            else:
-                assert m.payload["availability_topic"] == BRIDGE_AVAILABILITY_TOPIC, m.topic
+                assert "availability" not in m.payload
+                continue
+            # Bridge LWT and the pack's own availability; a control adds its
+            # write tier (issue #30).
+            assert m.payload["availability"][:2] == [
+                {"topic": BRIDGE_AVAILABILITY_TOPIC},
+                {"topic": "BMS_1/availability"},
+            ], m.topic
+            assert m.payload["availability_mode"] == "all"
+            assert "availability_topic" not in m.payload
 
     def test_last_seen_discovery_is_timestamp_sensor(self) -> None:
         msgs = build_discovery_messages(settings=_settings(), bms_name="BMS_1", cell_count=16)

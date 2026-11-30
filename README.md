@@ -47,17 +47,27 @@ hardware checklist.
 
 ### 2. Configure and start
 
-In the add-on **Configuration**:
+In the add-on **Configuration** (options are grouped, each with a description):
 
-- **TCP gateway:** `transport: tcp_gateway` + `gateway_host` / `gateway_port`
-  (gateway in *transparent* mode, not Modbus-TCP). **USB:** `transport:
-  usb_serial` + `jkbms_path`.
-- `bms_ids`: your DIP-switch addresses, e.g. `1,2,3,4,5,6`.
-- Leave `install_dashboard: true` (default); set `dashboard_cells` to your pack
-  size if it isn't 16.
+- **Connection** — TCP gateway: `transport: tcp_gateway` + `gateway_host` /
+  `gateway_port` (gateway in *transparent* mode, not Modbus-TCP). USB:
+  `transport: usb_serial` + `serial_device`.
+- **BMS bus** — `topology`:
+  - `active_polling` (default): the add-on polls the packs itself and can
+    write settings. For packs on their own bus, addresses 1..15.
+  - `passive_listening`: a JK master pack (address 0) already polls its slaves,
+    e.g. for a Victron Cerbo GX. The add-on only listens on the master's RS485-2
+    bus and never transmits; settings are read-only. See the
+    [manual](jkbms2mqtt/DOCS.md#passive-listening).
+
+  `bms_ids: auto` (default) finds the packs; or list the bus addresses, e.g.
+  `1,2,3,4,5,6` or `0,2,3,4,5,6`.
+- **Home Assistant** — leave `install_dashboard: true` (default); set
+  `dashboard_cells` to your pack size if it isn't 16.
 
 **Start** the add-on. Within a poll cycle, **Settings → Devices** lists
-`BMS_1 … BMS_n` with all their entities — no dashboard YAML needed for this.
+`BMS_<address>` for every pack with all their entities — no dashboard YAML
+needed for this.
 
 ### 3. Install the dashboard cards (once)
 
@@ -83,7 +93,7 @@ lovelace:
 ```
 
 A **JK-BMS** dashboard appears in the sidebar — bank summary + a tile per pack,
-each linking to a detail page. Change `bms_ids` later and restart the add-on;
+each linking to a detail page. Change `bms_ids` later and restart the add-on (with `auto`, passive listening adds a new pack by itself; active polling finds it at the next start);
 the dashboard regenerates with no re-paste. Toggling a write tier needs no
 regeneration at all: each settings row follows the bridge's tier sensors.
 

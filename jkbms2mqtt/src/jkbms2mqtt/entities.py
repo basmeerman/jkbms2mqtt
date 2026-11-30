@@ -682,6 +682,12 @@ BRIDGE_TIER_SENSORS: Final[tuple[BridgeTierSensor, ...]] = (
     BridgeTierSensor(object_id="safety_writes", name="Safety writes", tier=WriteTier.SAFETY),
 )
 
+# The bridge's operating mode (``active_polling`` / ``passive_listening``), as
+# a sensor on the bridge device: ``sensor.jkbms2mqtt_mode``. The dashboard uses
+# it to explain why every control is read-only in passive listening.
+BRIDGE_MODE_OBJECT_ID: Final = "mode"
+BRIDGE_MODE_NAME: Final = "Mode"
+
 
 # -- Writable entities -----------------------------------------------------------------
 

@@ -1,15 +1,23 @@
-"""Orchestrator: ties pymodbus client, BmsRunners, MQTT, and WriteExecutor together.
+"""Orchestrator for the two operating modes.
 
-For each configured slave_id we spawn one ``BmsRunner`` and one inbound MQTT
-subscription. A single ``WriteExecutor`` task drains the shared write queue.
-All of them share one ``pymodbus`` client.
+**Active polling** ties the pymodbus client, the BmsRunners, MQTT and the
+WriteExecutor together: one ``BmsRunner`` per pack and one inbound MQTT
+subscription each, a single ``WriteExecutor`` draining the shared write queue,
+all sharing one ``pymodbus`` client.
+
+**Passive listening** has no Modbus client at all. A ``PassiveListener`` is fed
+from a receive-only byte source; ``/set`` commands are answered with a
+rejection and never reach a bus.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import signal
+import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiomqtt import Client as MqttClient
@@ -22,10 +30,15 @@ from jkbms2mqtt.entities import writable_by_command_topic_suffix
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
     bridge_discovery_messages,
+    mode_state_message,
     orphan_removals,
     render,
     tier_state_messages,
 )
+from jkbms2mqtt.options_migration import OptionsUnavailable, migrate
+from jkbms2mqtt.packs import load_known_packs, save_known_packs, scan_bus
+from jkbms2mqtt.passive_listener import PassiveListener, pump
+from jkbms2mqtt.passive_source import chunks_for
 from jkbms2mqtt.transport import ModbusClient, build_client, connect_with_backoff
 from jkbms2mqtt.write_executor import WriteExecutor, WriteRequest
 from jkbms2mqtt.write_ledger import WriteLedger
@@ -78,7 +91,7 @@ def is_ha_birth(topic: str, payload: str, status_topic: str) -> bool:
 
 
 async def _clean_orphaned_discovery(  # pragma: no cover - MQTT glue
-    mqtt: MqttClient, settings: Settings
+    mqtt: MqttClient, settings: Settings, keep: list[int]
 ) -> None:
     """Clear retained discovery configs of packs no longer in ``bms_ids``.
 
@@ -105,7 +118,7 @@ async def _clean_orphaned_discovery(  # pragma: no cover - MQTT glue
     finally:
         await mqtt.unsubscribe(wildcard)
 
-    removals = orphan_removals(seen, settings=settings)
+    removals = orphan_removals(seen, settings=settings, keep=keep)
     for removal in removals:
         topic, payload = render(removal)
         await mqtt.publish(topic, payload=payload, qos=1, retain=True)
@@ -115,6 +128,10 @@ async def _clean_orphaned_discovery(  # pragma: no cover - MQTT glue
         len(seen),
         len(removals),
     )
+    if removals:
+        # Let Home Assistant drop those entities before new discovery may claim
+        # their ids (moving a pack to a new address relies on this).
+        await asyncio.sleep(DISCOVERY_SETTLE_S)
 
 
 # A dropped broker connection ends the session; aiomqtt does not reconnect on
@@ -123,11 +140,66 @@ MQTT_INITIAL_BACKOFF_S = 1.0
 MQTT_MAX_BACKOFF_S = 30.0
 
 
+def _mqtt_client(settings: Settings) -> MqttClient:  # pragma: no cover - MQTT glue
+    will = Will(topic=BRIDGE_AVAILABILITY_TOPIC, payload=b"offline", qos=1, retain=True)
+    return MqttClient(
+        hostname=settings.mqtt_host,
+        port=settings.mqtt_port,
+        username=settings.mqtt_user or None,
+        password=settings.mqtt_password or None,
+        will=will,
+    )
+
+
+async def _announce_bridge(  # pragma: no cover - MQTT glue
+    mqtt: MqttClient, settings: Settings
+) -> None:
+    """Bridge LWT, write tiers, mode, and the bridge device's discovery.
+
+    The write tiers back the bridge's tier sensors and gate the availability
+    of every control, so they go out before any discovery that references
+    them.
+    """
+    await mqtt.publish(BRIDGE_AVAILABILITY_TOPIC, b"online", qos=1, retain=True)
+    for topic, payload in (*tier_state_messages(settings), mode_state_message(settings)):
+        await mqtt.publish(topic, payload=payload, qos=1, retain=True)
+    for message in bridge_discovery_messages(discovery_prefix=settings.discovery_prefix):
+        config_topic, config_payload = render(message)
+        await mqtt.publish(config_topic, payload=config_payload, qos=1, retain=True)
+
+
+async def _supervise(  # pragma: no cover - top-level glue
+    tasks: list[asyncio.Task[None]], shutdown_event: asyncio.Event
+) -> None:
+    """Wait for shutdown or for a task to fall over, whichever comes first.
+
+    Waiting on shutdown alone let a task that raised die unnoticed — its
+    exception sat unretrieved until the shutdown gather swallowed it, and that
+    pack silently stopped updating (#35).
+    """
+    waiter = asyncio.create_task(shutdown_event.wait())
+    try:
+        done, _ = await asyncio.wait([*tasks, waiter], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in (*tasks, waiter):
+            task.cancel()
+        await asyncio.gather(*tasks, waiter, return_exceptions=True)
+
+    for task in done:
+        if task is waiter or task.cancelled():
+            continue
+        exc = task.exception()
+        if exc is not None:
+            raise exc
+        raise RuntimeError("a bridge task exited unexpectedly")
+
+
 async def _run_session(  # pragma: no cover - top-level glue
     settings: Settings,
     client: ModbusClient,
     ledger: WriteLedger,
     shutdown_event: asyncio.Event,
+    ids: list[int],
 ) -> None:
     """One MQTT connection's lifetime: publish, subscribe, poll until it ends.
 
@@ -139,24 +211,8 @@ async def _run_session(  # pragma: no cover - top-level glue
     re-announces discovery and republishes every state topic, because a broker
     that restarted may have lost its retained set.
     """
-    will = Will(topic=BRIDGE_AVAILABILITY_TOPIC, payload=b"offline", qos=1, retain=True)
-    async with MqttClient(
-        hostname=settings.mqtt_host,
-        port=settings.mqtt_port,
-        username=settings.mqtt_user or None,
-        password=settings.mqtt_password or None,
-        will=will,
-    ) as mqtt:
-        await mqtt.publish(BRIDGE_AVAILABILITY_TOPIC, b"online", qos=1, retain=True)
-
-        # The write tiers, as retained state. They back the bridge's tier
-        # sensors and gate the availability of every control, so publish them
-        # before any discovery that references them.
-        for topic, payload in tier_state_messages(settings):
-            await mqtt.publish(topic, payload=payload, qos=1, retain=True)
-        for message in bridge_discovery_messages(discovery_prefix=settings.discovery_prefix):
-            config_topic, config_payload = render(message)
-            await mqtt.publish(config_topic, payload=config_payload, qos=1, retain=True)
+    async with _mqtt_client(settings) as mqtt:
+        await _announce_bridge(mqtt, settings)
 
         async def publish(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
             await mqtt.publish(topic, payload=payload, qos=qos, retain=retain)
@@ -174,7 +230,7 @@ async def _run_session(  # pragma: no cover - top-level glue
                 publish=publish,
                 ledger=ledger,
             )
-            for sid in settings.bms_ids
+            for sid in ids
         ]
         bms_by_name = {r.bms_name: r for r in runners}
 
@@ -196,7 +252,15 @@ async def _run_session(  # pragma: no cover - top-level glue
         # configured. Must happen before the /set subscriptions below — see the
         # helper's docstring.
         if settings.clean_orphaned_discovery:
-            await _clean_orphaned_discovery(mqtt, settings)
+            if settings.bms_ids:
+                await _clean_orphaned_discovery(mqtt, settings, ids)
+            else:
+                # One scan is no proof a pack is gone: a pack that missed it
+                # would lose its device, area and names in Home Assistant.
+                logger.info(
+                    "orphaned-discovery cleanup skipped: bms_ids is auto. List the "
+                    "packs in bms_ids to remove the entities of others"
+                )
 
         # Always subscribe to every /set topic. The write executor enforces tier
         # gating and publishes a structured error to <bms>/error if a user posts
@@ -249,71 +313,186 @@ async def _run_session(  # pragma: no cover - top-level glue
                 )
 
         tasks.append(asyncio.create_task(dispatch()))
+        await _supervise(tasks, shutdown_event)
 
-        # Wait for whichever comes first: shutdown, or a task falling over.
-        # Previously only `shutdown_event` was awaited, so a task that raised
-        # died unnoticed — its exception sat unretrieved until the shutdown
-        # gather swallowed it, and that pack silently stopped updating (#35).
-        waiter = asyncio.create_task(shutdown_event.wait())
+
+# Passive listening: how often packs are checked for staleness.
+STALE_CHECK_S = 1.0
+# Active polling with bms_ids auto: wait between scans while nothing answers.
+RESCAN_S = 30.0
+SCAN_TIMEOUT_S = 0.5
+
+
+async def _run_passive_session(  # pragma: no cover - top-level glue
+    settings: Settings, shutdown_event: asyncio.Event, *, first: bool
+) -> None:
+    """One MQTT connection's lifetime in passive listening.
+
+    The listener — and its connection to the bus — is rebuilt per session,
+    like the runners of active polling, so a reconnect re-announces
+    everything.
+    """
+    async with _mqtt_client(settings) as mqtt:
+        await _announce_bridge(mqtt, settings)
+
+        async def publish(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
+            await mqtt.publish(topic, payload=payload, qos=qos, retain=retain)
+
+        def packs_changed(ids: list[int]) -> None:
+            if not ids:
+                return  # never shrink to nothing; see PassiveListener.check_stale
+            if settings.auto_discover:
+                save_known_packs(ids)
+            if settings.install_dashboard:
+                _install_dashboard(settings, ids)
+
+        listener = PassiveListener(
+            settings=settings,
+            publish=publish,
+            monotonic=time.monotonic,
+            known=[] if settings.bms_ids else load_known_packs(),
+            on_packs_changed=packs_changed,
+            start_offline=first,
+        )
+
+        # Before any pack is announced: a pack that moved to a new address
+        # must give up its old ids first, so the new device can take them.
+        if settings.clean_orphaned_discovery:
+            if listener.expected:
+                await _clean_orphaned_discovery(mqtt, settings, listener.expected)
+            else:
+                logger.info(
+                    "orphaned-discovery cleanup skipped: no pack known yet. It runs "
+                    "on the next start, or list the packs in bms_ids"
+                )
+        await listener.start()
+
+        # Every /set topic of every pack, so a write attempt is answered with a
+        # rejection instead of silence.
+        await mqtt.subscribe("+/control/+/set", qos=1)
+        if settings.ha_status_topic:
+            await mqtt.subscribe(settings.ha_status_topic, qos=1)
+
+        async def stale_loop() -> None:
+            while True:
+                await asyncio.sleep(STALE_CHECK_S)
+                await listener.check_stale()
+
+        async def dispatch() -> None:
+            async for message in mqtt.messages:
+                topic = str(message.topic)
+                payload = bytes(message.payload).decode(errors="replace")
+                if is_ha_birth(topic, payload, settings.ha_status_topic):
+                    logger.info("Home Assistant is online — re-announcing everything")
+                    await listener.resend_all()
+                    continue
+                bms_name, _, suffix = topic.partition("/")
+                if listener.address_of(bms_name) is not None:
+                    await listener.reject_write(bms_name, suffix)
+
+        tasks = [
+            asyncio.create_task(pump(listener, lambda: chunks_for(settings))),
+            asyncio.create_task(stale_loop()),
+            asyncio.create_task(dispatch()),
+        ]
+        await _supervise(tasks, shutdown_event)
+
+
+async def _resolve_active_ids(  # pragma: no cover - top-level glue
+    settings: Settings, shutdown_event: asyncio.Event
+) -> list[int]:
+    """The packs to poll: ``bms_ids``, or a bus scan when it is ``auto``."""
+    if settings.bms_ids:
+        return list(settings.bms_ids)
+    while not shutdown_event.is_set():
+        scanner = build_client(settings, timeout_s=SCAN_TIMEOUT_S, retries=0)
         try:
-            done, _ = await asyncio.wait(
-                [*tasks, waiter], return_when=asyncio.FIRST_COMPLETED
-            )
+            await connect_with_backoff(scanner)
+            found = await scan_bus(scanner)
         finally:
-            for task in (*tasks, waiter):
-                task.cancel()
-            await asyncio.gather(*tasks, waiter, return_exceptions=True)
+            scanner.close()
+        if found:
+            return found
+        logger.warning("scan: no pack answered; scanning again in %.0f s", RESCAN_S)
+        try:
+            await asyncio.wait_for(shutdown_event.wait(), timeout=RESCAN_S)
+        except TimeoutError:
+            pass
+    return []
 
-        for task in done:
-            if task is waiter or task.cancelled():
-                continue
-            exc = task.exception()
-            if exc is not None:
-                raise exc
-            raise RuntimeError("a bridge task exited unexpectedly")
+
+async def _run_with_backoff(  # pragma: no cover - top-level glue
+    session: Callable[[], Awaitable[None]], shutdown_event: asyncio.Event
+) -> None:
+    """Run sessions until shutdown, rebuilding each one that ends (#35)."""
+    backoff = MQTT_INITIAL_BACKOFF_S
+    while not shutdown_event.is_set():
+        try:
+            await session()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "bridge session ended (%s: %s) — restarting in %.1fs",
+                type(exc).__name__, exc, backoff,
+            )
+            try:
+                await asyncio.wait_for(shutdown_event.wait(), timeout=backoff)
+            except TimeoutError:
+                pass  # backoff elapsed; go round again
+            backoff = min(backoff * 2, MQTT_MAX_BACKOFF_S)
+        else:
+            backoff = MQTT_INITIAL_BACKOFF_S
 
 
 async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     """Run the bridge until SIGTERM / SIGINT, rebuilding the session as needed."""
     configure_logging(settings)
 
-    client = build_client(settings)
-    await connect_with_backoff(client)
-
     loop = asyncio.get_event_loop()
     shutdown_event = asyncio.Event()
     loop.add_signal_handler(signal.SIGTERM, shutdown_event.set)
     loop.add_signal_handler(signal.SIGINT, shutdown_event.set)
 
+    if settings.passive:
+        logger.info("mode: passive_listening — receive only, nothing is ever transmitted")
+        initial = settings.bms_ids or load_known_packs()
+        if settings.install_dashboard and initial:
+            _install_dashboard(settings, initial)
+        sessions = 0
+
+        async def session() -> None:
+            nonlocal sessions
+            sessions += 1
+            await _run_passive_session(settings, shutdown_event, first=sessions == 1)
+
+        await _run_with_backoff(session, shutdown_event)
+        return
+
+    logger.info("mode: active_polling")
+    ids = await _resolve_active_ids(settings, shutdown_event)
+    if not ids:
+        return
+    if settings.install_dashboard:
+        _install_dashboard(settings, ids)
+
+    client = build_client(settings)
+    await connect_with_backoff(client)
+
     # Outlives the MQTT session: a reconnect must not forget which parameters
     # were written, or the first poll afterwards could republish a stale one.
     ledger = WriteLedger()
-
-    backoff = MQTT_INITIAL_BACKOFF_S
     try:
-        while not shutdown_event.is_set():
-            try:
-                await _run_session(settings, client, ledger, shutdown_event)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.warning(
-                    "bridge session ended (%s: %s) — restarting in %.1fs",
-                    type(exc).__name__, exc, backoff,
-                )
-                try:
-                    await asyncio.wait_for(shutdown_event.wait(), timeout=backoff)
-                except TimeoutError:
-                    pass  # backoff elapsed; go round again
-                backoff = min(backoff * 2, MQTT_MAX_BACKOFF_S)
-            else:
-                backoff = MQTT_INITIAL_BACKOFF_S
+        await _run_with_backoff(
+            lambda: _run_session(settings, client, ledger, shutdown_event, ids),
+            shutdown_event,
+        )
     finally:
         client.close()
 
 
 def _install_dashboard(  # pragma: no cover - add-on glue
-    settings: Settings, config_dir: Path = HA_CONFIG_DIR
+    settings: Settings, ids: list[int], config_dir: Path = HA_CONFIG_DIR
 ) -> None:
     """Write the auto-install dashboard + package into the HA config dir.
 
@@ -323,9 +502,10 @@ def _install_dashboard(  # pragma: no cover - add-on glue
     setting's read-only twin and its control from the bridge's tier sensors,
     so a tier change needs no regeneration.
     """
-    cells = {n: settings.dashboard_cells for n in settings.bms_ids}
+    cells = {n: settings.dashboard_cells for n in ids}
+    strict = settings.bank_completeness.value == "strict"
     try:
-        dash_path, pkg_path = dashboard.install(config_dir, settings.bms_ids, cells)
+        dash_path, pkg_path = dashboard.install(config_dir, ids, cells, strict=strict)
     except OSError as exc:
         logger.warning("install_dashboard: could not write dashboard files: %s", exc)
         return
@@ -338,8 +518,25 @@ def _install_dashboard(  # pragma: no cover - add-on glue
 
 
 def main() -> None:  # pragma: no cover - entrypoint
-    settings = load_settings()
+    logging.basicConfig(level=logging.INFO, force=True)
+    # Before anything reads the options: a first start after upgrading from
+    # 2.5.x must use the user's own values, which /data/options.json lacks.
+    try:
+        migrated = migrate(os.environ.get("SUPERVISOR_TOKEN"))
+    except OptionsUnavailable as exc:
+        settings = load_settings()
+        if settings == Settings():
+            # Exactly the shipped defaults: possibly an upgraded install whose
+            # own values the Supervisor would not hand over. Starting would
+            # point at the default gateway and broker; refuse instead.
+            logger.error(
+                "cannot start: %s, and /data/options.json holds only defaults. "
+                "Restart the add-on; if this persists, open its Configuration "
+                "tab, check the values and save.", exc,
+            )
+            raise SystemExit(1) from exc
+        logger.warning("options migration not checked (%s); using /data/options.json", exc)
+        migrated = None
+    settings = load_settings(options=migrated)
     configure_logging(settings)
-    if settings.install_dashboard:
-        _install_dashboard(settings)
     asyncio.run(run(settings))

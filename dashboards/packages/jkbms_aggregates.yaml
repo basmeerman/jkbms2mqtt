@@ -19,6 +19,15 @@ template:
           {% if states(p[1]) not in ['', 'unknown', 'unavailable', 'none', 'None'] %}{% set ns.items = ns.items + ['BMS ' ~ p[0]] %}{% endif %}
         {% endfor %}
         {{ ns.items | join(', ') if ns.items | length > 0 else 'None' }}
+    availability: |
+      {% set ns = namespace(active=false, n=0) %}
+      {% for e in ['sensor.bms_1_alarms', 'sensor.bms_2_alarms', 'sensor.bms_3_alarms', 'sensor.bms_4_alarms', 'sensor.bms_5_alarms', 'sensor.bms_6_alarms'] %}
+        {% if states(e) not in ['', 'unknown', 'unavailable', 'none', 'None'] %}{% set ns.active = true %}{% endif %}
+      {% endfor %}
+      {% for e in ['sensor.bms_1_total_voltage', 'sensor.bms_2_total_voltage', 'sensor.bms_3_total_voltage', 'sensor.bms_4_total_voltage', 'sensor.bms_5_total_voltage', 'sensor.bms_6_total_voltage'] %}
+        {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}{% endif %}
+      {% endfor %}
+      {{ ns.active or ns.n == 6 }}
   sensor:
   - name: JKBMS Bank Total Power
     unique_id: jkbms_bank_total_power_w
@@ -30,6 +39,12 @@ template:
         {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.vals = ns.vals + [states(e) | float(0)] %}{% endif %}
       {% endfor %}
       {{ (ns.vals | sum | round(1)) if ns.vals | length > 0 else 'unknown' }}
+    availability: |
+      {% set ns = namespace(n=0) %}
+      {% for e in ['sensor.bms_1_total_power', 'sensor.bms_2_total_power', 'sensor.bms_3_total_power', 'sensor.bms_4_total_power', 'sensor.bms_5_total_power', 'sensor.bms_6_total_power'] %}
+        {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}{% endif %}
+      {% endfor %}
+      {{ ns.n == 6 }}
   - name: JKBMS Bank Total Current
     unique_id: jkbms_bank_total_current_a
     unit_of_measurement: A
@@ -40,6 +55,12 @@ template:
         {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.vals = ns.vals + [states(e) | float(0)] %}{% endif %}
       {% endfor %}
       {{ (ns.vals | sum | round(2)) if ns.vals | length > 0 else 'unknown' }}
+    availability: |
+      {% set ns = namespace(n=0) %}
+      {% for e in ['sensor.bms_1_total_current', 'sensor.bms_2_total_current', 'sensor.bms_3_total_current', 'sensor.bms_4_total_current', 'sensor.bms_5_total_current', 'sensor.bms_6_total_current'] %}
+        {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}{% endif %}
+      {% endfor %}
+      {{ ns.n == 6 }}
   - name: JKBMS Bank Min SoC
     unique_id: jkbms_bank_min_soc
     unit_of_measurement: '%'
@@ -61,6 +82,12 @@ template:
           {% endif %}
         {% endfor %}
         {{ ns.bms }}
+    availability: |
+      {% set ns = namespace(n=0) %}
+      {% for e in ['sensor.bms_1_state_of_charge', 'sensor.bms_2_state_of_charge', 'sensor.bms_3_state_of_charge', 'sensor.bms_4_state_of_charge', 'sensor.bms_5_state_of_charge', 'sensor.bms_6_state_of_charge'] %}
+        {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}{% endif %}
+      {% endfor %}
+      {{ ns.n == 6 }}
   - name: JKBMS Bank Max Temp
     unique_id: jkbms_bank_max_temp
     unit_of_measurement: °C
@@ -82,3 +109,9 @@ template:
           {% endif %}
         {% endfor %}
         {{ ns.bms }}
+    availability: |
+      {% set ns = namespace(n=0) %}
+      {% for e in ['sensor.bms_1_mosfet_temperature', 'sensor.bms_2_mosfet_temperature', 'sensor.bms_3_mosfet_temperature', 'sensor.bms_4_mosfet_temperature', 'sensor.bms_5_mosfet_temperature', 'sensor.bms_6_mosfet_temperature'] %}
+        {% if states(e) not in ['', 'unknown', 'unavailable'] %}{% set ns.n = ns.n + 1 %}{% endif %}
+      {% endfor %}
+      {{ ns.n == 6 }}
