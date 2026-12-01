@@ -40,6 +40,7 @@ const ROW_KEYS = [
   "discharge",
   "balance",
   "alarm",
+  "alarm_bits",
   "alarms_text",
 ];
 

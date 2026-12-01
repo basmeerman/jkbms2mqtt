@@ -226,13 +226,15 @@ test("double-loading the entry module does not throw", async () => {
   assert.ok(customElements.get("bbc-pack-card"));
 });
 
-test("capacity placeholder: nominal/BMS fields and 'No valid run yet', no 100 %", () => {
+test("CAP-04/CAP-07: capacity card without an estimator entity: nominal + 'No valid run yet', no 100 %", () => {
   const pack = { ...packConfig(0), nominal: { capacity_ah: 314, voltage_v: 51.2, energy_kwh: 16.077, source: "bms" } };
   const el = mount("bbc-capacity-card", { pack }, fakeHass(packStates(pack)));
   const t = text(el);
-  assert.match(t, /No valid run yet/);
+  assert.match(t, /Estimated capacity\s*No valid run yet/);
   assert.match(t, /16\.08 kWh/);
   assert.match(t, /314 Ah · source: BMS/);
-  assert.match(t, /Remaining capacity\s*248\.1 Ah/);
   assert.doesNotMatch(t, /100\s*%/);
+  // BMS-reported values stay separate and appear on the pack detail page.
+  const detail = mount("bbc-capacity-card", { pack, detail: true, statistics: false }, fakeHass(packStates(pack)));
+  assert.match(text(detail), /Remaining capacity\s*248\.1 Ah/);
 });

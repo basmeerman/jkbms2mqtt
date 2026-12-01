@@ -23,17 +23,29 @@ export function S(state, attributes = {}) {
 }
 
 /** Fake hass. `states` may be mutated through `set()`, which returns a NEW hass like HA does. */
-export function fakeHass(states = {}, { dark = false, language = "en", number_format = "language" } = {}) {
+export function fakeHass(states = {}, { dark = false, language = "en", number_format = "language", time_zone = "Europe/Amsterdam", ws } = {}) {
   const calls = [];
+  const wsCalls = [];
   const hass = {
     states: { ...states },
     locale: { language, number_format },
     language,
+    config: { time_zone },
     themes: { darkMode: dark },
     calls,
+    wsCalls,
     callService(domain, service, data) {
       calls.push({ domain, service, data });
       return Promise.resolve();
+    },
+    /** `ws(msg)` returns the result or throws; without it every call fails. */
+    callWS(msg) {
+      wsCalls.push(msg);
+      try {
+        return ws ? Promise.resolve(ws(msg)) : Promise.reject(new Error("unknown_command"));
+      } catch (err) {
+        return Promise.reject(err);
+      }
     },
     /** New hass with some states replaced (new object refs only for those). */
     set(patch, opts = {}) {
@@ -41,9 +53,13 @@ export function fakeHass(states = {}, { dark = false, language = "en", number_fo
         dark: opts.dark ?? this.themes.darkMode,
         language: this.locale.language,
         number_format: this.locale.number_format,
+        time_zone: this.config.time_zone,
+        ws,
       });
       next.calls = calls;
       next.callService = this.callService;
+      next.wsCalls = wsCalls;
+      next.callWS = this.callWS;
       return next;
     },
   };
