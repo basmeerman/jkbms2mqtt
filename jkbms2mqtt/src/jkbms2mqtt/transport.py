@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from pymodbus.client import AsyncModbusSerialClient, AsyncModbusTcpClient
+from pymodbus.exceptions import ConnectionException, ModbusIOException
 from pymodbus.framer import FramerType
 
 if TYPE_CHECKING:
@@ -83,6 +84,16 @@ class FrameGapClient:
                 await self._sleeper(self._min_gap_s - idle)
             try:
                 return await call(**kwargs)
+            except ConnectionException as exc:
+                raise ConnectionError(str(exc)) from exc
+            except ModbusIOException as exc:
+                # pymodbus reports "no response after N retries" this way, not
+                # as TimeoutError. Every caller handles a missed reply as
+                # (TimeoutError, ConnectionError); letting this escape tore
+                # down the whole session — every pack's runner — over one
+                # silent pack. pymodbus reconnects on its own after repeated
+                # misses (connection_lost), so the next poll just tries again.
+                raise TimeoutError(str(exc)) from exc
             finally:
                 # Measured from the end of the exchange: the device needs the
                 # silence after the last byte, not after we asked for it.

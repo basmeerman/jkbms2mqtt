@@ -487,6 +487,30 @@ async def test_failed_poll_does_not_publish_last_seen(miss: Any) -> None:
     assert not any(t == "BMS_1/Last_seen" for t, _, _, _ in pub.log)
 
 
+async def test_silent_pack_through_the_real_transport_is_a_logged_miss(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """pymodbus raises ModbusIOException for a pack that never answers. Before
+    the transport translated it, it escaped _poll_once and restarted the
+    session of every pack."""
+    from pymodbus.exceptions import ModbusIOException
+
+    from jkbms2mqtt.transport import FrameGapClient
+
+    inner = FakeClient(map={}, miss=ModbusIOException("No response received after 3 retries"))
+    pub = PublishCapture()
+    runner = BmsRunner(
+        client=FrameGapClient(inner, min_gap_s=0.0),  # type: ignore[arg-type]
+        settings=_settings(),
+        slave_addr=4,
+        bms_name="BMS_4",
+        publish=pub,
+    )
+    await runner._poll_once()
+    assert "BMS 4: block A read failed" in caplog.text
+    assert pub.log == []
+
+
 # -- poll_loop -------------------------------------------------------------------------
 
 
