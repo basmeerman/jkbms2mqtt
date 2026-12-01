@@ -174,7 +174,8 @@ test("temperatures use the entity's unit; 'Not connected' only for exactly 0 °C
   assert.equal(tileOf("mos_temp"), "MOSFET80.6 °F");
   assert.equal(tileOf("probe_1"), "Temperature 1—Not connected");
   assert.equal(tileOf("probe_2"), "Temperature 20.0 °F");
-  assert.equal(tileOf("probe_3"), "Temperature 377.0 °F");
+  // 3.1: the card shows probes 1–2 and MOSFET only; probe 3 counts on the bank row.
+  assert.equal(el.shadowRoot.querySelector('[data-key="probe_3"]'), null);
   assert.doesNotMatch(text(el), /°C/);
   const bank = mount("bbc-bank-card", { bank: {}, packs: [p] }, hass);
   assert.equal(squash(bank.shadowRoot.querySelector('[data-key="temperature"]')), "Temperature77.0 °F");
@@ -183,10 +184,16 @@ test("temperatures use the entity's unit; 'Not connected' only for exactly 0 °C
   assert.equal(pack.probeNotConnected(S("0.0", { unit_of_measurement: "°C" })), true);
 });
 
-test("bank context line: highest temperature carries the entity's unit", () => {
-  const hass = fakeHass({ "sensor.t": S("78.6", { unit_of_measurement: "°F", pack_name: "BMS 5" }) });
-  const el = mount("bbc-bank-card", { bank: { max_temperature: "sensor.t" }, packs: [] }, hass);
-  assert.match(text(el), /Highest probe temperature: BMS 5 · 78\.6 °F/);
+test("bank footer (3.1): only SoC range and Latest data; no temperature, delta or voltage", () => {
+  const hass = fakeHass({
+    "sensor.t": S("78.6", { unit_of_measurement: "°F", pack_name: "BMS 5" }),
+    "sensor.v": S("53.2", { unit_of_measurement: "V", source: "bus_sensor" }),
+  });
+  const el = mount("bbc-bank-card", { bank: { max_temperature: "sensor.t", voltage: "sensor.v" }, packs: [] }, hass);
+  const ctx = squash(el.shadowRoot.querySelector(".context"));
+  assert.equal(ctx, "SoC range — · Latest data —");
+  // The bus-sensor source is the voltage tile's subtext instead.
+  assert.equal(squash(el.shadowRoot.querySelector('[data-key="voltage"]')), "Bank voltage53.20 VBus voltage sensor");
 });
 
 // ---- 4. Statistics retry -------------------------------------------------------------------
@@ -410,9 +417,9 @@ test("bank context line shows the age of the most recent data and keeps ticking"
 
 // ---- a. Color legend: orange direction --------------------------------------------------------
 
-test("Color legend: required spec texts unchanged, plus 'Discharging · orange'", () => {
+test("Color legend: required spec texts (3.1 cell colours), plus 'Discharging · orange'", () => {
   const required = [
-    "MIN · red cell border", "MAX · green cell border", "Voltage · amber", "Current · blue",
+    "Lowest cell · blue border", "Highest cell · red border", "Voltage · amber", "Current · blue",
     "Balance current · purple", "Capacity / cycles · cyan", "ON · green status badge",
     "OFF · grey status badge", "UNKNOWN / stale · grey", "Alarm · red labeled badge",
   ];
@@ -496,16 +503,13 @@ test("incomplete bank: current, nominal, alarms and context show labelled subtot
   const sub = (v, extra = {}) => S("unknown", { subtotal: v, subtotal_packs: "5/6", ...extra });
   const B = {
     soc: "sensor.b_soc", current: "sensor.b_cur", voltage: "sensor.b_v", soc_spread: "sensor.b_spread",
-    max_cell_delta: "sensor.b_delta", max_temperature: "sensor.b_temp", nominal_energy: "sensor.b_nom",
-    alarm_packs: "sensor.b_alarm",
+    nominal_energy: "sensor.b_nom", alarm_packs: "sensor.b_alarm",
   };
   const hass = fakeHass({
     [B.soc]: sub(77.0),
     [B.current]: sub(-177.337),
     [B.voltage]: sub(53.21, { source: "median_of_packs" }),
     [B.soc_spread]: sub(3),
-    [B.max_cell_delta]: sub(28, { unit_of_measurement: "mV", subtotal_pack_name: "BMS 2" }),
-    [B.max_temperature]: sub(25.9, { unit_of_measurement: "°C", subtotal_pack_name: "BMS 5" }),
     [B.nominal_energy]: sub(80.38),
     [B.alarm_packs]: sub(0),
   });
@@ -516,11 +520,9 @@ test("incomplete bank: current, nominal, alarms and context show labelled subtot
   assert.equal(tile("nominal_energy"), "Nominal bank capacity—IncompleteSubtotal · 5/6 packs: 80.38 kWh");
   assert.equal(tile("alarm_packs"), "BMS alarmsUNKNOWNIncompleteSubtotal · 5/6 packs: 0 packs alarming");
   assert.doesNotMatch(tile("alarm_packs"), /No BMS alarms/);
+  assert.equal(tile("voltage"), "Bank voltage—IncompleteSubtotal · 5/6 packs: 53.21 VMedian of pack voltages");
   const ctx = squash(el.shadowRoot.querySelector(".context"));
-  assert.match(ctx, /SoC range \(Subtotal · 5\/6 packs\): 3 pp/);
-  assert.match(ctx, /Largest cell delta \(Subtotal · 5\/6 packs\): BMS 2 · 28 mV/);
-  assert.match(ctx, /Highest probe temperature \(Subtotal · 5\/6 packs\): BMS 5 · 25\.9 °C/);
-  assert.match(ctx, /Median pack voltage \(Subtotal · 5\/6 packs\): 53\.21 V/);
+  assert.match(ctx, /^SoC range \(Subtotal · 5\/6 packs\): 3 pp · Latest data —$/);
 });
 
 // ---- E3. Nominal of an offline pack ---------------------------------------------------------------

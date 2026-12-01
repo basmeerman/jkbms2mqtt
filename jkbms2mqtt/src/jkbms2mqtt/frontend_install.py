@@ -305,7 +305,7 @@ async def _register(
 
 def manual_instruction(reason: str) -> str:
     return (
-        f"Battery Bank Compact: the dashboard resource could not be registered automatically: {reason}. "
+        f"Battery Bank dashboard: the dashboard resource could not be registered automatically: {reason}. "
         "Add it once by hand and this message stops: Settings → Dashboards → ⋮ → Resources → "
         f"Add resource, URL {LOADER_URL}, type JavaScript module. "
         "With `lovelace: resource_mode: yaml` add instead to configuration.yaml under `lovelace:`: "
@@ -341,7 +341,7 @@ async def install_frontend(
         changed = copy_assets(src, root, dir_name)
         write_pointer(root, dir_name)
     except (OSError, ValueError) as exc:
-        logger.warning("frontend: could not install the Battery Bank Compact module: %s", exc)
+        logger.warning("frontend: could not install the Battery Bank dashboard module: %s", exc)
         return InstallResult(None, None, False, www_created, ResourceOutcome.SKIPPED, None, str(exc))
     url = module_url(dir_name)
     if www_created:
@@ -420,7 +420,7 @@ async def rollback(
     state = read_state(data_dir)
     previous, current = state.get("previous"), state.get("current")
     if not previous or not (root / previous).is_dir():
-        logger.warning("frontend: no previous Battery Bank Compact version to roll back to")
+        logger.warning("frontend: no previous Battery Bank dashboard version to roll back to")
         return RollbackResult(None, ResourceOutcome.SKIPPED, "no previous version")
     url = module_url(previous)
     try:

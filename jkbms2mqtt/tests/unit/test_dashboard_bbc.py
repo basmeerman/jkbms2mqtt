@@ -1,4 +1,4 @@
-"""Tests for dashboard_bbc.py — the Battery Bank Compact dashboard (contract C6).
+"""Tests for dashboard_bbc.py — the Battery Bank dashboard (contract C6).
 
 Each test names the spec v1.3 §13 acceptance id it proves.
 """
@@ -26,7 +26,7 @@ NATIVE_TYPES = {"panel", "vertical-stack", "history-graph", "entities", "markdow
                 "section"}
 CUSTOM_CARDS = {"custom:bbc-bank-card", "custom:bbc-overview-card", "custom:bbc-pack-card",
                 "custom:bbc-capacity-card", "custom:bbc-legend-card", "custom:bbc-setting-row",
-                "custom:bbc-history-card"}
+                "custom:bbc-history-card", "custom:bbc-note-row"}
 ENTITY_ID = re.compile(r"^(sensor|binary_sensor|number|switch)\.[a-z0-9_]+$")
 
 
@@ -190,6 +190,12 @@ def test_pack_entities_semantics() -> None:
     assert e["alarms_text"] == legacy.sensor(2, "alarms")
     assert e["probes"] == [legacy.sensor(2, f"probe_{i}_temp") for i in range(1, 6)]
     assert e["cells"][0] == legacy.sensor(2, "cell_1_volt")
+    # 3.1: BMS cell statistics for the Bank header / pack rows.
+    assert (e["cell_min"], e["cell_max"], e["cell_min_no"], e["cell_max_no"]) == (
+        "sensor.bms_2_minimum_cell_voltage", "sensor.bms_2_maximum_cell_voltage",
+        "sensor.bms_2_lowest_cell_number", "sensor.bms_2_highest_cell_number")
+    assert e["cell_min"] == legacy.sensor(2, "cell_voltage_min_value")
+    assert e["cell_max_no"] == legacy.sensor(2, "cell_voltage_max_number")
     assert e["wire_resistance"][-1] == legacy.sensor(2, "cell_16_ohm")
 
 
@@ -209,7 +215,10 @@ def test_setting_entities_twins() -> None:
 def test_bank_entity_ids() -> None:
     """Contract C3: the bank card reads sensor.jkbms2mqtt_bank_*."""
     assert bbc.bank_entity("bank_state_of_charge") == "sensor.jkbms2mqtt_bank_state_of_charge"
-    assert set(bbc.BANK_CARD_KEYS.values()) == {e.object_id for e in BANK_ENTITIES}
+    # 3.1: the cell extremes come from the packs' own cell statistics, so the
+    # bank max cell delta / max temperature sensors are no longer read.
+    assert set(bbc.BANK_CARD_KEYS.values()) == {e.object_id for e in BANK_ENTITIES} - {
+        "bank_max_cell_delta", "bank_max_temperature"}
     with pytest.raises(KeyError):
         bbc.bank_entity("bank_power")
     bank_card = cards_of(dash([1])["views"][0])[0]
@@ -431,20 +440,50 @@ def test_setting_row_tiers_and_controls() -> None:
     assert charging["tier"] == "basic" and "unit" not in charging
 
 
+def _settings(ids: list[int] | None = None) -> dict[str, Any]:
+    (card,) = [c for c in _pack_cards(ids) if c["type"] == "entities"]
+    return card
+
+
+def _subsection(label: str) -> list[dict[str, Any]]:
+    """The rows of one subsection of the settings card (up to the next section row)."""
+    rows = _settings()["entities"]
+    start = rows.index({"type": "section", "label": label}) + 1
+    end = next((i for i in range(start, len(rows)) if rows[i].get("type") == "section"), len(rows))
+    return rows[start:end]
+
+
+def test_settings_is_one_entities_card_with_sections() -> None:
+    """3.1: one native entities card "BMS settings and details"; subsections are section rows."""
+    cards = _pack_cards()
+    card = _settings()
+    assert card["title"] == "BMS settings and details" == bbc.SETTINGS_TITLE
+    assert [c["type"] for c in cards].count("entities") == 1
+    assert not [c for c in cards if c["type"] in {"markdown", "conditional"}]
+    # The capacity card follows, titled "Capacity" by the card itself (detail mode).
+    assert cards.index(card) == len(cards) - 2
+    # The section-wide write note sits at the top, computed in the browser.
+    assert card["entities"][0] == {
+        "type": "custom:bbc-note-row", "kind": "writes", "mode_entity": "sensor.jkbms2mqtt_mode",
+        "basic_writes_entity": "binary_sensor.jkbms2mqtt_basic_writes",
+        "safety_writes_entity": "binary_sensor.jkbms2mqtt_safety_writes"}
+    assert card["entities"][1] == {"type": "section", "label": "Status"}
+    # No row of any kind carries a per-row passive-listening reason.
+    assert "Passive listening" not in legacy.dump_yaml(card)
+
+
 def test_unverified_switches_have_no_control() -> None:
     """PLAN A1: unverified packed-bit switches show a row marked Not verified, without a control."""
-    cards = _pack_cards()
-    extra = next(c for c in cards if c.get("title") == "Additional BMS switches")
-    assert extra["entities"][0]["type"] == "section"
-    assert "Not verified" in extra["entities"][0]["label"]
-    rows = extra["entities"][1:]
+    extra = _subsection("Additional BMS switches")
+    assert extra[0]["type"] == "custom:bbc-note-row"
+    assert extra[0]["lead"] == "Not verified:"
+    rows = extra[1:]
     assert len(rows) == 3
     for row in rows:
         assert "control_entity" not in row
         assert row["verified"] is False and row["note"] == "Not verified"
         assert row["readonly_entity"].startswith("binary_sensor.bms_1_")
-    basic = next(c for c in cards if c.get("title") == "Basic switches")
-    assert all(r["type"] == "custom:bbc-setting-row" for r in basic["entities"])
+    assert all(r["type"] == "custom:bbc-setting-row" for r in _subsection("Basic switches"))
 
 
 def test_every_diagnostic_on_every_pack_page() -> None:
@@ -452,7 +491,7 @@ def test_every_diagnostic_on_every_pack_page() -> None:
     view = dash([0, 1])["views"][4]
     text = legacy.dump_yaml(view)
     rows = _rows(cards_of(view))
-    names = {r.get("name") for r in rows} | {r.get("label") for r in rows}
+    names = {r.get("name") for r in rows} | {r.get("label") for r in rows} | {r.get("text") for r in rows}
     for meta in DIAGNOSTICS_META:
         if meta.per_cell:
             for k in range(1, 17):
@@ -468,27 +507,28 @@ def test_every_diagnostic_on_every_pack_page() -> None:
 
 def test_status_rows() -> None:
     """§6: Mode, Basic writes, Safety writes and Last seen are shown."""
-    status = next(c for c in _pack_cards() if c.get("title") == "Status")
-    assert [r["name"] for r in status["entities"]] == ["Mode", "Basic writes", "Safety writes", "Last seen"]
-    assert [r["entity"] for r in status["entities"]] == [
+    status = _subsection("Status")
+    assert [r["name"] for r in status] == ["Mode", "Basic writes", "Safety writes", "Last seen"]
+    assert [r["entity"] for r in status] == [
         "sensor.jkbms2mqtt_mode", "binary_sensor.jkbms2mqtt_basic_writes",
         "binary_sensor.jkbms2mqtt_safety_writes", "sensor.bms_1_last_seen"]
 
 
 def test_passive_notes_keep_rows_visible() -> None:
     """§6: in passive listening nameplate / extra probes say Not received; rows stay visible."""
-    cards = _pack_cards()
-    notes = [c for c in cards if c["type"] == "conditional"]
+    rows = _settings()["entities"]
+    notes = [r for r in rows if r.get("when_mode")]
     assert len(notes) == 2
     for note in notes:
-        assert note["conditions"] == [{"condition": "state", "entity": "sensor.jkbms2mqtt_mode",
-                                       "state": "passive_listening"}]
-        assert "Not received from this source" in note["card"]["content"]
-    assert "Model, Hardware version, Software version, Serial number" in notes[0]["card"]["content"]
-    assert "Probe 3 temperature, Probe 4 temperature, Probe 5 temperature" in notes[1]["card"]["content"]
-    nameplate = next(c for c in cards if c.get("title") == "Nameplate")
-    assert cards.index(notes[0]) == cards.index(nameplate) + 1
-    assert len(nameplate["entities"]) == 4
+        assert note["type"] == "custom:bbc-note-row" and note["kind"] == "text"
+        assert note["when_mode"] == "passive_listening"
+        assert note["mode_entity"] == "sensor.jkbms2mqtt_mode"
+        assert note["lead"] == "Not received from this source"
+    assert "Model, Hardware version, Software version, Serial number" in notes[0]["text"]
+    assert "Probe 3 temperature, Probe 4 temperature, Probe 5 temperature" in notes[1]["text"]
+    nameplate = _subsection("Nameplate")
+    assert nameplate[-1] is not None and nameplate[-1] == notes[0]
+    assert len([r for r in nameplate if "entity" in r]) == 4
 
 
 def test_settings_single_column_no_collapse() -> None:
@@ -509,11 +549,12 @@ def test_settings_single_column_no_collapse() -> None:
 def test_texts_english_titles() -> None:
     """VIS-06 (generator part): fixed English titles."""
     tree = dash([1])
-    assert tree["title"] == "Battery Bank Compact"
+    assert tree["title"] == "Battery Bank"
     titles = [c.get("title") for c in _pack_cards() if c["type"] == "entities"]
-    assert titles == ["Status", "Basic switches", "Basic settings", "Safety thresholds",
-                      "Additional BMS switches", "Diagnostics", "Nameplate", "Temperatures",
-                      "Cell statistics"]
+    assert titles == ["BMS settings and details"]
+    assert [r["label"] for r in _settings()["entities"] if r.get("type") == "section"] == [
+        "Status", "Basic switches", "Basic settings", "Safety thresholds",
+        "Additional BMS switches", "Diagnostics", "Nameplate", "Temperatures", "Cell statistics"]
 
 
 def test_markdown_helper_newline() -> None:
@@ -533,7 +574,8 @@ def test_render_header_and_yaml() -> None:
     text = bbc.render_bbc(bbc.packs_from_ids([0, 2]))
     assert text.startswith("# Generated by jkbms2mqtt (dashboard_bbc.py)")
     assert "# packs: p001=BMS_0, p002=BMS_2\n" in text
-    assert yaml.safe_load(text)["title"] == "Battery Bank Compact"
+    assert yaml.safe_load(text)["title"] == "Battery Bank"
+    assert "url path /battery-bank-compact" in text   # stable link, unchanged in 3.1
     assert "# packs: none\n" in bbc.render_bbc([])
 
 

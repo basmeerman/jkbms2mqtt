@@ -4,6 +4,47 @@ This document describes the MQTT topic naming convention used by `jkbms2mqtt`
 and the write-tier safety policy. It is also the reference for anyone porting
 dashboards or automations from another JK-BMS-to-MQTT solution.
 
+## 3.0 → 3.1
+
+3.1.0 changes the look of the add-on's own dashboard only; the bridge, its
+entities and MQTT topics are unchanged.
+
+- **The dashboard is now called "Battery Bank"** (was *Battery Bank
+  Compact*). The generated file sets the new title itself. The sidebar entry
+  comes from your `configuration.yaml`, so change its `title:` once and
+  restart Home Assistant:
+
+  ```yaml
+  lovelace:
+    dashboards:
+      battery-bank-compact:          # unchanged
+        mode: yaml
+        title: Battery Bank          # was: Battery Bank Compact
+        icon: mdi:home-battery
+        show_in_sidebar: true
+        filename: jkbms2mqtt/battery_bank_compact.yaml   # unchanged
+  ```
+
+  The url path `/battery-bank-compact/…`, the page addresses
+  (`/battery-bank-compact/pack-p001`, …) and the file name stay the same, so
+  bookmarks and links keep working. Leaving the old `title:` is harmless.
+- **Bank page:** the header shows Bank voltage, Lowest / Highest cell voltage
+  and the Largest cell delta as tiles, each naming (and linking to) the pack
+  it comes from; the line below keeps only SoC range and Latest data. Each
+  pack row gains Lowest cell and Highest cell tiles.
+- **Cell colours swapped:** the lowest cell now has a **blue** border, the
+  highest a **red** border; the "MIN"/"MAX" text in the cell grid is gone.
+- **Pack page:** probes 3–5 are no longer on the pack card (still in the
+  history graphs and under *BMS settings and details*); the capacity section is
+  titled "Capacity"; *BMS settings and details* is one card with its parts
+  (Status, Basic switches, …) as subsections, and says once at the top why
+  settings are read-only (e.g. "Passive listening — all settings are
+  read-only") instead of under every row.
+- **Legends** list only the colours used on that page.
+- The bank sensors `sensor.jkbms2mqtt_bank_max_cell_delta` and
+  `_bank_max_temperature` are still published, but the dashboard no longer
+  reads them (it uses each pack's own cell statistics).
+
 ## 2.6 → 3.0
 
 3.0.0 is a major release: availability in active polling changes, and the

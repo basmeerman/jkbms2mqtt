@@ -6,6 +6,12 @@
 // - Editable only when ALL hold: mode == active_polling, tier == on, pack
 //   current, control entity available with a known current value. Otherwise the read-only value with a
 //   reason; the row never disappears (SET-02, SET-03).
+// - 3.1: a reason that follows from mode / write tiers alone (passive
+//   listening, writes off, permission unknown) is the same for the whole
+//   section and is shown once by <bbc-note-row kind="writes"> at the top of
+//   the settings section, not under every row; per row only the reasons that
+//   differ (Not verified, Current value not received, …). The row keeps the
+//   reason as its tooltip.
 // - Writes go only through the existing HA control entity:
 //   number.set_value / switch.turn_on / switch.turn_off (SET-04). Never MQTT.
 // - Safety-tier writes need an explicit second "Confirm" click.
@@ -37,6 +43,39 @@ export const REASONS = {
   controlUnknown: "Current value not received",
   notVerified: "Not verified",
 };
+
+/** Reasons that depend only on mode / write tiers: shown once per section (3.1). */
+export const SECTION_REASONS = new Set([REASONS.passive, REASONS.basicOff, REASONS.safetyOff, REASONS.unknown]);
+
+/** The reason to print under a read-only row, or null when the section note already says it. */
+export function rowReason(decision, cfg = {}) {
+  if (decision.editable || !decision.reason) return null;
+  if (cfg.section_note !== false && SECTION_REASONS.has(decision.reason)) return null;
+  return decision.reason;
+}
+
+export const SECTION_NOTES = {
+  passive: "Passive listening — all settings are read-only",
+  unknown: "Write permission unknown — settings are read-only",
+  bothOff: "Basic and safety writes off — all settings are read-only",
+  basicOff: "Basic writes off — basic settings are read-only",
+  safetyOff: "Safety writes off — safety thresholds are read-only",
+};
+
+/** Section-wide write note from mode + write tiers; null when every tier is writable. */
+export function writesNote(hass, cfg) {
+  const mode = st(hass, cfg.mode_entity ?? DEFAULT_MODE_ENTITY);
+  if (missingReason(mode) !== null) return SECTION_NOTES.unknown;
+  if (mode.state === "passive_listening") return SECTION_NOTES.passive;
+  if (mode.state !== "active_polling") return SECTION_NOTES.unknown;
+  const basic = binaryLabel(st(hass, cfg.basic_writes_entity));
+  const safety = binaryLabel(st(hass, cfg.safety_writes_entity));
+  if (basic === "UNKNOWN" || safety === "UNKNOWN") return SECTION_NOTES.unknown;
+  if (basic === "OFF" && safety === "OFF") return SECTION_NOTES.bothOff;
+  if (basic === "OFF") return SECTION_NOTES.basicOff;
+  if (safety === "OFF") return SECTION_NOTES.safetyOff;
+  return null;
+}
 
 const st = (hass, id) => (id ? hass?.states?.[id] : undefined);
 const domainOf = (id) => (typeof id === "string" ? id.split(".")[0] : "");
@@ -195,7 +234,8 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
 
     let value;
     if (!decision.editable) {
-      value = `<span class="ro${ro.missing ? " missing" : ""}" data-readonly>${esc(ro.text)}</span><span class="why" data-reason>${esc(decision.reason)}</span>`;
+      const why = rowReason(decision, c);
+      value = `<span class="ro${ro.missing ? " missing" : ""}" data-readonly title="${esc(decision.reason)}">${esc(ro.text)}</span>${why ? `<span class="why" data-reason>${esc(why)}</span>` : ""}`;
     } else {
       value = `${this._editorHtml(ro)}`;
     }
@@ -323,5 +363,55 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
       rowTimers.clearTimeout(this._readbackTimer);
       this._readbackTimer = null;
     }
+  }
+}
+
+/**
+ * <bbc-note-row>: one small note line inside the native settings `entities`
+ * card (3.1), so notes never become extra cards.
+ * - `kind: writes`: the section-wide write note from mode + write tiers
+ *   (`mode_entity`, `basic_writes_entity`, `safety_writes_entity`); empty
+ *   when every tier is writable.
+ * - `kind: text`: the fixed `text`; with `when_mode` only while the mode
+ *   sensor has that state (e.g. "Not received from this source" notes in
+ *   passive listening).
+ */
+export class BbcNoteRow extends BbcElement {
+  static get styles() {
+    return `
+:host { display: block; }
+.note { color: var(--bbc-text-secondary); font-size: 0.85em; line-height: 1.4; padding: 6px 0; overflow-wrap: anywhere; }
+.note b { color: var(--bbc-text); font-weight: 600; }`;
+  }
+
+  normalizeConfig(config) {
+    const kind = config.kind === "writes" ? "writes" : "text";
+    if (kind === "text" && typeof config.text !== "string") throw new Error("bbc-note-row: text is required");
+    return { ...config, kind, mode_entity: config.mode_entity ?? DEFAULT_MODE_ENTITY };
+  }
+
+  entityIds() {
+    const c = this._config;
+    return [c.mode_entity, c.basic_writes_entity, c.safety_writes_entity].filter(Boolean);
+  }
+
+  noteText() {
+    const c = this._config;
+    if (c.kind === "writes") return writesNote(this._hass, c);
+    if (c.when_mode && st(this._hass, c.mode_entity)?.state !== c.when_mode) return null;
+    return c.text;
+  }
+
+  renderHtml() {
+    const t = this.noteText();
+    this.style.display = t ? "" : "none";
+    if (!t) return "";
+    const c = this._config;
+    const lead = c.lead ? `<b>${esc(c.lead)}</b> ` : "";
+    return `<p class="note" data-note="${esc(c.kind)}">${lead}${esc(t)}</p>`;
+  }
+
+  getCardSize() {
+    return 1;
   }
 }

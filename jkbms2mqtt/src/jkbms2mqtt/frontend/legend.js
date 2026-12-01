@@ -1,4 +1,5 @@
-// <bbc-legend-card>: always-visible Color legend (spec §7, VIS-07), plus the
+// <bbc-legend-card>: always-visible Color legend (spec §7, VIS-07; since 3.1
+// only the items that apply to the tab's cards), plus the
 // variant-specific additions: bank SoC explanation (§3), pack-detail status
 // meanings (§4/§7) and the Capacity Field legend (§5). The texts are the
 // spec's English contract text; swatches use the same tokens as the values.
@@ -6,22 +7,64 @@
 import { BbcElement } from "./base.js";
 import { esc } from "./format.js";
 
-/** [label, explanation, swatch class] — spec §7 "Zichtbare legenda". */
-export const COLOR_LEGEND = [
-  ["MIN · red cell border", "Lowest cell voltage in this pack.", "sw-min"],
-  ["MAX · green cell border", "Highest cell voltage in this pack.", "sw-max"],
-  ["Voltage · amber", "Voltage measurements; the accent is not an alarm threshold.", "sw-amber"],
-  ["Current · blue", "Current in A; positive means charging, negative means discharging.", "sw-blue"],
-  ["Discharging · orange", "Direction next to Current: Discharging in orange, Charging in blue, Idle in grey; the direction is always written out.", "sw-orange"],
-  ["Balance current · purple", "Actual balancing current in A.", "sw-purple"],
-  ["Capacity / cycles · cyan", "Capacity estimates, energy or cycle information, as labeled.", "sw-cyan"],
-  ["ON · green status badge", "Reported BMS function or MOSFET state is on.", "sw-on"],
-  ["OFF · grey status badge", "Reported BMS function or MOSFET state is off.", "sw-off"],
-  ["UNKNOWN / stale · grey", "The value is not known or is no longer current.", "sw-unknown"],
-  ["Alarm · red labeled badge", "An actual reported alarm or a configured alarm condition.", "sw-alarm"],
+/**
+ * Color legend items: [id, label, explanation, swatch class, selectors]. The
+ * selectors are the colour classes in the rendered cards that the item
+ * explains; a test renders every tab and proves each tab's legend lists
+ * exactly the colours its cards use (3.1: only applicable items per tab).
+ */
+export const COLOR_ITEMS = [
+  ["cell-min", "Lowest cell · blue border", "Lowest cell voltage in this pack.", "sw-min", [".cell.min"]],
+  ["cell-max", "Highest cell · red border", "Highest cell voltage in this pack.", "sw-max", [".cell.max"]],
+  ["amber", "Voltage · amber", "Voltage measurements; the accent is not an alarm threshold.", "sw-amber", [".amber"]],
+  ["blue", "Current · blue", "Current in A; positive means charging, negative means discharging.", "sw-blue", [".blue"]],
+  ["orange", "Discharging · orange", "Direction next to Current: Discharging in orange, Charging in blue, Idle in grey; the direction is always written out.", "sw-orange", [".orange"]],
+  ["purple", "Balance current · purple", "Actual balancing current in A.", "sw-purple", [".purple"]],
+  ["cyan", "Capacity / cycles · cyan", "Capacity estimates, energy or cycle information, as labeled.", "sw-cyan", [".cyan"]],
+  ["accepted", "Accepted run · green", "A capacity run used in the estimate; rejected runs are written out with their reason.", "sw-ok", [".ok"]],
+  ["on", "ON · green status badge", "Reported BMS function or MOSFET state is on.", "sw-on", [".badge.on"]],
+  ["off", "OFF · grey status badge", "Reported BMS function or MOSFET state is off.", "sw-off", [".badge.off"]],
+  ["unknown", "UNKNOWN / stale · grey", "The value is not known or is no longer current.", "sw-unknown", [".badge.unknown", ".badge.stale", ".v.missing", ".batt.missing"]],
+  ["alarm", "Alarm · red labeled badge", "An actual reported alarm or a configured alarm condition.", "sw-alarm", [".badge.alarm", ".red"]],
 ];
 
-export const COLOR_NOTE = "MIN and MAX identify relative cell voltages. Alarms have a separate labeled indicator.";
+/** Every colour selector the legend can explain (used by the applicability test). */
+export const COLOR_SELECTORS = COLOR_ITEMS.flatMap(([, , , , sel]) => sel);
+
+const PACK_CARD_COLORS = ["cell-min", "cell-max", "amber", "blue", "orange", "purple", "cyan", "on", "off", "unknown", "alarm"];
+
+/**
+ * Items per tab, derived from what that tab renders:
+ * - bank: bank header (voltage, current + direction, nominal energy, alarm
+ *   count) and compact pack rows (no cell grid, no balance current);
+ * - overview: the full pack cards;
+ * - capacity: capacity values only;
+ * - pack: the pack card plus the detailed capacity card (accepted runs).
+ */
+export const VARIANT_COLORS = {
+  bank: ["amber", "blue", "orange", "cyan", "on", "off", "unknown", "alarm"],
+  overview: PACK_CARD_COLORS,
+  capacity: ["cyan", "unknown"],
+  pack: [...PACK_CARD_COLORS, "accepted"],
+};
+
+/** [label, explanation, swatch class] of the items shown on `variant`, in legend order. */
+export function colorLegend(variant) {
+  const ids = VARIANT_COLORS[variant] ?? [];
+  return COLOR_ITEMS.filter(([id]) => ids.includes(id)).map(([, label, text, sw]) => [label, text, sw]);
+}
+
+/** Every Color legend item (all tabs together). */
+export const COLOR_LEGEND = COLOR_ITEMS.map(([, label, text, sw]) => [label, text, sw]);
+
+export const CELL_NOTE = "Blue and red cell borders mark the lowest and highest cell voltage of a pack; they are not alarms.";
+export const ALARM_NOTE = "Alarms have a separate labeled indicator.";
+
+/** The note under the Color legend: only what applies to the tab. */
+export function colorNote(variant) {
+  const ids = VARIANT_COLORS[variant] ?? [];
+  return [ids.includes("cell-min") ? CELL_NOTE : "", ids.includes("alarm") ? ALARM_NOTE : ""].filter(Boolean).join(" ");
+}
 
 /** Spec §3: bank SoC explanation. */
 export const BANK_SOC_TEXT = "Pack SoC weighted by nominal energy. Equal-size packs contribute equally.";
@@ -163,10 +206,11 @@ function dl(rows) {
 }
 
 export function renderLegend(variant, { fields } = {}) {
-  const colors = `<ul class="colors">${COLOR_LEGEND.map(
+  const note = colorNote(variant);
+  const colors = `<ul class="colors">${colorLegend(variant).map(
     ([label, text, sw]) =>
       `<li><span class="sw ${sw}" aria-hidden="true"></span><span><span class="term">${esc(label)}</span> <span class="desc">${esc(text)}</span></span></li>`,
-  ).join("")}</ul><p class="note">${esc(COLOR_NOTE)}</p>`;
+  ).join("")}</ul>${note ? `<p class="note">${esc(note)}</p>` : ""}`;
 
   const parts = [];
   if (variant === "bank") {
@@ -182,14 +226,14 @@ export function renderLegend(variant, { fields } = {}) {
     const rows = FIELD_LEGEND.filter(([t]) => wanted.includes(t));
     parts.push(`<h3>Field legend</h3>${dl(rows)}`);
   }
-  return `<section class="card legend" data-variant="${esc(variant)}">${parts.join("")}<h3>Color legend</h3>${colors}</section>`;
+  return `<section class="card legend" data-variant="${esc(variant)}"><h2 class="sect-h">Legend</h2>${parts.join("")}<h3>Color legend</h3>${colors}</section>`;
 }
 
 export class BbcLegendCard extends BbcElement {
   static get styles() {
     return `
 .legend { display: flex; flex-direction: column; gap: 8px; }
-.legend h3 { font-size: 1em; color: var(--bbc-text); }
+.legend h3 { font-size: var(--bbc-h-sub); color: var(--bbc-text); }
 .colors { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 16px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .colors li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 0.9em; }
@@ -197,8 +241,9 @@ export class BbcLegendCard extends BbcElement {
 .desc, .note, dd { color: var(--bbc-text-secondary); }
 .note { font-size: 0.9em; }
 .sw { width: 12px; height: 12px; margin-top: 0.25em; border-radius: 3px; border: 2px solid transparent; }
-.sw-min { border-color: var(--bbc-red); }
-.sw-max { border-color: var(--bbc-green); }
+.sw-min { border-color: var(--bbc-blue); }
+.sw-max { border-color: var(--bbc-red); }
+.sw-ok { background: var(--bbc-green); }
 .sw-amber { background: var(--bbc-amber); }
 .sw-blue { background: var(--bbc-blue); }
 .sw-orange { background: var(--bbc-orange); }

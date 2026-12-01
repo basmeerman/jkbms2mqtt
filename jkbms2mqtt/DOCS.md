@@ -213,10 +213,11 @@ as editable controls for a tier that is on, as read-only rows otherwise.
 
 To opt out entirely, set `install_dashboard: false`; nothing is written.
 
-## Battery Bank Compact dashboard
+## Battery Bank dashboard
 
-Battery Bank Compact is a second, compact dashboard (Bank, Overview, Capacity
-and one page per pack). Its cards are a small JavaScript module that ships
+Battery Bank (called *Battery Bank Compact* before 3.1; its url path
+`battery-bank-compact` and file name are unchanged) is a second, compact
+dashboard (Bank, Overview, Capacity and one page per pack). Its cards are a small JavaScript module that ships
 inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
 
 ### What the add-on does automatically, on every start
@@ -251,7 +252,7 @@ lovelace:
   dashboards:
     battery-bank-compact:
       mode: yaml
-      title: Battery Bank Compact
+      title: Battery Bank
       icon: mdi:home-battery
       show_in_sidebar: true
       filename: jkbms2mqtt/battery_bank_compact.yaml
@@ -288,9 +289,9 @@ browser's offline cache).
 
 ### Keeping both dashboards
 
-The JK-BMS dashboard (`dashboard.yaml`) and Battery Bank Compact are separate
+The JK-BMS dashboard (`dashboard.yaml`) and Battery Bank are separate
 files with separate sidebar entries; keep both blocks under
-`lovelace: dashboards:` as long as you like. Battery Bank Compact does not use
+`lovelace: dashboards:` as long as you like. Battery Bank does not use
 Mushroom, stack-in-card or entity-progress-card; those are only needed by the
 JK-BMS dashboard. To drop either one, remove its block and restart Home
 Assistant.
@@ -458,7 +459,7 @@ unavailable after `stale_after_s` or three poll cycles without a good read,
 whichever is longer. (Before 3.0, active polling always showed every pack as
 available.) When the add-on stops, it marks the bridge and every pack
 unavailable before it disconnects. Should the bridge still disappear without
-doing so, the Battery Bank Compact cards show a pack whose last data is older
+doing so, the Battery Bank cards show a pack whose last data is older
 than the *not seen* limit as *Not seen for a long time*, even while its
 entities still read available.
 

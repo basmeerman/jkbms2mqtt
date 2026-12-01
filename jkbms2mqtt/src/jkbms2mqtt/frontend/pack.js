@@ -26,6 +26,8 @@ import {
 import { navWrap, safeRoute } from "./nav.js";
 
 export const DEFAULT_STALE_AFTER_S = 15;
+/** Temperature probes shown on the pack card (3.1). */
+export const CARD_PROBES = 2;
 export const DEFAULT_NOT_SEEN_AFTER_S = 300;
 export const IDLE_THRESHOLD_A = 0.5;
 const ROUTE_PREFIX = "/battery-bank-compact/pack-";
@@ -246,6 +248,30 @@ function cellDeltaModel(hass, pack) {
   return displayNumber(mv, { decimals: 0, unit: "mV", hass, reason: missingReason(s) ?? "Unknown" });
 }
 
+/**
+ * A pack's lowest or highest cell from the BMS cell statistics
+ * (`cell_min` / `cell_max` voltage + `cell_min_no` / `cell_max_no` number,
+ * contract C5). `which` is "min" or "max". Returns
+ * `{ value: V | null, cell: n | null, state }`.
+ */
+export function cellExtreme(hass, pack, which) {
+  const e = pack.entities;
+  const s = st(hass, e[`cell_${which}`]);
+  const v = numericValue(s);
+  const n = numericValue(st(hass, e[`cell_${which}_no`]));
+  const unit = unitOf(s);
+  const value = v === null ? null : unit === "mV" ? v / 1000 : v;
+  return { value, cell: n !== null && Number.isInteger(n) && n > 0 ? n : null, state: s };
+}
+
+function cellExtremeTile(hass, pack, which) {
+  const x = cellExtreme(hass, pack, which);
+  const label = which === "min" ? "Lowest cell" : "Highest cell";
+  const model = displayNumber(x.value, { decimals: 3, unit: "V", hass, reason: missingReason(x.state) ?? "Unknown" });
+  const sub = x.value !== null && x.cell !== null ? `<span class="sub" data-cell-no>cell ${esc(x.cell)}</span>` : "";
+  return tile(label, model, { key: `cell_${which}`, extra: sub });
+}
+
 function currentModel(hass, pack) {
   return displayState(st(hass, pack.entities.current), { decimals: 1, unit: "A", hass });
 }
@@ -300,8 +326,10 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
     tile("Last data", lastSeenTile, { entity: e.last_seen, interactive, key: "last_data", html: lastSeenHtml }),
   ].join("");
 
+  // Probes 1–2 and MOSFET only (3.1): probes 3–5 are rarely fitted and are
+  // never received in passive listening; their history stays on the pack page.
   const temps = [
-    ...e.probes.map((id, i) =>
+    ...e.probes.slice(0, CARD_PROBES).map((id, i) =>
       tile(`Temperature ${i + 1}`, probeModel(hass, id), { entity: id, interactive, key: `probe_${i + 1}` }),
     ),
     e.mos_temp ? tile("MOSFET", displayState(st(hass, e.mos_temp), { decimals: 1, hass }), { entity: e.mos_temp, interactive, key: "mos_temp" }) : "",
@@ -314,7 +342,7 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
   const card = `
 <article class="card pack ${fresh.bucket === "current" ? "" : "stale"}" data-pack-id="${esc(pack.pack_id)}">
   <header class="head">
-    <div class="title"><h3 class="name">${esc(pack.name)}</h3>${roleHtml(pack)}</div>
+    <div class="title"><h3 class="name sect-h">${esc(pack.name)}</h3>${roleHtml(pack)}</div>
     <div class="headright">${availabilityHtml(fresh)}${alarmBadge(hass, pack, { stale })}</div>
   </header>
   <div class="top">
@@ -332,8 +360,8 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
     ${statusBadge("Discharge", st(hass, e.discharge), { stale })}
     ${statusBadge("Balance", st(hass, e.balance), { stale })}
   </div>
-  <section><h4>Cell voltages</h4>${renderCellGrid(hass, e.cells)}</section>
-  ${temps ? `<section><h4>Temperatures</h4><div class="tiles temps">${temps}</div></section>` : ""}
+  <section><h4 class="sub-h">Cell voltages</h4>${renderCellGrid(hass, e.cells)}</section>
+  ${temps ? `<section><h4 class="sub-h">Temperatures</h4><div class="tiles temps">${temps}</div></section>` : ""}
   ${wire}
   <footer class="foot secondary">
     <span data-freshness-note>${esc(fresh.label)}${fresh.ts === null ? "" : ` · data ${ageHtml(fresh)}`}</span>
@@ -370,7 +398,7 @@ function wireResistanceHtml(hass, pack) {
     })
     .join("");
   const unit = states.find((s) => s?.attributes?.unit_of_measurement)?.attributes.unit_of_measurement ?? "";
-  return `<section><h4>Wire resistance${unit ? ` (${esc(unit)})` : ""}</h4><div class="cellwrap"><div class="cells" style="--bbc-cols-wide:8;--bbc-cols-narrow:4">${cells}</div></div></section>`;
+  return `<section><h4 class="sub-h">Wire resistance${unit ? ` (${esc(unit)})` : ""}</h4><div class="cellwrap"><div class="cells" style="--bbc-cols-wide:8;--bbc-cols-narrow:4">${cells}</div></div></section>`;
 }
 
 function footerNotes(hass, pack, fresh) {
@@ -392,7 +420,7 @@ export function renderPackRow(hass, pack, { now } = {}) {
   const row = `
 <article class="card row ${fresh.bucket === "current" ? "" : "stale"}" data-pack-id="${esc(pack.pack_id)}"><div class="rowin">
   <div class="ident">
-    <h3 class="name">${esc(pack.name)}</h3>${roleHtml(pack)}
+    <h3 class="name rowname">${esc(pack.name)}</h3>${roleHtml(pack)}
     ${availabilityHtml(fresh)}
   </div>
   ${batteryHtml(hass, pack, { size: "small" })}
@@ -401,6 +429,8 @@ export function renderPackRow(hass, pack, { now } = {}) {
     ${tile("Current", current, { accent: "blue", extra: directionHtml(current), key: "current" })}
     ${tile("Cell delta", cellDeltaModel(hass, pack), { key: "cell_delta" })}
     ${tile("Temperature", displayNumber(temp?.value ?? null, { decimals: 1, unit: temp?.unit ?? "", hass, reason: maxProbeReason(hass, pack) }), { key: "temperature" })}
+    ${cellExtremeTile(hass, pack, "min")}
+    ${cellExtremeTile(hass, pack, "max")}
   </div>
   <div class="badges">
     ${statusBadge("Charge", st(hass, e.charge), { stale })}
@@ -418,7 +448,8 @@ ${CELLS_CSS}
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .headright { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.85em; }
-.name { font-size: 1.05em; color: var(--bbc-text); }
+.name { color: var(--bbc-text); }
+.rowname { font-size: 1.05em; }
 .avail { color: var(--bbc-text-secondary); }
 .avail.notcurrent .avail-label { color: var(--bbc-text); font-weight: 600; }
 .top { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
@@ -447,7 +478,8 @@ button.tile { cursor: pointer; min-height: 44px; }
 .dir { display: block; font-size: 0.8em; font-weight: 600; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 section { display: flex; flex-direction: column; gap: 6px; }
-h4 { font-size: 0.95em; color: var(--bbc-text); }
+h4 { color: var(--bbc-text); }
+.tile .sub { display: block; font-size: 0.75em; color: var(--bbc-text-secondary); overflow-wrap: anywhere; }
 .foot { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8em; }
 .batt {
   position: relative; border: 2px solid var(--bbc-text-secondary); border-radius: 8px;
@@ -463,22 +495,26 @@ h4 { font-size: 0.95em; color: var(--bbc-text); }
 }
 .batt .pct { position: relative; font-weight: 700; color: var(--bbc-text); }
 /* Compact Bank row: a fixed grid so every field sits in the same place in
-   every row (spec §3); it folds to more lines on narrower cards. */
+   every row (spec §3); it folds to more lines on narrower cards. The six
+   tiles are equal columns, so they line up across rows at every width. */
 .row { container-type: inline-size; container-name: row; padding: 12px 16px; min-height: 44px; }
 .rowin {
   display: grid; align-items: center; gap: 10px 12px;
-  grid-template-columns: 150px 52px minmax(0, 1fr) minmax(0, 400px);
+  grid-template-columns: 150px 52px minmax(0, 1fr) minmax(0, 330px);
 }
 .ident { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .ident .avail { font-size: 0.8em; }
-.rowtiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rowtiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .row .badges { justify-content: flex-end; }
-@container row (max-width: 1000px) {
+@container row (max-width: 1240px) {
   .rowin { grid-template-columns: 150px 52px minmax(0, 1fr); }
   .row .badges { grid-column: 1 / -1; justify-content: flex-start; }
 }
-@container row (max-width: 600px) {
+@container row (max-width: 820px) {
   .rowin { grid-template-columns: minmax(0, 1fr) 52px; }
-  .rowtiles { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rowtiles { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container row (max-width: 420px) {
+  .rowtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 `;

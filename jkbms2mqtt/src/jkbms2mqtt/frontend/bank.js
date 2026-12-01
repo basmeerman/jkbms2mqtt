@@ -1,6 +1,10 @@
 // <bbc-bank-card>: bank header, context line and the compact stacked pack
-// rows (spec §3). Consumes the bridge's bank_* entities (contract C3); it
-// does not recompute totals in the browser. No DC power anywhere (UI-01).
+// rows (spec §3). Consumes the bridge's bank_* entities (contract C3) for the
+// bank totals. The cell extremes (lowest / highest cell voltage, largest cell
+// delta, 3.1) are picked in the browser from each pack's own BMS cell
+// statistics, over the current expected packs only; when an expected pack is
+// not current the figure is a labelled subtotal, never a complete value
+// (DATA-02). No DC power anywhere (UI-01).
 
 import { BbcElement } from "./base.js";
 import {
@@ -11,21 +15,21 @@ import {
   displayNumber,
   displayState,
   esc,
+  milliVolts,
   missingReason,
   numberLocale,
   numericValue,
   parseTimestamp,
   valueHtml,
 } from "./format.js";
-import { PACK_CSS, modeEntity, normalizePack, renderPackRow } from "./pack.js";
+import { navWrap } from "./nav.js";
+import { PACK_CSS, cellExtreme, modeEntity, normalizePack, packFreshness, renderPackRow } from "./pack.js";
 
 const BANK_KEYS = [
   "soc",
   "current",
   "voltage",
   "soc_spread",
-  "max_cell_delta",
-  "max_temperature",
   "nominal_energy",
   "packs_current",
   "alarm_packs",
@@ -38,6 +42,10 @@ const ROW_KEYS = [
   "voltage",
   "current",
   "cell_delta",
+  "cell_min",
+  "cell_max",
+  "cell_min_no",
+  "cell_max_no",
   "last_seen",
   "charge",
   "discharge",
@@ -60,9 +68,73 @@ export function rowEntityIds(pack) {
   return [...ROW_KEYS.map((k) => e[k]), ...e.probes, modeEntity(pack)].filter((id) => typeof id === "string" && id);
 }
 
-function headTile(label, inner, key) {
-  return `<div class="tile" data-key="${key}"><span class="lbl">${esc(label)}</span><span class="val">${inner}</span></div>`;
+function headTile(label, inner, key, extra = "") {
+  return `<div class="tile" data-key="${key}"><span class="lbl">${esc(label)}</span><span class="val">${inner}</span>${extra}</div>`;
 }
+
+/** Inline link to a pack's tab (same `a.nav` mechanism as the pack rows). */
+export function packLink(pack) {
+  return navWrap(esc(pack.name), pack.route, `Open ${pack.name}`, true).replace('class="nav"', 'class="nav packlink"');
+}
+
+/**
+ * Bank-wide cell extreme over the expected packs (3.1). `which`: "min"
+ * (lowest cell voltage), "max" (highest) or "delta" (largest cell delta).
+ * Only current packs with a known value contribute; the figure is complete
+ * only when every expected pack contributed.
+ * Returns `{ value, pack, cell, complete, n, expected }`, `value` null when
+ * nothing contributed.
+ */
+export function bankCellExtreme(hass, packs, which, { now } = {}) {
+  const expected = packs.filter((p) => p.expected !== false);
+  let best = null;
+  let n = 0;
+  for (const p of expected) {
+    if (packFreshness(hass, p, { now }).bucket !== "current") continue;
+    let value;
+    let cell = null;
+    if (which === "delta") {
+      value = milliVolts(hass?.states?.[p.entities.cell_delta]);
+    } else {
+      ({ value, cell } = cellExtreme(hass, p, which));
+    }
+    if (value === null) continue;
+    n += 1;
+    const better = best === null || (which === "min" ? value < best.value : value > best.value);
+    if (better) best = { value, pack: p, cell };
+  }
+  return {
+    value: best?.value ?? null,
+    pack: best?.pack ?? null,
+    cell: best?.cell ?? null,
+    complete: n > 0 && n === expected.length,
+    n,
+    expected: expected.length,
+  };
+}
+
+/** Head tile for a bank cell extreme: value + "<pack link> · cell n", or a labelled subtotal. */
+function extremeTile(hass, packs, which) {
+  const x = bankCellExtreme(hass, packs, which);
+  const isDelta = which === "delta";
+  const label = which === "min" ? "Lowest cell voltage" : which === "max" ? "Highest cell voltage" : "Largest cell delta";
+  const decimals = isDelta ? 0 : 3;
+  const unit = isDelta ? "mV" : "V";
+  const where = x.pack ? `${packLink(x.pack)}${x.cell !== null ? ` · cell ${esc(x.cell)}` : ""}` : "";
+  const key = isDelta ? "max_cell_delta" : `cell_${which}`;
+  if (x.value === null) {
+    const reason = x.expected === 0 ? "No packs" : "Not received";
+    return headTile(label, valueHtml(displayNumber(null, { reason })), key);
+  }
+  const num = displayNumber(x.value, { decimals, unit, hass });
+  if (x.complete) {
+    return headTile(label, valueHtml(num), key, `<span class="sub" data-where>${where}</span>`);
+  }
+  const sub = `<span class="sub" data-subtotal>${esc(`Subtotal · ${x.n}/${x.expected} packs`)}: ${esc(num.text)} ${unit} · ${where}</span>`;
+  return headTile(label, valueHtml(displayNumber(null, { reason: "Incomplete" })) + sub, key);
+}
+
+const VOLTAGE_SOURCE = { bus_sensor: "Bus voltage sensor", median_of_packs: "Median of pack voltages" };
 
 /**
  * Subtotal of an incomplete bank figure (contract C3: the total is `unknown`,
@@ -113,6 +185,11 @@ export function renderBank(hass, config) {
     ? valueHtml(displayNumber(null, { reason: missingReason(pc) ?? "Unknown" }))
     : `<span class="v">${esc(nCur)} / ${nExp === null ? DASH : esc(nExp)}</span><span class="u"> current</span>`;
 
+  // Bank voltage, with its source as small subtext (median of packs or bus sensor).
+  const vState = s("voltage");
+  const vSource = VOLTAGE_SOURCE[vState?.attributes?.source] ?? (subtotalOf(vState) ? VOLTAGE_SOURCE.median_of_packs : null);
+  const vSub = vSource ? `<span class="sub" data-voltage-source>${esc(vSource)}</span>` : "";
+
   // BMS alarms — never reassuring on missing data; with a subtotal the bank
   // status itself stays UNKNOWN.
   const apState = s("alarm_packs");
@@ -127,13 +204,17 @@ export function renderBank(hass, config) {
 
   const header = `
 <section class="card bankhead">
-  <h2>${esc(config.title ?? "Battery bank")}</h2>
-  <div class="tiles head5">
+  <h2 class="sect-h">${esc(config.title ?? "Battery bank")}</h2>
+  <div class="tiles head9">
     ${headTile("State of charge", figure(s("soc"), { decimals: 1, unit: "%", hass }), "soc")}
+    ${headTile("Bank voltage", figure(vState, { decimals: 2, unit: "V", hass, cls: "amber" }), "voltage", vSub)}
     ${headTile("Bank current", figure(s("current"), { decimals: 1, unit: "A", hass, cls: "blue" }) + dirHtml, "current")}
     ${headTile("Nominal bank capacity", figure(s("nominal_energy"), { decimals: 2, unit: "kWh", hass, cls: "cyan" }), "nominal_energy")}
     ${headTile("Packs reporting", reporting, "packs_current")}
     ${headTile("BMS alarms", alarms, "alarm_packs")}
+    ${extremeTile(hass, config.packs, "min")}
+    ${extremeTile(hass, config.packs, "max")}
+    ${extremeTile(hass, config.packs, "delta")}
   </div>
   <p class="context secondary">${[...contextLine(hass, b, dirText).map(esc), latestDataHtml(hass, config.packs)].join(" · ")}</p>
 </section>`;
@@ -168,43 +249,21 @@ export function latestDataHtml(hass, packs, now = clock.now()) {
  * One context item: the complete value, else the explicitly labelled subtotal
  * ("SoC range (Subtotal · 5/6 packs): 3 pp"), else "—".
  */
-function contextItem(name, stateObj, format, { named = false } = {}) {
-  const a = stateObj?.attributes ?? {};
+function contextItem(name, stateObj, format) {
   const v = numericValue(stateObj);
-  if (v !== null) {
-    const pack = named ? (a.pack_name ?? a.pack ?? a.pack_id) : null;
-    return `${name}: ${pack ? `${pack} · ` : ""}${format(v, a)}`;
-  }
+  if (v !== null) return `${name}: ${format(v)}`;
   const sub = subtotalOf(stateObj);
-  if (sub) {
-    const pack = named ? (a.subtotal_pack_name ?? a.subtotal_pack_id) : null;
-    return `${name} (${sub.label}): ${pack ? `${pack} · ` : ""}${format(sub.value, a)}`;
-  }
+  if (sub) return `${name} (${sub.label}): ${format(sub.value)}`;
   return `${name} ${DASH}`;
 }
 
+/** Footer (3.1): only SoC range and Latest data; everything else is a tile. */
 function contextLine(hass, b, dirText) {
   const s = (k) => (b[k] ? hass?.states?.[b[k]] : undefined);
   const num = (v, d) => displayNumber(v, { decimals: d, hass }).text;
   const parts = [];
   if (dirText === "Mixed current directions") parts.push(dirText);
   parts.push(contextItem("SoC range", s("soc_spread"), (v) => `${num(v, 0)} pp`));
-  parts.push(
-    contextItem("Largest cell delta", s("max_cell_delta"), (v, a) => `${num(a.unit_of_measurement === "V" ? v * 1000 : v, 0)} mV`, { named: true }),
-  );
-  parts.push(
-    contextItem(
-      "Highest probe temperature",
-      s("max_temperature"),
-      (v, a) => `${num(v, 1)}${a.unit_of_measurement ? ` ${a.unit_of_measurement}` : ""}`,
-      { named: true },
-    ),
-  );
-  const vState = s("voltage");
-  if (numericValue(vState) !== null || subtotalOf(vState)) {
-    const label = vState.attributes?.source === "bus_sensor" ? "Bus voltage" : "Median pack voltage";
-    parts.push(contextItem(label, vState, (v) => `${num(v, 2)} V`));
-  }
   return parts;
 }
 
@@ -213,9 +272,12 @@ export class BbcBankCard extends BbcElement {
     return `${PACK_CSS}
 .bank { display: flex; flex-direction: column; gap: 12px; }
 .bankhead { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
-.bankhead h2 { font-size: 1.2em; }
-.head5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@container (max-width: 760px) { .head5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Nine tiles in order: one row on a wide card, 5 + 4 below that, then 3 and 2 columns. */
+.head9 { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+@container (max-width: 1100px) { .head9 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@container (max-width: 760px) { .head9 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 520px) { .head9 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+a.packlink { display: inline; min-height: 0; color: var(--bbc-text); text-decoration: underline; text-underline-offset: 2px; }
 .sub { display: block; font-size: 0.8em; color: var(--bbc-text-secondary); }
 .context { font-size: 0.85em; }
 .rows { display: flex; flex-direction: column; gap: 10px; }`;

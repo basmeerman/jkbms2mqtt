@@ -189,3 +189,21 @@ tweede kopie van het gebruik die een herinstallatie overleeft.
 Tests: snapshot tijdens schrijven, herstart na terugzetten (geen dubbeltelling), herstel uit
 `app_config`, migratie met rollbackkopie, `backup_exclude` in `config.yaml` gecontroleerd door
 `test_addon_manifest`.
+
+## 9 User changes 3.1 (2026-12-01)
+
+User requests for release 3.1.0. Where they conflict with `SPEC_v1.3.md` the user decision wins;
+each override is listed with the spec part it replaces.
+
+| # | Change | Overrides |
+|---|---|---|
+| 1 | Dashboard title "Battery Bank" (YAML `title`, card picker names, docs). Url path `battery-bank-compact`, routes, `battery_bank_compact.yaml` and the `bbc-*` element names stay (stable links). Users change `title:` in their `lovelace:` block once (MIGRATION 3.0 → 3.1). | Spec title "Battery Bank Compact" |
+| 2 | Every legend shows only the colour items its tab renders (`legend.js` `VARIANT_COLORS`); proven by rendering the generated views (`tests/frontend/ui-3-1.test.mjs`). New item "Accepted run · green" (pack page runs table). | §7 / VIS-07: the full Color legend on every view |
+| 3 | Bank header tiles: SoC, Bank voltage (+ source subtext), Bank current, Nominal bank capacity, Packs reporting, BMS alarms, Lowest cell voltage, Highest cell voltage, Largest cell delta. Lowest / highest / delta are computed in the browser from each pack's own cell statistics (`cell_min`/`cell_max` + `cell_min_no`/`cell_max_no`, `cell_delta`), over current expected packs only; any expected pack not current → "— Incomplete" + "Subtotal · k/n packs: …" (DATA-02 kept). The pack name links to the pack tab (`a.nav`, not nested). Footer keeps only SoC range and Latest data. The bank card no longer reads `bank_max_cell_delta` / `bank_max_temperature` (still published). | §3 header (5 figures) and context line (delta, hottest probe, voltage) |
+| 4 | Bank pack rows gain Lowest cell / Highest cell tiles (V, "cell n"); six equal columns, folding to 3 / 2 columns. | §3 compact row fields |
+| 5 | Lowest cell = blue border, highest = red border; no "MIN"/"MAX" text in the grid (aria-label/title "lowest"/"highest"); all-equal: no colour, no text (summary "All cells … V"). Summary reads Lowest / Average / Highest. | §4 / §7 MIN red, MAX green with text; DATA-04 "MIN = MAX" text |
+| 6 | Pack card temperatures: probes 1–2 + MOSFET only; history and diagnostics keep probes 3–5. | §4 all probes on the card |
+| 7 | One section heading style on every tab (`.sect-h`, the native card-title size `--ha-card-header-font-size`, 24 px default) and one subsection style (`.sub-h`, 1.1em). Pack page: capacity section "Capacity", history "History", legend "Legend". | §6 section titles (pack name on the capacity card) |
+| 8 | "BMS settings and details" is one native `entities` card; Status, settings groups and diagnostics groups are native `section` rows; notes ("Not verified", passive "Not received from this source") are `custom:bbc-note-row` lines inside the card, no extra cards. | §6 one card per group + markdown heading + conditional note cards |
+| 9 | Read-only reasons that follow from mode / tiers (passive, writes off, permission unknown) are stated once by a `bbc-note-row kind: writes` at the top of the section ("Passive listening — all settings are read-only"); rows show only differing reasons (Not verified, Current value not received, Pack not current, Control unavailable) and keep the full reason as tooltip. | §6 / §11 reason under every read-only row |
+| 10 | Version 3.1.0. | — |

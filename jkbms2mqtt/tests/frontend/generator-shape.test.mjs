@@ -80,9 +80,9 @@ test("probe reading exactly 0.0 °C is 'Not connected', never 0 °C (card and ba
   const tileOf = (k) => squash(card.shadowRoot.querySelector(`[data-key="${k}"]`));
   assert.match(tileOf("probe_1"), /24\.4 °C/);
   assert.equal(tileOf("probe_2"), "Temperature 2—Not connected");
-  assert.equal(tileOf("probe_3"), "Temperature 3—Unknown");
-  assert.equal(tileOf("probe_4"), "Temperature 4—Not connected");
-  assert.equal(tileOf("probe_5"), "Temperature 5—Not received");
+  // 3.1: probes 3–5 are not on the card (history keeps them).
+  for (const k of ["probe_3", "probe_4", "probe_5"]) assert.equal(card.shadowRoot.querySelector(`[data-key="${k}"]`), null);
+  assert.deepEqual([...card.shadowRoot.querySelectorAll(".temps [data-key]")].map((n) => n.getAttribute("data-key")), ["probe_1", "probe_2", "mos_temp"]);
   assert.doesNotMatch(text(card), /(^|[^\d.,])0([.,]0)? °C/);
   // Bank row: maximum over connected probes only.
   const bank = mount("bbc-bank-card", { bank: BANK, packs: [pack] }, hass);

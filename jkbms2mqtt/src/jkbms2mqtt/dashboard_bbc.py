@@ -1,4 +1,8 @@
-"""Generate the Battery Bank Compact dashboard (BBC spec v1.3, contract C6).
+"""Generate the Battery Bank dashboard (BBC spec v1.3, contract C6).
+
+Titled "Battery Bank" since 3.1 (formerly "Battery Bank Compact"); the url
+path ``battery-bank-compact``, the routes and the file name stay unchanged so
+existing links and ``lovelace:`` blocks keep working.
 
 A YAML-mode Lovelace dashboard, written next to the legacy ``dashboard.yaml``
 (which this module never touches) as ``<config>/jkbms2mqtt/battery_bank_compact.yaml``.
@@ -59,7 +63,7 @@ from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, 
 
 Card = dict[str, Any]
 
-TITLE: Final = "Battery Bank Compact"
+TITLE: Final = "Battery Bank"
 URL_PATH: Final = "battery-bank-compact"
 FILE_NAME: Final = "battery_bank_compact.yaml"
 PREV_SUFFIX: Final = ".prev"
@@ -71,6 +75,7 @@ DEFAULT_NOT_SEEN_AFTER_S: Final = 300
 CUSTOM_PREFIX: Final = "custom:bbc-"
 NOT_VERIFIED: Final = "Not verified"
 HISTORY_TITLE: Final = "History"
+SETTINGS_TITLE: Final = "BMS settings and details"
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,8 +189,6 @@ BANK_CARD_KEYS: Final[dict[str, str]] = {
     "current": "bank_current",
     "voltage": "bank_voltage",
     "soc_spread": "bank_soc_spread",
-    "max_cell_delta": "bank_max_cell_delta",
-    "max_temperature": "bank_max_temperature",
     "nominal_energy": "bank_nominal_energy",
     "packs_current": "bank_packs_current",
     "alarm_packs": "bank_alarm_packs",
@@ -247,6 +250,12 @@ def pack_entities(pack: DashboardPack) -> Card:
         "current": s("total_current"),
         "balance_current": s("balance_current"),
         "cell_delta": s("cell_voltage_delta"),
+        # BMS cell statistics: lowest / highest cell voltage and cell number
+        # (Bank header and pack rows, 3.1).
+        "cell_min": s("cell_voltage_min_value"),
+        "cell_max": s("cell_voltage_max_value"),
+        "cell_min_no": s("cell_voltage_min_number"),
+        "cell_max_no": s("cell_voltage_max_number"),
         "cycles": s("cycle_count"),
         "remaining_ah": s("remaining_capacity_ah"),
         "nominal_ah": s("nominal_capacity_ah"),
@@ -308,15 +317,6 @@ def legend(variant: str, fields: Sequence[str] | None = None) -> Card:
 
 def _markdown(text: str) -> Card:
     return {"type": "markdown", "content": legacy._Block(text if text.endswith("\n") else text + "\n")}
-
-
-def _when_passive(card: Card) -> Card:
-    """Show ``card`` only in passive listening; the rows it explains stay visible."""
-    return {
-        "type": "conditional",
-        "conditions": [{"condition": "state", "entity": MODE_ENTITY, "state": "passive_listening"}],
-        "card": card,
-    }
 
 
 def _history_group(title: str, rows: Sequence[tuple[str, str]]) -> Card:
@@ -395,25 +395,57 @@ def _groups[T: (SettingMeta, DiagnosticMeta)](metas: Sequence[T]) -> dict[str, l
     return out
 
 
-def settings_cards(pack: DashboardPack) -> list[Card]:
-    """One native ``entities`` card per settings group, in spec §6 order."""
-    cards: list[Card] = []
+def _section(label: str) -> Card:
+    """A native ``section`` row: subsection label inside the settings card."""
+    return {"type": "section", "label": label}
+
+
+def _note(text: str, *, lead: str | None = None, when_mode: str | None = None) -> Card:
+    """A small ``custom:bbc-note-row`` line inside the settings card (no extra card)."""
+    row: Card = {"type": "custom:bbc-note-row", "kind": "text", "text": text}
+    if lead is not None:
+        row["lead"] = lead
+    if when_mode is not None:
+        row["when_mode"] = when_mode
+        row["mode_entity"] = MODE_ENTITY
+    return row
+
+
+def _writes_note() -> Card:
+    """The section-wide write note (passive listening / writes off), computed in the browser."""
+    return {"type": "custom:bbc-note-row", "kind": "writes", "mode_entity": MODE_ENTITY,
+            "basic_writes_entity": BASIC_WRITES_ENTITY,
+            "safety_writes_entity": SAFETY_WRITES_ENTITY}
+
+
+def status_rows(pack: DashboardPack) -> list[Card]:
+    """Mode, Basic writes, Safety writes and Last seen (spec §6)."""
+    return [
+        _section("Status"),
+        {"entity": MODE_ENTITY, "name": "Mode"},
+        {"entity": BASIC_WRITES_ENTITY, "name": "Basic writes"},
+        {"entity": SAFETY_WRITES_ENTITY, "name": "Safety writes"},
+        {"entity": readonly_entity(pack, "last_seen"), "name": "Last seen"},
+    ]
+
+
+def settings_rows(pack: DashboardPack) -> list[Card]:
+    """Every settings group as a subsection, in spec §6 order."""
+    rows: list[Card] = []
     for group, metas in _groups(SETTINGS_META).items():
-        rows: list[Card] = []
+        rows.append(_section(group))
         if any(not m.verified for m in metas):
-            rows.append({"type": "section", "label": (
-                f"{NOT_VERIFIED}: the bridge's decoding of these switches is not confirmed on "
-                "hardware, so they are read-only here."
-            )})
+            rows.append(_note(
+                "the bridge's decoding of these switches is not confirmed on hardware, so they "
+                "are read-only here.", lead=f"{NOT_VERIFIED}:"))
         rows.extend(setting_row(pack, m) for m in metas)
-        cards.append({"type": "entities", "title": group, "entities": rows})
-    return cards
+    return rows
 
 
 def _diagnostic_rows(pack: DashboardPack, meta: DiagnosticMeta) -> list[Card]:
     if not meta.verified:
         # Hidden by the bridge unless debug_unverified_fields is on.
-        return [{"type": "section", "label": f"{meta.label} · {NOT_VERIFIED}"}]
+        return [_note(f"{meta.label} · {NOT_VERIFIED}")]
     if meta.per_cell:
         return [
             {"entity": readonly_entity(pack, meta.source_key.format(n=k)),
@@ -428,33 +460,40 @@ def _labels(keys: Iterable[str]) -> str:
     return ", ".join(by_key[k] for k in keys)
 
 
-def status_card(pack: DashboardPack) -> Card:
-    """Mode, Basic writes, Safety writes and Last seen (spec §6)."""
-    return {"type": "entities", "title": "Status", "entities": [
-        {"entity": MODE_ENTITY, "name": "Mode"},
-        {"entity": BASIC_WRITES_ENTITY, "name": "Basic writes"},
-        {"entity": SAFETY_WRITES_ENTITY, "name": "Safety writes"},
-        {"entity": readonly_entity(pack, "last_seen"), "name": "Last seen"},
-    ]}
-
-
-def diagnostics_cards(pack: DashboardPack) -> list[Card]:
-    """Every diagnostic field, one ``entities`` card per group (SET-01)."""
+def diagnostics_rows(pack: DashboardPack) -> list[Card]:
+    """Every diagnostic field, one subsection per group (SET-01)."""
     passive_notes = {
         "Nameplate": _PASSIVE_ABSENT_NAMEPLATE,
         "Temperatures": _PASSIVE_ABSENT_TEMPS,
     }
-    cards: list[Card] = []
+    rows: list[Card] = []
     for group, metas in _groups(DIAGNOSTICS_META).items():
-        rows = [row for m in metas if m.source_key != "last_seen" for row in _diagnostic_rows(pack, m)]
-        cards.append({"type": "entities", "title": group, "entities": rows})
+        rows.append(_section(group))
+        rows.extend(row for m in metas if m.source_key != "last_seen"
+                    for row in _diagnostic_rows(pack, m))
         if group in passive_notes:
-            cards.append(_when_passive(_markdown(
-                f"**Not received from this source** in passive listening: "
-                f"{_labels(passive_notes[group])}. The JK master does not request these over "
-                "the bus; the bridge does not switch to active polling to fill them."
-            )))
-    return cards
+            rows.append(_note(
+                f"in passive listening: {_labels(passive_notes[group])}. The JK master does not "
+                "request these over the bus; the bridge does not switch to active polling to "
+                "fill them.", lead="Not received from this source", when_mode="passive_listening"))
+    return rows
+
+
+def settings_card(pack: DashboardPack) -> Card:
+    """"BMS settings and details" as ONE native ``entities`` card (3.1).
+
+    Status, the settings groups and the diagnostics groups are native
+    ``section`` rows (subsection labels) inside it, so the page keeps one
+    vertical column of native controls (SET-06). The write note at the top
+    states the section-wide read-only reason once; the passive-listening
+    "Not received from this source" notes are small note rows, not cards.
+    """
+    return {"type": "entities", "title": SETTINGS_TITLE, "entities": [
+        _writes_note(),
+        *status_rows(pack),
+        *settings_rows(pack),
+        *diagnostics_rows(pack),
+    ]}
 
 
 # --------------------------------------------------------------------------- #
@@ -519,10 +558,7 @@ def pack_view(pack: DashboardPack, *, stale_after_s: int) -> Card:
          "navigate": False},
         history_card(pack),
         capacity_card(pack, navigate=False, stale_after_s=stale_after_s, detail=True),
-        _markdown("### BMS settings and details"),
-        status_card(pack),
-        *settings_cards(pack),
-        *diagnostics_cards(pack),
+        settings_card(pack),
         legend("pack"),
     ]
     return _view(pack.name, pack.view_path, cards)

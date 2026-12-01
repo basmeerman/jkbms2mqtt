@@ -1,9 +1,12 @@
 // Cell voltage grid (spec §4 "Cellen en temperaturen", DATA-04).
 //
 // - Variable cell count; numbering follows the source order (never re-sorted).
-// - A missing cell is not counted as 0 V: it is excluded from MIN/MAX/AVG.
+// - A missing cell is not counted as 0 V: it is excluded from lowest/highest/average.
 // - Ties: every cell holding the extreme gets the marker.
-// - All valid values equal → no coloured extremes, the text "MIN = MAX".
+// - Lowest cell: blue border, highest cell: red border (3.1 user decision);
+//   the colour alone marks it on screen, an aria-label/title names it for
+//   assistive technology. No "MIN"/"MAX" text in the cell titles.
+// - All valid values equal → no coloured extremes and no marker text.
 
 import { DASH, esc, formatNumber, missingReason, volts } from "./format.js";
 
@@ -83,10 +86,10 @@ export const CELLS_CSS = `
 }
 .cell .no { display: block; font-size: 0.78em; color: var(--bbc-text-secondary); }
 .cell .cv { display: block; font-weight: 600; color: var(--bbc-text); }
-.cell.min { border: 2px solid var(--bbc-red); }
-.cell.min .no, .cell.min .cv { color: var(--bbc-red); }
-.cell.max { border: 2px solid var(--bbc-green); }
-.cell.max .no, .cell.max .cv { color: var(--bbc-green); }
+.cell.min { border: 2px solid var(--bbc-blue); }
+.cell.min .no, .cell.min .cv { color: var(--bbc-blue); }
+.cell.max { border: 2px solid var(--bbc-red); }
+.cell.max .no, .cell.max .cv { color: var(--bbc-red); }
 .cell.missing .cv { color: var(--bbc-text-secondary); font-weight: 400; }
 .cellsum { margin-top: 6px; font-size: 0.85em; color: var(--bbc-text-secondary); }
 `;
@@ -117,8 +120,10 @@ export function renderCellGrid(hass, entityIds) {
       const isMin = a.minIdx.includes(i);
       const isMax = a.maxIdx.includes(i);
       const cls = isMin ? " min" : isMax ? " max" : "";
-      const tag = isMin ? " MIN" : isMax ? " MAX" : "";
-      return `<div class="cell${cls}" data-cell="${i + 1}"><span class="no">${no}${tag}</span><span class="cv">${formatNumber(v, 3, hass)}</span></div>`;
+      const value = formatNumber(v, 3, hass);
+      const role = isMin ? "lowest" : isMax ? "highest" : "";
+      const a11y = role ? ` title="Cell ${i + 1} · ${role}" aria-label="Cell ${i + 1}, ${value} V, ${role}"` : "";
+      return `<div class="cell${cls}" data-cell="${i + 1}"${a11y}><span class="no">${no}</span><span class="cv">${value}</span></div>`;
     })
     .join("");
   return `<div class="cellwrap"><div class="cells" style="--bbc-cols-wide:${wide};--bbc-cols-narrow:${narrow}">${cells}</div>${cellSummary(a, hass)}</div>`;
@@ -129,17 +134,16 @@ export function cellSummary(a, hass) {
   if (a.validCount === 0) {
     parts.push("No cell voltages received");
   } else if (a.allEqual) {
-    parts.push(`MIN = MAX ${formatNumber(a.min, 3, hass)} V`);
-    parts.push(`AVG ${formatNumber(a.avg, 3, hass)} V`);
+    parts.push(`All cells ${formatNumber(a.min, 3, hass)} V`);
     parts.push(`Delta ${formatNumber(0, 0, hass)} mV`);
   } else {
-    parts.push(`MIN ${formatNumber(a.min, 3, hass)} V`);
-    parts.push(`AVG ${formatNumber(a.avg, 3, hass)} V`);
-    parts.push(`MAX ${formatNumber(a.max, 3, hass)} V`);
+    parts.push(`Lowest ${formatNumber(a.min, 3, hass)} V`);
+    parts.push(`Average ${formatNumber(a.avg, 3, hass)} V`);
+    parts.push(`Highest ${formatNumber(a.max, 3, hass)} V`);
     parts.push(`Delta ${formatNumber(a.deltaMv, 0, hass)} mV`);
   }
   if (a.missingCount > 0 && a.validCount > 0) {
-    parts.push(`${a.missingCount} of ${a.count} cells not received; excluded from MIN/MAX/AVG`);
+    parts.push(`${a.missingCount} of ${a.count} cells not received; excluded from lowest, highest and average`);
   }
   return `<p class="cellsum">${parts.map(esc).join(" · ")}</p>`;
 }

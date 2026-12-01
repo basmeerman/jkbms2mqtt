@@ -65,6 +65,11 @@ export const TOKENS_CSS = `
   --bbc-selection: var(--primary-color, #03a9f4);
   --bbc-warning: var(--warning-color, #ffa600);
   --bbc-error: var(--error-color, #db4437);
+  /* Heading scale (3.1): one section heading size on every tab, equal to the
+     native card title (so the native "BMS settings and details" card matches),
+     and one subsection size. */
+  --bbc-h-section: var(--ha-card-header-font-size, 24px);
+  --bbc-h-sub: 1.1em;
   ${accentBlock("light")}
   display: block;
   color: var(--bbc-text);
@@ -80,6 +85,8 @@ ${TOKENS_CSS}
 h1, h2, h3, h4, p, dt, dd, th, td, span, div, a, button, li { color: inherit; }
 h2, h3, h4 { margin: 0; font-weight: 600; color: var(--bbc-text); }
 p { margin: 0; }
+.sect-h { font-size: var(--bbc-h-section); font-weight: 400; line-height: 1.25; letter-spacing: -0.012em; color: var(--bbc-text); }
+.sub-h { font-size: var(--bbc-h-sub); font-weight: 600; color: var(--bbc-text); }
 .card {
   background: var(--bbc-surface);
   color: var(--bbc-text);

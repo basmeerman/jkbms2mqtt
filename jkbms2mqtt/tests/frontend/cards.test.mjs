@@ -9,8 +9,6 @@ const BANK = {
   current: "sensor.jkbms2mqtt_bank_current",
   voltage: "sensor.jkbms2mqtt_bank_voltage",
   soc_spread: "sensor.jkbms2mqtt_bank_soc_spread",
-  max_cell_delta: "sensor.jkbms2mqtt_bank_max_cell_delta",
-  max_temperature: "sensor.jkbms2mqtt_bank_max_temperature",
   nominal_energy: "sensor.jkbms2mqtt_bank_nominal_energy",
   packs_current: "sensor.jkbms2mqtt_bank_packs_current",
   alarm_packs: "sensor.jkbms2mqtt_bank_alarm_packs",
@@ -23,8 +21,6 @@ function bankStates() {
     [BANK.current]: S("-63.9", { unit_of_measurement: "A" }),
     [BANK.voltage]: S("53.28", { unit_of_measurement: "V", source: "median_of_packs" }),
     [BANK.soc_spread]: S("3", { unit_of_measurement: "pp" }),
-    [BANK.max_cell_delta]: S("28", { unit_of_measurement: "mV", pack_id: "p003", pack_name: "BMS 2" }),
-    [BANK.max_temperature]: S("25.9", { unit_of_measurement: "°C", pack_name: "BMS 5" }),
     [BANK.nominal_energy]: S("96.46", { unit_of_measurement: "kWh" }),
     [BANK.packs_current]: S("6", { expected: 6 }),
     [BANK.alarm_packs]: S("0"),
@@ -85,12 +81,14 @@ test("bank header shows totals, direction and context line", () => {
   const el = mount("bbc-bank-card", { bank: BANK, packs }, fakeHass(allStates()));
   const t = text(el);
   assert.match(t, /State of charge\s*78\.5 %/);
+  assert.match(t, /Bank voltage\s*53\.28 V\s*Median of pack voltages/);
   assert.match(t, /Bank current\s*-63\.9 A\s*Discharging/);
   assert.match(t, /Nominal bank capacity\s*96\.46 kWh/);
   assert.match(t, /6 \/ 6 current/);
   assert.match(t, /No BMS alarms/);
-  assert.match(t, /Largest cell delta: BMS 2 · 28 mV/);
-  assert.match(t, /Median pack voltage: 53\.28 V/);
+  assert.match(t, /Largest cell delta\s*4 mV\s*BMS 0/);
+  const ctx = el.shadowRoot.querySelector(".context").textContent.replace(/\s+/g, " ").trim();
+  assert.match(ctx, /^SoC range: 3 pp · Latest data 2s ago$/);
   assert.equal(el.shadowRoot.querySelectorAll("article.row").length, 3);
 });
 
@@ -115,9 +113,11 @@ test("NAV-03: bank row, overview card and capacity card link to the identical ro
   const cap = mount("bbc-capacity-card", { pack: packs[1] }, hass);
   const detail = mount("bbc-pack-card", { pack: packs[1], navigate: false }, hass);
 
-  const hrefs = (el) => [...el.shadowRoot.querySelectorAll("a.nav")].map((a) => a.getAttribute("href"));
+  const hrefs = (el, sel = "a.nav") => [...el.shadowRoot.querySelectorAll(sel)].map((a) => a.getAttribute("href"));
   const expected = packs.map((p) => p.route);
-  assert.deepEqual(hrefs(bank), expected);
+  assert.deepEqual(hrefs(bank, ".rows a.nav"), expected);
+  // Header pack links (lowest/highest cell, largest delta) use the same routes.
+  for (const h of hrefs(bank, ".bankhead a.nav")) assert.ok(expected.includes(h));
   assert.deepEqual(hrefs(ov), expected);
   assert.deepEqual(hrefs(cap), [packs[1].route]);
   assert.deepEqual(hrefs(detail), [], "no navigation on the pack's own detail page");

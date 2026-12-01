@@ -22,7 +22,7 @@ description edit changes an id. This check works on object ids and therefore
 catches *set* drift, not slug drift; for that, run
 ``out/verify-entities.jinja`` against a live instance.
 
-The Battery Bank Compact dashboard (``dashboard_bbc``) is checked the same
+The Battery Bank dashboard (``dashboard_bbc``) is checked the same
 way, per pack and for every entity id anywhere in its YAML tree: each pack-
 device id must name an entity the bridge publishes for that pack, each
 bridge-device id (``*.jkbms2mqtt_*``) one of the bridge's own entities (mode,
@@ -73,7 +73,7 @@ CELLS = 16
 # Empty today — every verified entity is surfaced. Add "(domain, object_id)"
 # tuples here (with a reason) to consciously exclude one.
 ALLOW_MISSING: set[tuple[str, str]] = set()
-# Published per-pack entities the Battery Bank Compact pack page intentionally
+# Published per-pack entities the Battery Bank pack page intentionally
 # leaves out: the lifetime Ah counters. Spec §5 shows energy in kWh and Ah only
 # for separately named BMS capacity data; the kWh twins are on the page.
 BBC_ALLOW_MISSING: set[tuple[str, str]] = {
@@ -87,7 +87,7 @@ _REF = re.compile(rf"\b({_DOMAINS})\.bms_(\d+)_([a-z0-9_]+)")
 _ENTITY_ID = re.compile(rf"^({_DOMAINS})\.[a-z0-9_]+$")
 # A pack identity's usage/capacity entity id (C8): sensor.jkbms2mqtt_<pack_id>_<object_id>.
 _IDENTITY_REF = re.compile(r"^sensor\.jkbms2mqtt_p\d{3,}_[a-z0-9_]+$")
-# Addresses the Battery Bank Compact check generates (BMS_0 included).
+# Addresses the Battery Bank check generates (BMS_0 included).
 BBC_IDS = tuple(range(0, 7))
 # entity-id slug -> object_id, the reverse of the generator's slug table.
 _BY_SLUG = {slug: object_id for object_id, slug in generate.SLUG.items()}
@@ -233,7 +233,7 @@ def _check_bbc() -> bool:
             problems.append(f"    - {eid} — another pack's sensor on page {view['path']}")
 
     if not problems:
-        print(f"OK: Battery Bank Compact references only published entities "
+        print(f"OK: Battery Bank references only published entities "
               f"({len(packs)} packs, every verified pack entity on each pack page).")
         return True
     print("BATTERY BANK COMPACT DRIFT:")
