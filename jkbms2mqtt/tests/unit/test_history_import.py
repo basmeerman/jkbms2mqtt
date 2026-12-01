@@ -30,7 +30,8 @@ from jkbms2mqtt.history_import import (
     parse_request,
     statistics_hour,
 )
-from jkbms2mqtt.store import Store, StorePaths
+from jkbms2mqtt.store import AggRow, CounterRow, Store, StorePaths, UsageBatch
+from jkbms2mqtt.usage import _minute_key, run_result_from_json, run_row
 from tests.fake_ha import TOKEN, FakeRecorder
 
 TZ = ZoneInfo("Europe/Amsterdam")
@@ -364,8 +365,8 @@ def test_confirm_writes_provenance_and_is_idempotent(store: Store) -> None:
     result = apply_plan(store, plan, now=NOW)
     assert result.import_id == 1 and result.days_written == 1 and result.runs_written == 1
     (imp,) = rows(store, "imports")
-    assert imp[1:7] == (hi.SOURCE, "2026-12-01T12:00:00Z", "p001", "2026-11-09T23:00:00Z",
-                        "2026-11-10T23:00:00Z", "completed")
+    assert imp[1:7] == (hi.SOURCE, "2026-12-01T12:00:00+00:00", "p001", "2026-11-09T23:00:00+00:00",
+                        "2026-11-10T23:00:00+00:00", "completed")
     details = json.loads(imp[7])
     assert details["fingerprint"] == plan.fingerprint
     assert details["profile"] == "soc_dc_estimate_v1"
@@ -375,10 +376,14 @@ def test_confirm_writes_provenance_and_is_idempotent(store: Store) -> None:
     assert day[0:3] == ("p001", "2026-11-10", "Europe/Amsterdam")
     assert day[8] == "import:1"
     (month,) = rows(store, "month_agg")
-    assert month[1] == "2026-11-01"
-    (run,) = rows(store, "runs")
-    assert run[3] == "accepted" and run[15] == 1
-    assert json.loads(run[16])["source"] == hi.SOURCE
+    assert month[1] == "2026-11"                     # store.month_key, as the live writer keys it
+    # The run is stored exactly as a live one (usage.run_row) and loads back into the pipeline.
+    (stored,) = store.load_runs()
+    assert stored.accepted and stored.import_id == 1 and stored.run_id == 1
+    (planned,) = plan.runs
+    assert stored.charge_ah == planned.charged_ah and stored.energy_kwh == planned.net_discharged_kwh
+    assert run_result_from_json(json.loads(stored.details)) == planned
+    assert result.runs == (stored,)
 
     # Re-running the same import: the dry run excludes the day, confirm writes nothing.
     again = run_analyse(discharge_states(DAY_START + 8 * H), context=load_context(store, "p001", TZ))
@@ -392,10 +397,7 @@ def test_confirm_writes_provenance_and_is_idempotent(store: Store) -> None:
 
 
 def test_confirm_month_rows_are_additive(store: Store) -> None:
-    store.conn.execute(
-        "INSERT INTO month_agg (pack_id, month, tz, charged_kwh, source) VALUES ('p001', '2026-11-01', ?, 5, 'live')",
-        (TZ.key,),
-    )
+    store.add_aggregates("month", TZ.key, [AggRow("p001", "2026-11", EnergyTotals(charged_kwh=5.0))])
     plan = run_analyse({}, stat_changes([DAY_START + k * H for k in range(24)]))
     apply_plan(store, plan, now=NOW)
     (month,) = rows(store, "month_agg")
@@ -406,9 +408,7 @@ def test_confirm_month_rows_are_additive(store: Store) -> None:
 def test_confirm_skips_days_that_gained_live_data(store: Store) -> None:
     req = request(end=(DAY_START + 48 * H).isoformat())
     plan = run_analyse({}, stat_changes([DAY_START + k * H for k in range(48)]), req=req)
-    store.conn.execute(
-        "INSERT INTO day_agg (pack_id, day, tz, source) VALUES ('p001', '2026-11-11', ?, 'live')", (TZ.key,)
-    )
+    store.add_aggregates("day", TZ.key, [AggRow("p001", "2026-11-11", EnergyTotals())])
     result = apply_plan(store, plan, now=NOW)
     assert result.days_written == 1
     assert result.days_skipped == ("2026-11-11",)
@@ -428,24 +428,20 @@ def test_confirm_failure_midway_leaves_nothing(store: Store) -> None:
 
 
 def test_load_context(store: Store) -> None:
-    store.conn.execute(
-        "INSERT INTO counters (pack_id, monitoring_start_utc) VALUES ('p001', ?)", (SEEDED.isoformat(),)
-    )
-    store.conn.execute(
-        "INSERT INTO minute_agg (pack_id, minute_utc) VALUES ('p001', ?)", ((SEEDED - H).isoformat(),)
-    )
-    store.conn.execute("INSERT INTO day_agg (pack_id, day, tz, source) VALUES ('p001', '2026-11-19', ?, 'live')",
-                       (TZ.key,))
-    store.conn.execute("INSERT INTO day_agg (pack_id, day, tz, source) VALUES ('p001', '2026-11-01', ?, 'import:1')",
-                       (TZ.key,))
-    store.conn.execute(
-        "INSERT INTO runs (pack_id, profile, status, start_utc, end_utc, created_utc) "
-        "VALUES ('p001', 'x', 'accepted', ?, ?, ?)", (DAY_START.isoformat(), (DAY_START + H).isoformat(), "x"),
-    )
+    # Everything through the writers' own store accessors, in their formats.
+    store.save_usage(UsageBatch(
+        tz=TZ.key,
+        counters=(CounterRow("p001", SEEDED, EnergyTotals(), SEEDED),),
+        minutes=(AggRow("p001", _minute_key(SEEDED - H), EnergyTotals()),),
+        days=(AggRow("p001", "2026-11-19", EnergyTotals()),),
+    ))
+    store.add_aggregates("day", TZ.key, [AggRow("p001", "2026-11-01", EnergyTotals())], source="import:1")
+    (run,) = run_analyse(discharge_states(DAY_START + 8 * H)).runs
+    store.insert_run(run_row(run, pack_id="p001", segment_id=None))
     ctx = load_context(store, "p001", TZ)
     assert ctx.live_start_utc == datetime(2026, 11, 19, tzinfo=TZ).astimezone(UTC)
     assert ctx.days == {"2026-11-19": "live", "2026-11-01": "import:1"}
-    assert ctx.runs == ((DAY_START, DAY_START + H),)
+    assert ctx.runs == ((run.start_utc, run.end_utc),)
     assert load_context(store, "p404", TZ) == StoreContext(None, {}, ())
 
 

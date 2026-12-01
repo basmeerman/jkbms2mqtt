@@ -64,10 +64,12 @@ from zoneinfo import ZoneInfo
 
 from jkbms2mqtt.capacity import SOC_DC_ESTIMATE_V1, RunDetector, RunResult, SocDcEstimateV1
 from jkbms2mqtt.catalog import Binding, Catalog, CatalogError
+from jkbms2mqtt.dashboard import device_ent
 from jkbms2mqtt.energy import EnergyTotals, Integrator, Sample, bucketize
-from jkbms2mqtt.ha_statistics import HOUR, floor_hour, pack_statistic_id, parse_utc
+from jkbms2mqtt.ha_statistics import HOUR, floor_hour, pack_statistic_id
 from jkbms2mqtt.ha_ws import HaWebSocket
-from jkbms2mqtt.store import Store
+from jkbms2mqtt.store import AggRow, ImportRow, RunRow, Store, day_key, month_key
+from jkbms2mqtt.usage import run_row
 
 SOURCE: Final = "ha_recorder"
 REPORT_SCHEMA: Final = 1
@@ -138,8 +140,9 @@ class ImportRequest:
 
 
 def default_entities(bms_name: str) -> EntityMap:
-    prefix = f"sensor.{bms_name.lower()}"
-    return EntityMap(f"{prefix}_total_voltage", f"{prefix}_total_current", f"{prefix}_state_of_charge")
+    """The pack's own sensors, named as Home Assistant names them (``dashboard.device_ent``)."""
+    keys = ("total_voltage", "total_current", "soc_percentage")
+    return EntityMap(*(device_ent("sensor", bms_name, key) for key in keys))
 
 
 def default_statistics(pack_id: str) -> StatisticMap:
@@ -315,23 +318,21 @@ def day_start_utc(day: date, tz: ZoneInfo) -> datetime:
 
 def load_context(store: Store, pack_id: str, tz: ZoneInfo) -> StoreContext:
     """Live monitoring start, existing day rows and runs (run on the writer thread)."""
-    conn = store.conn
     starts: list[datetime] = []
-    row = conn.execute("SELECT monitoring_start_utc FROM counters WHERE pack_id = ?", (pack_id,)).fetchone()
-    if row is not None:
-        starts.append(parse_utc(str(row[0])))
-    for (minute,) in conn.execute("SELECT minute_utc FROM minute_agg WHERE pack_id = ?", (pack_id,)):
-        starts.append(parse_utc(str(minute)))
-    days: dict[str, str] = {}
-    for day, source in conn.execute("SELECT day, source FROM day_agg WHERE pack_id = ?", (pack_id,)):
-        days[str(day)] = str(source)
-        if source == "live":
-            starts.append(day_start_utc(date.fromisoformat(str(day)), tz))
-    runs = tuple(
-        (parse_utc(str(a)), parse_utc(str(b)))
-        for a, b in conn.execute("SELECT start_utc, end_utc FROM runs WHERE pack_id = ?", (pack_id,))
-    )
+    counter = store.load_counters().get(pack_id)
+    if counter is not None:
+        starts.append(counter.monitoring_start_utc)
+    first_minute = store.first_minute(pack_id)
+    if first_minute is not None:
+        starts.append(first_minute)
+    days = _day_sources(store, pack_id)
+    starts.extend(day_start_utc(date.fromisoformat(day), tz) for day, src in days.items() if src == "live")
+    runs = tuple((r.start_utc, r.end_utc) for r in store.load_runs() if r.pack_id == pack_id)
     return StoreContext(min(starts, default=None), days, runs)
+
+
+def _day_sources(store: Store, pack_id: str) -> dict[str, str]:
+    return {row.key: source for row, source in store.load_aggregates("day", pack_id)}
 
 
 # -- analysis (pure) ---------------------------------------------------------------------------
@@ -709,10 +710,7 @@ class ApplyResult:
     days_written: int
     days_skipped: tuple[str, ...]      # appeared in the store after the dry run (live wins)
     runs_written: int
-
-
-def _month_key(day: date) -> str:
-    return day.replace(day=1).isoformat()
+    runs: tuple[RunRow, ...] = ()      # as stored, for the live pipeline (``UsagePipeline.add_runs``)
 
 
 def apply_plan(store: Store, plan: ImportPlan, *, now: datetime) -> ApplyResult:
@@ -722,23 +720,18 @@ def apply_plan(store: Store, plan: ImportPlan, *, now: datetime) -> ApplyResult:
     with the runs inside them. When nothing is left, nothing is written — not even an
     ``imports`` row: re-running an import adds nothing.
     """
-    conn = store.conn
     tz = ZoneInfo(plan.tz)
     req = plan.request
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        existing = {
-            str(r[0]) for r in conn.execute("SELECT day FROM day_agg WHERE pack_id = ?", (req.pack_id,))
-        }
-        days = [d for d in plan.days if d.day.isoformat() not in existing]
-        skipped = tuple(sorted(d.day.isoformat() for d in plan.days if d.day.isoformat() in existing))
+    with store.transaction():
+        existing = _day_sources(store, req.pack_id)
+        days = [d for d in plan.days if day_key(d.day) not in existing]
+        skipped = tuple(sorted(day_key(d.day) for d in plan.days if day_key(d.day) in existing))
         kept = {d.day for d in days}
         runs = [
             r for r in plan.runs
             if {r.start_utc.astimezone(tz).date(), r.end_utc.astimezone(tz).date()} <= kept
         ]
         if not days:
-            conn.execute("ROLLBACK")
             return ApplyResult(None, 0, skipped, 0)
         details = {
             "fingerprint": plan.fingerprint,
@@ -747,55 +740,29 @@ def apply_plan(store: Store, plan: ImportPlan, *, now: datetime) -> ApplyResult:
             "tz": plan.tz,
             "profile": plan.report.get("profile"),
             "coverage": plan.report.get("coverage"),
-            "days": {d.day.isoformat(): _totals_json(d.totals) | {"sources": list(d.sources)} for d in days},
+            "days": {day_key(d.day): _totals_json(d.totals) | {"sources": list(d.sources)} for d in days},
             "days_skipped": list(skipped),
             "runs": len(runs),
         }
-        cur = conn.execute(
-            "INSERT INTO imports (source, created_utc, pack_id, period_start_utc, period_end_utc, "
-            "status, details) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (SOURCE, _iso(now), req.pack_id, _iso(plan.window[0]), _iso(plan.window[1]), "completed",
-             json.dumps(details, sort_keys=True)),
-        )
-        import_id = int(cur.lastrowid or 0)
+        import_id = store.insert_import(ImportRow(
+            source=SOURCE, created_utc=now, pack_id=req.pack_id, period_start_utc=plan.window[0],
+            period_end_utc=plan.window[1], status="completed", details=json.dumps(details, sort_keys=True),
+        ))
         source = f"import:{import_id}"
-        conn.executemany(
-            "INSERT INTO day_agg (pack_id, day, tz, charged_ah, discharged_ah, charged_kwh, "
-            "discharged_kwh, covered_s, source) VALUES (?,?,?,?,?,?,?,?,?)",
-            [(req.pack_id, d.day.isoformat(), plan.tz, d.totals.charged_ah, d.totals.discharged_ah,
-              d.totals.charged_kwh, d.totals.discharged_kwh, d.totals.covered_s, source) for d in days],
-        )
         months: dict[str, EnergyTotals] = {}
         for d in days:
-            months[_month_key(d.day)] = months.get(_month_key(d.day), EnergyTotals()) + d.totals
-        conn.executemany(
-            "INSERT INTO month_agg (pack_id, month, tz, charged_ah, discharged_ah, charged_kwh, "
-            "discharged_kwh, covered_s, source) VALUES (?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(pack_id, month) DO UPDATE SET "
-            "charged_ah = charged_ah + excluded.charged_ah, "
-            "discharged_ah = discharged_ah + excluded.discharged_ah, "
-            "charged_kwh = charged_kwh + excluded.charged_kwh, "
-            "discharged_kwh = discharged_kwh + excluded.discharged_kwh, "
-            "covered_s = covered_s + excluded.covered_s",
-            [(req.pack_id, month, plan.tz, t.charged_ah, t.discharged_ah, t.charged_kwh,
-              t.discharged_kwh, t.covered_s, source) for month, t in sorted(months.items())],
-        )
-        conn.executemany(
-            "INSERT INTO runs (pack_id, profile, status, reason, direction, start_utc, end_utc, "
-            "soc_start_pct, soc_end_pct, energy_kwh, charge_ah, estimate_kwh, coverage, "
-            "segment_id, import_id, details, created_utc) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            [(req.pack_id, r.profile_id, "accepted" if r.accepted else "rejected",
-              None if r.reason is None else r.reason.value, "discharge", _iso(r.start_utc),
-              _iso(r.end_utc), r.soc_start_pct, r.soc_end_pct, r.net_discharged_kwh,
-              r.discharged_ah - r.charged_ah, r.est_full_kwh, r.coverage, None, import_id,
-              json.dumps(run_json(r) | {"source": SOURCE}, sort_keys=True), _iso(now)) for r in runs],
-        )
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    conn.execute("COMMIT")
-    return ApplyResult(import_id, len(days), skipped, len(runs))
+            months[month_key(d.day)] = months.get(month_key(d.day), EnergyTotals()) + d.totals
+        # The same additive writes as the live checkpoints: an imported day is a new row
+        # (existing days were left out above), a month adds to whatever is there.
+        store.add_aggregates("day", plan.tz, [AggRow(req.pack_id, day_key(d.day), d.totals) for d in days],
+                             source=source)
+        store.add_aggregates("month", plan.tz,
+                             [AggRow(req.pack_id, m, t) for m, t in sorted(months.items())], source=source)
+        rows = []
+        for r in runs:
+            row = run_row(r, pack_id=req.pack_id, segment_id=None, import_id=import_id)
+            rows.append(replace(row, run_id=store.insert_run(row)))
+    return ApplyResult(import_id, len(days), skipped, len(runs), tuple(rows))
 
 
 # -- orchestration ----------------------------------------------------------------------------

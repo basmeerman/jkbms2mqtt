@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import dataclasses
 import json
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -12,10 +15,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from jkbms2mqtt.app import open_catalog, session_outputs, start_pipelines
+from jkbms2mqtt.app import open_catalog, session_outputs, start_pipelines, start_statistics_export
 from jkbms2mqtt.bank_mqtt import BankPublisher, LiveTracker
 from jkbms2mqtt.catalog import Catalog
 from jkbms2mqtt.config import Settings, Topology
+from jkbms2mqtt.import_mqtt import IMPORT_REPORT_TOPIC, IMPORT_SET_TOPIC
 from jkbms2mqtt.passive_listener import PassiveListener
 from jkbms2mqtt.protocol.jk_modbus import RT_BLOCK_WORDS, decode_realtime
 from jkbms2mqtt.protocol.jk_settings import BASIC_REGISTERS
@@ -119,9 +123,26 @@ async def test_session_wiring(tmp_path: Path) -> None:
                                                  config_snapshot=tmp_path / "b"), now=T0),
         monotonic=clock.mono, utc=clock.utc,
     )
-    pipelines = await start_pipelines(settings, catalog, writer, tz=ZoneInfo("UTC"), now=T0)
+    tz = ZoneInfo("Europe/Amsterdam")
+    pipelines = await start_pipelines(settings, catalog, writer, tz=tz, now=T0)
+    # One history import per process, on the usage pipeline's time zone and runs.
+    imports = pipelines.imports
+    assert imports is not None and imports.tz is tz
+    assert imports.on_runs == pipelines.usage.add_runs
+    await imports.publish_report()                       # before any session: goes nowhere
     rec = Recorder()
     outputs = session_outputs(settings, catalog, pipelines, rec, monotonic=clock.mono)
+    assert outputs.imports is imports and imports.publish is rec
+    await outputs.announce_imports()
+    p = settings.discovery_prefix
+    assert {f"{p}/sensor/jkbms2mqtt_bridge_history_import/config",
+            f"{p}/button/jkbms2mqtt_bridge_history_import_dry_run/config",
+            f"{p}/button/jkbms2mqtt_bridge_history_import_confirm/config",
+            IMPORT_REPORT_TOPIC} <= set(rec.topics())
+    assert outputs.handle_command("jkbms2mqtt/catalog/set", "{}") is False
+    assert outputs.handle_command(IMPORT_SET_TOPIC, '{"action": "cancel"}') is True
+    await asyncio.gather(*imports._tasks)
+    assert json.loads(rec.messages[-1][1])["state"] == "idle"
     await outputs.flush()
     sent = len(rec.messages)
     outputs.resend_all()
@@ -144,6 +165,7 @@ async def test_unreadable_usage_store_is_not_written(tmp_path: Path,
     pipelines = await start_pipelines(settings, catalog, writer, tz=ZoneInfo("UTC"), now=T0)
     assert "cannot read the stored usage" in caplog.text
     assert pipelines.usage._submit is None
+    assert pipelines.imports is None
     writer.close()
 
 
@@ -176,7 +198,32 @@ def test_capacity_attributes_are_json(tmp_path: Path) -> None:
     assert state is None and json.loads(json.dumps(attrs))["status"] == "No valid run yet"
 
 
-async def test_pipelines_without_a_store() -> None:
+async def test_pipelines_without_a_store(caplog: pytest.LogCaptureFixture) -> None:
     catalog = Catalog(monotonic=lambda: 0.0)
     pipelines = await start_pipelines(Settings(), catalog, None, tz=ZoneInfo("UTC"), now=T0)
     assert pipelines.usage._submit is None and pipelines.tracker.missing_fields == frozenset()
+    assert pipelines.imports is None
+    rec = Recorder()
+    outputs = session_outputs(Settings(), catalog, pipelines, rec)
+    await outputs.announce_imports()
+    assert rec.messages == []
+    with caplog.at_level(logging.WARNING):
+        assert outputs.handle_command(IMPORT_SET_TOPIC, '{"action": "cancel"}') is True
+    assert "the store is not available" in caplog.text
+
+
+async def test_statistics_export_needs_store_and_token(tmp_path: Path) -> None:
+    """One export task per process, only with the store and the Supervisor token."""
+    assert start_statistics_export(None, "token") is None
+    writer = StoreWriter(Store.open(StorePaths(live=tmp_path / "db.sqlite3", data_snapshot=tmp_path / "a",
+                                               config_snapshot=tmp_path / "b"), now=T0))
+    try:
+        assert start_statistics_export(writer, None) is None
+        assert start_statistics_export(writer, "") is None
+        task = start_statistics_export(writer, "token")
+        assert task is not None
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    finally:
+        writer.close()

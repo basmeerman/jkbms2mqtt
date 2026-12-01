@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
@@ -41,7 +41,7 @@ from jkbms2mqtt.history_import import (
     summary,
 )
 from jkbms2mqtt.mqtt import BRIDGE_AVAILABILITY_TOPIC, DiscoveryMessage, bridge_device_info, render
-from jkbms2mqtt.store import StoreWriter
+from jkbms2mqtt.store import RunRow, StoreWriter
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +112,8 @@ class ImportController:
     ws_factory: WsFactory | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     timeout_s: float = DRY_RUN_TIMEOUT_S
+    # The live pipeline's ``add_runs``: imported runs count in the estimates at once.
+    on_runs: Callable[[Sequence[RunRow]], None] | None = None
 
     state: ImportState = field(default=ImportState.IDLE, init=False)
     report: dict[str, Any] = field(default_factory=dict, init=False)
@@ -219,4 +221,6 @@ class ImportController:
                              dry_run=plan.report)
             return
         self.plan = None
+        if self.on_runs is not None and result.runs:
+            self.on_runs(result.runs)
         await self._set(ImportState.DONE, {**plan.report, "result": summary(result)})

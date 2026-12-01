@@ -648,9 +648,11 @@ with data the add-on already has, the usage that would be added, the
 capacity runs that would be accepted or rejected (with reasons), and every
 excluded interval with its reason.
 
-**Confirm** with the *History import confirm* button, or
-`{"action": "confirm"}`. Cancel with `{"action": "cancel"}`. The *History
-import dry run* button repeats the last requested dry run.
+**Confirm** with the *History import confirm* button
+(`button.jkbms2mqtt_history_import_confirm`), or `{"action": "confirm"}`.
+Cancel with `{"action": "cancel"}`. The *History import dry run* button
+(`button.jkbms2mqtt_history_import_dry_run`) repeats the last requested dry
+run. These entities are on the jkbms2mqtt device only, not on the dashboard.
 
 What gets imported, and what not:
 

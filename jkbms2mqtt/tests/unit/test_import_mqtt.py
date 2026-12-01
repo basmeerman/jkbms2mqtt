@@ -19,7 +19,7 @@ from jkbms2mqtt.import_mqtt import (
     ImportState,
     import_discovery_messages,
 )
-from jkbms2mqtt.store import Store, StorePaths, StoreWriter
+from jkbms2mqtt.store import RunRow, Store, StorePaths, StoreWriter
 from tests.fake_ha import TOKEN, FakeRecorder
 from tests.unit.test_history_import import DAY_START, NOW, TZ, discharge_states, make_catalog
 
@@ -90,7 +90,8 @@ async def test_publish_discovery_retained(writer: StoreWriter, fake: FakeRecorde
 async def test_dry_run_then_confirm_then_rerun_adds_nothing(writer: StoreWriter, fake: FakeRecorder) -> None:
     """CAP-15: dry run first, explicit confirm, retained report, idempotent repeat."""
     broker = Broker()
-    c = controller(writer, fake, broker)
+    handed: list[RunRow] = []
+    c = controller(writer, fake, broker, on_runs=handed.extend)
     await c.handle(cmd(action="dry_run", **WINDOW))
     assert c.state is ImportState.DRY_RUN_READY
     reports = broker.reports()
@@ -104,6 +105,8 @@ async def test_dry_run_then_confirm_then_rerun_adds_nothing(writer: StoreWriter,
     assert c.state is ImportState.DONE
     assert broker.reports()[-1]["result"]["days_written"] == 1
     assert writer.store.conn.execute("SELECT COUNT(*) FROM imports").fetchone() == (1,)
+    # The stored run goes to the live pipeline (``UsagePipeline.add_runs``) at once.
+    assert handed == writer.store.load_runs() and len(handed) == 1
 
     # The Dry run button repeats the last window; nothing is left to import.
     await c.handle(cmd(action="dry_run"))
@@ -111,6 +114,7 @@ async def test_dry_run_then_confirm_then_rerun_adds_nothing(writer: StoreWriter,
     await c.handle(cmd(action="confirm"))
     assert broker.reports()[-1]["result"]["import_id"] is None
     assert writer.store.conn.execute("SELECT COUNT(*) FROM imports").fetchone() == (1,)
+    assert len(handed) == 1
 
 
 async def test_confirm_needs_a_matching_dry_run(writer: StoreWriter, fake: FakeRecorder) -> None:

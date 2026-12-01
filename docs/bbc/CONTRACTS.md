@@ -91,6 +91,13 @@ the JSON via `json_attributes_topic`). JSON:
 - Single writer task; callers use `asyncio.to_thread` or a queue. Reads may use a second connection.
 - Schema v1 contains all tables of PLAN §3 (packs, bindings, config_segments, counters,
   minute_agg, day_agg, month_agg, runs, imports, meta), so phases 2–3 need no migration.
+- Every reader and writer uses `Store` methods, never raw SQL. Keys: `minute_utc` ISO UTC
+  (`+00:00`), `day` `YYYY-MM-DD` (`day_key`), `month` `YYYY-MM` (`month_key`), both in the HA time
+  zone; `config_segments.pack_ids` a JSON list. Minute/day/month rows are only ever *added to*
+  (`save_usage`, `add_aggregates`), by the live writer and the history import alike; an import
+  writes only days without a row, before the pack's monitoring start, and never `counters`.
+  `runs.energy_kwh` = net discharged kWh, `charge_ah` = Ah charged within the run, `details` =
+  the run result JSON (`usage.run_row`); `run_id` is assigned by the store.
 - Backup (PLAN §8): `python -m jkbms2mqtt.store snapshot` → online-backup-API copy to
   `/data/bbc.snapshot.sqlite3` (run by `backup_pre`); `backup_exclude` the live db, `-wal`, `-shm`.
   Daily snapshot also to `/config/bbc.snapshot.sqlite3` (add-on's `addon_config`, mapped
@@ -238,7 +245,8 @@ Per pack, on the pack's HA device (`BMS_<addr>`), object ids and entity ids `sen
 `usage_24h` attributes: `charged_kwh`, `discharged_kwh`, `charged_ah`, `discharged_ah`, `coverage` (0..1),
 `gap_s`, `window_start_utc`, `window_end_utc`.
 
-`capacity_estimate` attributes (JSON, bounded < 12 kB; excluded from Recorder via the generated package):
+`capacity_estimate` attributes (JSON, bounded < 12 kB; Recorder exclusion is the user's opt-in, see
+DOCS "Recorder (optional)" — no package sets recorder options):
 ```json
 {"profile": "soc_dc_estimate_v1", "status": "Provisional · 1/3", "accepted_runs": 1, "max_runs": 3,
  "result_range_kwh": [15.6, 15.8], "last_result_utc": "…", "nominal_kwh": 16.077, "nominal_ah": 314,
@@ -265,7 +273,16 @@ Bank, on the bridge device (`sensor.jkbms2mqtt_bank_capacity_estimate`, `sensor.
 and the same lifetime fields. Bank lifetime energy = sum over expected packs per interval, including
 later-archived packs.
 
-Long periods (30 d / 90 d / 1 y / lifetime usage): daily totals exported as HA external statistics
-`jkbms2mqtt:<pack_id>_charged_energy` / `_discharged_energy` (kWh, `has_sum`) and the bank equivalents
-`jkbms2mqtt:bank_charged_energy` / `_discharged_energy`; the card reads them with the supported
-`recorder/statistics_during_period` WS call (`period: "day"|"month"`, `types: ["change"]`).
+Long periods (30 d / 90 d / 1 y / lifetime usage): **hourly** HA external statistics (`has_sum`,
+cumulative `sum`, `ha_statistics.py`), derived from `minute_agg` and sent ≈ 3 min after each UTC
+hour by one export task per process (needs `SUPERVISOR_TOKEN`): per pack
+`jkbms2mqtt:<pack_id>_charged_energy` / `_discharged_energy` (kWh) and `_charged_capacity` /
+`_discharged_capacity` (Ah), bank `jkbms2mqtt:bank_charged_energy` / `_discharged_energy` (kWh, packs
+of the hour's configuration segment). An hour without data keeps the sum; while the export keeps up
+(minute rows are kept 48 h) a pack's sums track its `counters`. The card reads them with `recorder/statistics_during_period` (`period: "day"|"month"`,
+`types: ["change"]`). Imported history (`history_import.py`) goes to the store's day/month rows only,
+not to these statistics.
+
+History import (bridge device): `sensor.jkbms2mqtt_history_import` (state + report attributes,
+retained `jkbms2mqtt/import/report`), `button.jkbms2mqtt_history_import_dry_run` /
+`_confirm`; commands on `jkbms2mqtt/import/set`, both topologies. Not on the dashboard.

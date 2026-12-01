@@ -16,6 +16,12 @@ a ``LiveTracker`` (bank sensors, published by a ``BankPublisher`` per session)
 and the ``UsagePipeline`` (energy, capacity runs; published by a
 ``UsagePublisher`` per session). Every session is a new energy source, so the
 integration never bridges a reconnect.
+
+With the store open, the process also runs the hourly Home Assistant statistics
+export (``ha_statistics.export_loop``, only with a ``SUPERVISOR_TOKEN``) and owns
+one ``ImportController`` (history import), whose MQTT side every session
+announces and subscribes in both topologies. Day / month totals and the import use
+the one time zone ``run`` resolves.
 """
 
 from __future__ import annotations
@@ -45,6 +51,8 @@ from jkbms2mqtt.config import Settings, load_settings
 from jkbms2mqtt.dashboard_sync import DashboardSync, Debouncer
 from jkbms2mqtt.entities import writable_by_command_topic_suffix
 from jkbms2mqtt.frontend_install import install_frontend
+from jkbms2mqtt.ha_statistics import export_loop
+from jkbms2mqtt.import_mqtt import IMPORT_SET_TOPIC, ImportController
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
     bridge_discovery_messages,
@@ -152,10 +160,12 @@ def attach_store(catalog: Catalog, writer: StoreWriter) -> None:
 
 @dataclass
 class Pipelines:
-    """The process-wide sample sinks behind the bank and usage sensors."""
+    """The process-wide sample sinks behind the bank and usage sensors, and the
+    history import (``None`` without a usable store)."""
 
     usage: UsagePipeline
     tracker: LiveTracker
+    imports: ImportController | None = None
 
     def close(self) -> None:
         """Clean stop: checkpoint every open minute."""
@@ -197,7 +207,30 @@ async def start_pipelines(
     usage.attach()
     tracker = LiveTracker(catalog, missing_fields=missing)
     tracker.attach()
-    return Pipelines(usage=usage, tracker=tracker)
+    imports = None
+    if writer is not None and submit is not None:
+        # Same time zone as the live day / month totals; publishes through the session
+        # that is current (``session_outputs`` binds it).
+        imports = ImportController(
+            catalog=catalog, writer=writer, publish=_unpublished, tz=tz,
+            discovery_prefix=settings.discovery_prefix, on_runs=usage.add_runs,
+        )
+    return Pipelines(usage=usage, tracker=tracker, imports=imports)
+
+
+async def _unpublished(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
+    """Before the first session: the report goes out when a session announces it."""
+
+
+def start_statistics_export(
+    writer: StoreWriter | None, token: str | None
+) -> asyncio.Task[None] | None:
+    """The hourly statistics export, once per process: needs the store and the
+    Supervisor token (``homeassistant_api``). ``export_loop`` never raises."""
+    if writer is None or not token:
+        logger.info("statistics: export to Home Assistant off (no store or no SUPERVISOR_TOKEN)")
+        return None
+    return asyncio.create_task(export_loop(writer, token=token))
 
 
 @dataclass
@@ -206,6 +239,7 @@ class SessionOutputs:
 
     bank: BankPublisher
     usage: UsagePublisher
+    imports: ImportController | None = None
 
     async def flush(self) -> None:
         await self.bank.flush()
@@ -214,6 +248,22 @@ class SessionOutputs:
     def resend_all(self) -> None:
         self.bank.resend_all()
         self.usage.resend_all()
+
+    async def announce_imports(self) -> None:
+        """History import entities and report: on connect and on Home Assistant's birth."""
+        if self.imports is not None:
+            await self.imports.publish_discovery()
+            await self.imports.publish_report()
+
+    def handle_command(self, topic: str, payload: str) -> bool:
+        """``jkbms2mqtt/import/set``: True when ``topic`` was this session's to handle."""
+        if topic != IMPORT_SET_TOPIC:
+            return False
+        if self.imports is None:
+            logger.warning("import: command ignored: the store is not available")
+        else:
+            self.imports.submit(payload)
+        return True
 
 
 def session_outputs(
@@ -226,6 +276,8 @@ def session_outputs(
 ) -> SessionOutputs:
     """A new session: a new energy source, and the sensors announced afresh."""
     pipelines.usage.new_source()
+    if pipelines.imports is not None:
+        pipelines.imports.publish = publish
     return SessionOutputs(
         bank=BankPublisher(
             tracker=pipelines.tracker, publish=publish,
@@ -235,6 +287,7 @@ def session_outputs(
             pipeline=pipelines.usage, catalog=catalog, publish=publish,
             discovery_prefix=settings.discovery_prefix,
         ),
+        imports=pipelines.imports,
     )
 
 
@@ -489,8 +542,10 @@ async def _run_session(  # pragma: no cover - top-level glue
         if settings.ha_status_topic:
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
         await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
+        await mqtt.subscribe(IMPORT_SET_TOPIC, qos=1)
         publisher = _catalog_publisher(settings, catalog, publish)
         outputs = session_outputs(settings, catalog, pipelines, publish)
+        await outputs.announce_imports()
 
         async def check_runners() -> None:
             for r in runners:
@@ -516,9 +571,12 @@ async def _run_session(  # pragma: no cover - top-level glue
                         await r.resend_all()
                     publisher.resend_all()
                     outputs.resend_all()
+                    await outputs.announce_imports()
                     continue
                 if topic == CATALOG_SET_TOPIC:
                     publisher.handle_command(payload)
+                    continue
+                if outputs.handle_command(topic, payload):
                     continue
                 bms_name, _, suffix = topic.partition("/")
                 runner = bms_by_name.get(bms_name)
@@ -608,8 +666,10 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
         if settings.ha_status_topic:
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
         await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
+        await mqtt.subscribe(IMPORT_SET_TOPIC, qos=1)
         publisher = _catalog_publisher(settings, catalog, publish)
         outputs = session_outputs(settings, catalog, pipelines, publish)
+        await outputs.announce_imports()
 
         async def dispatch() -> None:
             async for message in mqtt.messages:
@@ -620,9 +680,12 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
                     await listener.resend_all()
                     publisher.resend_all()
                     outputs.resend_all()
+                    await outputs.announce_imports()
                     continue
                 if topic == CATALOG_SET_TOPIC:
                     publisher.handle_command(payload)
+                    continue
+                if outputs.handle_command(topic, payload):
                     continue
                 bms_name, _, suffix = topic.partition("/")
                 if listener.address_of(bms_name) is not None:
@@ -702,9 +765,11 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
         open_store=lambda: Store.open(now=datetime.now(UTC)),
         known=load_known_packs(),
     )
+    # The one time-zone resolution: live day / month totals and the history import.
     tz = await asyncio.to_thread(default_time_zone)
     pipelines = await start_pipelines(settings, catalog, writer, tz=tz, now=datetime.now(UTC))
     store_task = None if writer is None else asyncio.create_task(_store_loop(catalog, writer))
+    stats_task = start_statistics_export(writer, os.environ.get("SUPERVISOR_TOKEN"))
     bbc_task = (
         asyncio.create_task(_battery_bank_compact(settings, catalog))
         if settings.install_dashboard else None
@@ -712,8 +777,9 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     try:
         await _run_mode(settings, shutdown_event, catalog, pipelines)
     finally:
-        if bbc_task is not None:
-            bbc_task.cancel()
+        for task in (bbc_task, stats_task):
+            if task is not None:
+                task.cancel()
         pipelines.close()
         if store_task is not None and writer is not None:
             store_task.cancel()

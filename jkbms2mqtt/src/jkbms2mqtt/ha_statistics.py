@@ -168,9 +168,8 @@ def floor_hour(t: datetime) -> datetime:
 
 
 def parse_utc(text: str) -> datetime:
-    """An ISO timestamp from the store; a naive one is taken as UTC."""
-    t = datetime.fromisoformat(text)
-    return t.replace(tzinfo=UTC) if t.tzinfo is None else t.astimezone(UTC)
+    """A store timestamp (``minute_agg.minute_utc``: ISO 8601 with a UTC offset) in UTC."""
+    return datetime.fromisoformat(text).astimezone(UTC)
 
 
 @dataclass(frozen=True)
@@ -198,14 +197,8 @@ class Segment:
 
 
 def parse_pack_ids(text: str) -> tuple[str, ...]:
-    """``config_segments.pack_ids``: a JSON list, or comma separated."""
-    try:
-        value = json.loads(text)
-    except ValueError:
-        value = text.split(",")
-    if not isinstance(value, list):
-        value = [value]
-    return tuple(p for p in (str(v).strip() for v in value) if p)
+    """``config_segments.pack_ids``: the JSON list ``usage.UsagePipeline`` writes."""
+    return tuple(str(v) for v in json.loads(text))
 
 
 def bank_members(hour: datetime, segments: Sequence[Segment], expected: Sequence[str]) -> tuple[str, ...]:
@@ -328,41 +321,23 @@ class ExportInput:
 
 def collect(store: Store, since: datetime) -> ExportInput:
     """Everything an export needs, read in one go on the writer thread."""
-    conn = store.conn
     packs = tuple(
-        PackInfo(str(r[0]), str(r[1]), bool(r[2]), bool(r[3]))
-        for r in conn.execute(
-            "SELECT pack_id, name, expected, archived FROM packs ORDER BY sort_key, pack_id"
-        )
+        PackInfo(p.pack_id, p.name, p.expected, p.archived) for p in store.load_catalog().packs
     )
-    # Lexical pre-filter on the date-time prefix, exact filter after parsing (the
-    # store's timestamps are ISO 8601; the offset spelling may vary).
-    lower = (since - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M")
     minutes = tuple(
-        row
-        for row in (
-            MinuteRow(str(r[0]), parse_utc(str(r[1])), EnergyTotals(r[2], r[3], r[4], r[5], r[6]))
-            for r in conn.execute(
-                "SELECT pack_id, minute_utc, charged_ah, discharged_ah, charged_kwh, "
-                "discharged_kwh, covered_s FROM minute_agg WHERE minute_utc >= ?",
-                (lower,),
-            )
-        )
-        if row.minute_utc >= since
+        MinuteRow(row.pack_id, parse_utc(row.key), row.totals) for row in store.load_minutes(since)
     )
     segments = tuple(
-        Segment(
-            parse_utc(str(r[0])),
-            None if r[1] is None else parse_utc(str(r[1])),
-            parse_pack_ids(str(r[2])),
+        sorted(
+            (Segment(s.start_utc, s.end_utc, parse_pack_ids(s.pack_ids)) for s in store.load_segments()),
+            key=lambda s: s.start_utc,
         )
-        for r in conn.execute("SELECT start_utc, end_utc, pack_ids FROM config_segments ORDER BY start_utc")
     )
     cursors: dict[str, Cursor] = {}
-    for key, value in conn.execute("SELECT key, value FROM meta WHERE key LIKE ?", (f"{CURSOR_PREFIX}%",)):
-        cursor = Cursor.from_json(str(value))
+    for key, value in store.meta_with_prefix(CURSOR_PREFIX).items():
+        cursor = Cursor.from_json(value)
         if cursor is not None:
-            cursors[str(key).removeprefix(CURSOR_PREFIX)] = cursor
+            cursors[key.removeprefix(CURSOR_PREFIX)] = cursor
     return ExportInput(packs, minutes, segments, cursors)
 
 
