@@ -566,7 +566,7 @@ runs.
 | Home Assistant backup | Before the backup, the add-on writes a consistent copy to `/data/bbc.snapshot.sqlite3` with SQLite's online backup API (`backup_pre`), without stopping. The live database files are excluded, so the backup holds exactly that one copy. |
 | Backup restored | The restored `/data` has the snapshot but no live database. On start the snapshot becomes the live database. The time between the snapshot and the restore is recorded as a gap, never filled in. |
 | Uninstall and reinstall | An uninstall deletes `/data`. Once a day the add-on also writes the snapshot to its own config folder, which Home Assistant keeps unless you choose to delete the add-on's data when uninstalling. On the host it is `bbc.snapshot.sqlite3` in the folder under `/addon_configs/` whose name ends in `jkbms2mqtt` (`/config` inside the add-on). If `/data` is empty, that copy is restored, and the log says so. |
-| Everything lost | The add-on starts with an empty catalog and rebuilds it from the packs it hears. |
+| Everything lost | The add-on starts with an empty catalog and rebuilds it from the packs it hears. Usage totals can be imported back from Home Assistant's statistics (*Importing existing Home Assistant history*); capacity runs cannot. |
 
 At start the add-on uses the first usable database in this order: the live
 database, the `/data` snapshot, the config-folder snapshot, and finally a new
@@ -587,6 +587,97 @@ container:
 ```sh
 python3 -m jkbms2mqtt.store snapshot --out /config/bbc.manual.sqlite3
 ```
+
+### Usage totals in Home Assistant statistics
+
+Every complete hour of measured usage is also written to Home Assistant's
+long-term statistics, which Home Assistant keeps indefinitely (a Recorder
+purge does not remove them):
+
+| Statistic id | Unit |
+|---|---|
+| `jkbms2mqtt:<pack_id>_charged_energy`, `…_discharged_energy` | kWh |
+| `jkbms2mqtt:<pack_id>_charged_capacity`, `…_discharged_capacity` | Ah |
+| `jkbms2mqtt:bank_charged_energy`, `…_discharged_energy` | kWh |
+
+Each value is a running total: the change over a day, month or year is that
+period's usage (the Capacity tab reads them this way). An hour is written
+about three minutes after it ends, and never again; after a restart the
+add-on continues after the last hour Home Assistant already has. An hour
+without measurements (the add-on was stopped, a pack was silent) is written
+with an unchanged total — a gap is never shown as measured zero use. If Home
+Assistant was unreachable for more than 48 hours, those older hours are not
+written; their usage is still in the add-on's own daily totals. The bank
+totals add up the packs that belonged to the bank in each hour, including
+packs archived later.
+
+Because these statistics survive an uninstall, they are also the way back
+when the add-on's own data is gone: see the next section.
+
+## Importing existing Home Assistant history
+
+Optionally, usage and capacity history from before this add-on version (or
+after its data was lost) can be imported from what Home Assistant already
+recorded. It is a two-step action: a **dry run** shows what would be
+imported; nothing is stored until you **confirm** it. It never changes a BMS
+setting and does not interrupt monitoring.
+
+**Start a dry run** by publishing to `jkbms2mqtt/import/set` (Developer tools →
+Actions → `mqtt.publish`), with times in ISO 8601 including the UTC offset:
+
+```json
+{"action": "dry_run", "pack_id": "p001",
+ "start": "2026-10-01T00:00:00+02:00", "end": "2026-12-01T00:00:00+01:00"}
+```
+
+The window is rounded inward to whole days in Home Assistant's time zone and
+never includes today. By default the import reads the pack's current entities
+(`sensor.bms_0_total_voltage`, `sensor.bms_0_total_current`,
+`sensor.bms_0_state_of_charge` for a pack at address 0) and the add-on's own
+statistics of that pack. Other entities or statistics can be named with
+`"entities": {"voltage": …, "current": …, "soc": …}` and
+`"statistics": {"charged_kwh": …, "discharged_kwh": …, "charged_ah": …,
+"discharged_ah": …}`; `"cycle_s"` sets the sample interval the history was
+recorded with (default: the pack's current one).
+
+**Read the report** in the attributes of `sensor.jkbms2mqtt_history_import`
+on the jkbms2mqtt device (also retained on `jkbms2mqtt/import/report`). Its
+state is `idle`, `dry_run_ready`, `importing`, `done` or `failed`. The report
+lists, per interval, which source would be used, the coverage, the overlap
+with data the add-on already has, the usage that would be added, the
+capacity runs that would be accepted or rejected (with reasons), and every
+excluded interval with its reason.
+
+**Confirm** with the *History import confirm* button, or
+`{"action": "confirm"}`. Cancel with `{"action": "cancel"}`. The *History
+import dry run* button repeats the last requested dry run.
+
+What gets imported, and what not:
+
+- **Recorded states** of voltage, current and state of charge are treated
+  exactly like live data: the same integration, the same gap limit (three
+  sample intervals) and the same capacity rules. Only states recorded often
+  enough can produce capacity runs; coarser history gives no capacity result
+  and no usage for its gaps — nothing is filled in.
+- **Hourly statistics** with running totals (the add-on's own statistics
+  above) are imported as usage only. An hour of totals is not a measurement
+  series, so it never produces a capacity result. Hourly averages of voltage
+  or current are never used. Usage from statistics is used only when charged
+  and discharged energy and capacity are all available for that hour.
+- **Live data wins.** Days on or after the day this pack's live monitoring
+  started, and days that already hold data, are left out and reported as
+  excluded. Importing the same period again adds nothing.
+- **Identity.** History behind an address only belongs to a pack while that
+  pack was bound to it. Periods when another pack was at that address are
+  excluded; history from before the add-on knew the address is imported
+  under the pack you chose, and the report says so.
+- Everything is stored in one transaction, with the source, import time,
+  original period, entities, statistics, profile and coverage recorded.
+  Lifetime counters and the monitoring start are not changed.
+
+What it cannot bring back: capacity runs whose history Home Assistant no
+longer has (states are kept for the Recorder's `purge_keep_days`, 10 days by
+default), and anything Home Assistant never recorded.
 
 ## Writes
 

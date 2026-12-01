@@ -62,12 +62,34 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Protocol
+
+from jkbms2mqtt.ha_ws import (
+    SUPERVISOR_WS_URL,
+    WS_TIMEOUT_S,
+    AuthFailed,
+    CommandError,
+    HaWebSocket,
+    WsConnection,
+    WsFactory,
+    default_ws_factory,
+    supervisor_token,
+)
+
+__all__ = [
+    "SUPERVISOR_WS_URL",
+    "AuthFailed",
+    "CommandError",
+    "HaWebSocket",
+    "InstallResult",
+    "ResourceOutcome",
+    "WsConnection",
+    "WsFactory",
+    "install_frontend",
+    "rollback",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -81,9 +103,7 @@ LOADER_NAME = "loader.js"
 LOADER_URL = f"{URL_PREFIX}{LOADER_NAME}"
 POINTER_NAME = "current.json"
 STATE_NAME = "frontend_install.json"
-SUPERVISOR_WS_URL = "ws://supervisor/core/websocket"
 RES_TYPE = "module"
-WS_TIMEOUT_S = 30.0
 
 _VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 
@@ -210,68 +230,8 @@ def write_state(data_dir: Path, current: str, previous: str | None) -> None:
 
 
 # ------------------------------------------------------------------ websocket client
-
-
-class WsConnection(Protocol):
-    async def send(self, message: str) -> None: ...  # pragma: no cover - protocol
-
-    async def recv(self) -> str | bytes: ...  # pragma: no cover - protocol
-
-
-WsFactory = Callable[[], AbstractAsyncContextManager[WsConnection]]
-
-
-class AuthFailed(Exception):
-    """The Supervisor proxy did not accept the token (``auth_invalid``)."""
-
-
-class CommandError(Exception):
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(f"{code}: {message}")
-        self.code = code
-
-
-def default_ws_factory() -> AbstractAsyncContextManager[WsConnection]:  # pragma: no cover - real I/O
-    from websockets.asyncio.client import connect
-
-    return connect(SUPERVISOR_WS_URL, max_size=2**22)
-
-
-class HaWebSocket:
-    """Minimal Home Assistant WebSocket API session over an open connection."""
-
-    def __init__(self, conn: WsConnection) -> None:
-        self._conn = conn
-        self._next_id = 0
-
-    async def _recv(self) -> dict[str, Any]:
-        msg = json.loads(await self._conn.recv())
-        if not isinstance(msg, dict):
-            raise CommandError("invalid_message", f"unexpected frame {msg!r}")
-        return msg
-
-    async def authenticate(self, token: str) -> None:
-        first = await self._recv()
-        if first.get("type") != "auth_required":
-            raise AuthFailed(f"expected auth_required, got {first.get('type')!r}")
-        await self._conn.send(json.dumps({"type": "auth", "access_token": token}))
-        reply = await self._recv()
-        if reply.get("type") != "auth_ok":
-            raise AuthFailed(str(reply.get("message") or reply.get("type")))
-
-    async def call(self, command: dict[str, Any]) -> Any:
-        self._next_id += 1
-        msg_id = self._next_id
-        await self._conn.send(json.dumps({"id": msg_id, **command}))
-        while True:
-            msg = await self._recv()
-            if msg.get("id") != msg_id or msg.get("type") != "result":
-                continue  # not our answer (e.g. an event); keep reading
-            if msg.get("success"):
-                return msg.get("result")
-            error = msg.get("error") or {}
-            raise CommandError(str(error.get("code", "unknown_error")), str(error.get("message", "")))
-
+# The client lives in ``ha_ws`` (shared with the statistics export and the
+# history import); the names stay importable from here.
 
 # --------------------------------------------------------------------- registration
 
@@ -356,10 +316,6 @@ def manual_instruction(reason: str) -> str:
 # ----------------------------------------------------------------------- public API
 
 
-def _token(token: str | None) -> str | None:
-    return token if token is not None else os.environ.get("SUPERVISOR_TOKEN")
-
-
 async def install_frontend(
     config_dir: Path,
     data_dir: Path,
@@ -395,7 +351,7 @@ async def install_frontend(
             www,
         )
 
-    tok = _token(token)
+    tok = supervisor_token(token)
     if tok:
         reg = await _register(url, tok, ws_factory or default_ws_factory, timeout_s)
     else:
@@ -473,7 +429,7 @@ async def rollback(
     except OSError as exc:
         logger.warning("frontend: rollback could not write its files: %s", exc)
         return RollbackResult(None, ResourceOutcome.SKIPPED, str(exc))
-    tok = _token(token)
+    tok = supervisor_token(token)
     if not tok:
         return RollbackResult(url, ResourceOutcome.SKIPPED, "no SUPERVISOR_TOKEN")
     reg = await _register(url, tok, ws_factory or default_ws_factory, timeout_s)
