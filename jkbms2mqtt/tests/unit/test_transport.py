@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 from pymodbus.client import AsyncModbusSerialClient, AsyncModbusTcpClient
+from pymodbus.exceptions import ConnectionException, ModbusIOException, ParameterException
 
 from jkbms2mqtt.config import Settings, Transport
 from jkbms2mqtt.transport import (
@@ -151,6 +152,34 @@ class TestFrameGapClient:
         with pytest.raises(TimeoutError):
             await c.read_holding_registers(address=2, count=1, device_id=1)
         assert clk.sleeps == [pytest.approx(0.05)]
+
+    @pytest.mark.parametrize("method", ["read", "write_registers", "write_register"])
+    async def test_no_response_becomes_timeout_error(self, method: str) -> None:
+        """pymodbus 3.13+ raises ModbusIOException on a missed reply; callers
+        only handle (TimeoutError, ConnectionError), so the wrapper translates."""
+        boom = ModbusIOException("No response received after 3 retries")
+        c, _ = _gapped(_RecordingClient(boom=boom))
+        call = {
+            "read": lambda: c.read_holding_registers(address=1, count=1, device_id=4),
+            "write_registers": lambda: c.write_registers(address=1, values=[0], device_id=4),
+            "write_register": lambda: c.write_register(address=1, value=0, device_id=4),
+        }[method]
+        with pytest.raises(TimeoutError, match="No response") as info:
+            await call()
+        assert info.value.__cause__ is boom
+
+    async def test_cannot_connect_becomes_connection_error(self) -> None:
+        boom = ConnectionException("Client cannot connect")
+        c, _ = _gapped(_RecordingClient(boom=boom))
+        with pytest.raises(ConnectionError, match="cannot connect") as info:
+            await c.read_holding_registers(address=1, count=1, device_id=1)
+        assert info.value.__cause__ is boom
+
+    async def test_other_modbus_errors_are_not_masked(self) -> None:
+        """A bad argument is a programming error, not a bus miss."""
+        c, _ = _gapped(_RecordingClient(boom=ParameterException("bad count")))
+        with pytest.raises(ParameterException):
+            await c.read_holding_registers(address=1, count=1, device_id=1)
 
     async def test_write_paths_delegate(self) -> None:
         inner = _RecordingClient()

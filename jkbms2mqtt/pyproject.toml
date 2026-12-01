@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jkbms2mqtt"
-version = "2.6.0"
+version = "2.6.1"
 description = "Lightweight JK-BMS to MQTT bridge with Home Assistant Discovery"
 readme = "README.md"
 requires-python = ">=3.12"
