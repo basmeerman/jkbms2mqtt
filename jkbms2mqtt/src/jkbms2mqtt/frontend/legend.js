@@ -76,8 +76,82 @@ export const FIELD_LEGEND = [
   ["Imported history", "Historical data reconstructed from verified Home Assistant records, with provenance and coverage."],
 ];
 
-/** Capacity fields shown on a pack detail page by default (subset of FIELD_LEGEND). */
-const PACK_FIELDS = ["Estimated capacity", "Nominal capacity", "Remaining capacity", "BMS cycles"];
+/**
+ * Field-legend terms each capacity view actually displays (CAP-10). The
+ * capacity card tags every displayed field label with `data-field="<term>"`;
+ * a test proves the rendered set equals these lists, so the legend explains
+ * exactly the fields on screen — no more, no less.
+ */
+export const CAPACITY_BANK_FIELDS = [
+  "Estimated bank capacity",
+  "Nominal bank capacity",
+  "Estimate / nominal",
+  "Estimate availability",
+  "Result date range",
+  "Status",
+  "Charged energy",
+  "Discharged energy",
+  "Period",
+  "Data coverage",
+  "Measurement gaps",
+  "Monitoring since",
+  "First valid capacity estimate",
+  "Lifetime capacity change",
+  "Lifetime charged energy",
+  "Lifetime discharged energy",
+  "Equivalent full cycles",
+  "Lifetime accepted runs",
+  "Annual capacity development",
+  "Configuration segment",
+];
+
+/** Per-pack capacity card on the Capacity page. */
+export const CAPACITY_PACK_FIELDS = [
+  "Estimated capacity",
+  "Nominal capacity",
+  "Estimate / nominal",
+  "Accepted runs",
+  "Last result",
+  "Result range",
+  "Profile",
+  "Charged energy",
+  "Discharged energy",
+  "Period",
+  "Data coverage",
+  "Measurement gaps",
+  "Monitoring since",
+  "First valid capacity estimate",
+  "Lifetime capacity change",
+  "Lifetime charged energy",
+  "Lifetime discharged energy",
+  "Equivalent full cycles",
+  "Lifetime accepted runs",
+  "Configuration segment",
+];
+
+/** Capacity card on a pack detail page (`detail: true`). */
+export const CAPACITY_DETAIL_FIELDS = [
+  ...CAPACITY_PACK_FIELDS,
+  "Annual capacity development",
+  "Start / end SoC",
+  "Net discharged energy",
+  "Run estimate",
+  "Temperature",
+  "Discharge current",
+  "Rejected run",
+  "Remaining capacity",
+  "BMS SoH",
+  "BMS cycles",
+  "EFC since monitoring",
+];
+
+const inLegendOrder = (names) => FIELD_LEGEND.map(([t]) => t).filter((t) => names.includes(t));
+
+/** Capacity page = bank aggregation + per-pack cards. */
+export const CAPACITY_PAGE_FIELDS = inLegendOrder([...CAPACITY_BANK_FIELDS, ...CAPACITY_PACK_FIELDS]);
+
+/** Capacity fields shown on a pack detail page by default. */
+const PACK_FIELDS = inLegendOrder(CAPACITY_DETAIL_FIELDS);
 
 const VARIANTS = new Set(["bank", "overview", "capacity", "pack"]);
 
@@ -103,7 +177,8 @@ export function renderLegend(variant, { fields } = {}) {
     parts.push(`<h3>Capacity fields</h3>${dl(FIELD_LEGEND.filter(([t]) => wanted.includes(t)))}`);
   }
   if (variant === "capacity") {
-    const rows = fields ? FIELD_LEGEND.filter(([t]) => fields.includes(t)) : FIELD_LEGEND;
+    const wanted = fields ?? CAPACITY_PAGE_FIELDS;
+    const rows = FIELD_LEGEND.filter(([t]) => wanted.includes(t));
     parts.push(`<h3>Field legend</h3>${dl(rows)}`);
   }
   return `<section class="card legend" data-variant="${esc(variant)}">${parts.join("")}<h3>Color legend</h3>${colors}</section>`;

@@ -22,12 +22,16 @@ EXPECTED = {
     "capacity.js",
     "cells.js",
     "format.js",
+    "history.js",
     "legend.js",
     "nav.js",
     "pack-card.js",
     "pack.js",
+    "period.js",
     "setting-row.js",
+    "stats.js",
     "tokens.js",
+    "trend.js",
 }
 
 
