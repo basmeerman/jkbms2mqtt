@@ -66,6 +66,8 @@ PREV_SUFFIX: Final = ".prev"
 # Native history-graph entity limit in the current HA documentation (spec §6, HIST-02).
 MAX_HISTORY_ENTITIES: Final = 8
 DEFAULT_STALE_AFTER_S: Final = 15
+# Backend default for "Not seen for a long time": max(300 s, 10·T) (contract C1).
+DEFAULT_NOT_SEEN_AFTER_S: Final = 300
 CUSTOM_PREFIX: Final = "custom:bbc-"
 NOT_VERIFIED: Final = "Not verified"
 HISTORY_TITLE: Final = "History"
@@ -100,6 +102,10 @@ class DashboardPack:
     sort_key: int = 0
     cell_count: int | None = None
     nominal: DashboardNominal | None = None
+    # The backend's effective per-pack freshness limits (catalog manifest
+    # ``stale_after_s`` / ``not_seen_after_s``); ``None`` = generator defaults.
+    stale_after_s: int | None = None
+    not_seen_after_s: int | None = None
 
     @property
     def view_path(self) -> str:
@@ -274,7 +280,9 @@ def pack_config(pack: DashboardPack, *, stale_after_s: int = DEFAULT_STALE_AFTER
         "expected": pack.expected,
         "route": pack.route,
         "cell_count": pack.cells,
-        "stale_after_s": stale_after_s,
+        "stale_after_s": stale_after_s if pack.stale_after_s is None else pack.stale_after_s,
+        "not_seen_after_s": (DEFAULT_NOT_SEEN_AFTER_S if pack.not_seen_after_s is None
+                             else pack.not_seen_after_s),
         "entities": pack_entities(pack),
     }
     if pack.nominal is not None:
@@ -334,11 +342,12 @@ def history_card(pack: DashboardPack) -> Card:
             _history_group("Current", [(s("total_current"), "Current")]),
             _history_group("Voltage", [(s("total_voltage"), "Voltage")]),
             _history_group("State of charge", [(s("soc_percentage"), "State of charge")]),
+            # Delta (~mV) on its own axis: next to ~3.3 V min/max it would be a flat line.
             _history_group("Cell voltages", [
                 (s("cell_voltage_min_value"), "Minimum cell voltage"),
                 (s("cell_voltage_max_value"), "Maximum cell voltage"),
-                (s("cell_voltage_delta"), "Cell voltage delta"),
             ]),
+            _history_group("Cell voltage delta", [(s("cell_voltage_delta"), "Cell voltage delta")]),
             _history_group("Temperatures", [
                 *[(s(k), f"Probe {i} temperature") for i, k in enumerate(_PROBE_KEYS, start=1)],
                 (s("mos_temp"), "MOSFET temperature"),
@@ -490,12 +499,15 @@ def bank_capacity_card() -> Card:
 def capacity_view(packs: Sequence[DashboardPack], *, stale_after_s: int) -> Card:
     """Spec §5 order: bank aggregation, pack cards, Field + Color legend."""
     cards: list[Card] = [capacity_card(p, navigate=True, stale_after_s=stale_after_s) for p in packs]
+    field_legend = legend("capacity")
     if not cards:
         cards.append(_markdown(
             "No packs discovered yet. Packs appear here after the bridge has confirmed them."
         ))
-    # No ``fields`` filter: the legend's own default is the Capacity page's field set.
-    return _view("Capacity", "capacity", [bank_capacity_card(), *cards, legend("capacity")])
+        # Without pack cards the Field legend explains only the bank fields (CAP-10).
+        field_legend["bank_only"] = True
+    # Otherwise no ``fields`` filter: the legend's default is the Capacity page's field set.
+    return _view("Capacity", "capacity", [bank_capacity_card(), *cards, field_legend])
 
 
 def pack_view(pack: DashboardPack, *, stale_after_s: int) -> Card:

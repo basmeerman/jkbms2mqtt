@@ -31,6 +31,7 @@ views:
         route: /battery-bank-compact/pack-p001
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_1_state_of_charge
@@ -105,6 +106,7 @@ views:
         route: /battery-bank-compact/pack-p002
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_2_state_of_charge
@@ -179,6 +181,7 @@ views:
         route: /battery-bank-compact/pack-p003
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_3_state_of_charge
@@ -253,6 +256,7 @@ views:
         route: /battery-bank-compact/pack-p004
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_4_state_of_charge
@@ -327,6 +331,7 @@ views:
         route: /battery-bank-compact/pack-p005
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_5_state_of_charge
@@ -401,6 +406,7 @@ views:
         route: /battery-bank-compact/pack-p006
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_6_state_of_charge
@@ -485,6 +491,7 @@ views:
         route: /battery-bank-compact/pack-p001
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_1_state_of_charge
@@ -559,6 +566,7 @@ views:
         route: /battery-bank-compact/pack-p002
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_2_state_of_charge
@@ -633,6 +641,7 @@ views:
         route: /battery-bank-compact/pack-p003
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_3_state_of_charge
@@ -707,6 +716,7 @@ views:
         route: /battery-bank-compact/pack-p004
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_4_state_of_charge
@@ -781,6 +791,7 @@ views:
         route: /battery-bank-compact/pack-p005
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_5_state_of_charge
@@ -855,6 +866,7 @@ views:
         route: /battery-bank-compact/pack-p006
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_6_state_of_charge
@@ -946,6 +958,7 @@ views:
         route: /battery-bank-compact/pack-p001
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_1_state_of_charge
@@ -1023,6 +1036,7 @@ views:
         route: /battery-bank-compact/pack-p002
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_2_state_of_charge
@@ -1100,6 +1114,7 @@ views:
         route: /battery-bank-compact/pack-p003
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_3_state_of_charge
@@ -1177,6 +1192,7 @@ views:
         route: /battery-bank-compact/pack-p004
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_4_state_of_charge
@@ -1254,6 +1270,7 @@ views:
         route: /battery-bank-compact/pack-p005
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_5_state_of_charge
@@ -1331,6 +1348,7 @@ views:
         route: /battery-bank-compact/pack-p006
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_6_state_of_charge
@@ -1416,6 +1434,7 @@ views:
         route: /battery-bank-compact/pack-p001
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_1_state_of_charge
@@ -1503,6 +1522,8 @@ views:
           name: Minimum cell voltage
         - entity: sensor.bms_1_maximum_cell_voltage
           name: Maximum cell voltage
+      - title: Cell voltage delta
+        entities:
         - entity: sensor.bms_1_cell_voltage_delta
           name: Cell voltage delta
       - title: Temperatures
@@ -1530,6 +1551,7 @@ views:
         route: /battery-bank-compact/pack-p001
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_1_state_of_charge
@@ -2314,6 +2336,7 @@ views:
         route: /battery-bank-compact/pack-p002
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_2_state_of_charge
@@ -2401,6 +2424,8 @@ views:
           name: Minimum cell voltage
         - entity: sensor.bms_2_maximum_cell_voltage
           name: Maximum cell voltage
+      - title: Cell voltage delta
+        entities:
         - entity: sensor.bms_2_cell_voltage_delta
           name: Cell voltage delta
       - title: Temperatures
@@ -2428,6 +2453,7 @@ views:
         route: /battery-bank-compact/pack-p002
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_2_state_of_charge
@@ -3212,6 +3238,7 @@ views:
         route: /battery-bank-compact/pack-p003
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_3_state_of_charge
@@ -3299,6 +3326,8 @@ views:
           name: Minimum cell voltage
         - entity: sensor.bms_3_maximum_cell_voltage
           name: Maximum cell voltage
+      - title: Cell voltage delta
+        entities:
         - entity: sensor.bms_3_cell_voltage_delta
           name: Cell voltage delta
       - title: Temperatures
@@ -3326,6 +3355,7 @@ views:
         route: /battery-bank-compact/pack-p003
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_3_state_of_charge
@@ -4110,6 +4140,7 @@ views:
         route: /battery-bank-compact/pack-p004
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_4_state_of_charge
@@ -4197,6 +4228,8 @@ views:
           name: Minimum cell voltage
         - entity: sensor.bms_4_maximum_cell_voltage
           name: Maximum cell voltage
+      - title: Cell voltage delta
+        entities:
         - entity: sensor.bms_4_cell_voltage_delta
           name: Cell voltage delta
       - title: Temperatures
@@ -4224,6 +4257,7 @@ views:
         route: /battery-bank-compact/pack-p004
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_4_state_of_charge
@@ -5008,6 +5042,7 @@ views:
         route: /battery-bank-compact/pack-p005
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_5_state_of_charge
@@ -5095,6 +5130,8 @@ views:
           name: Minimum cell voltage
         - entity: sensor.bms_5_maximum_cell_voltage
           name: Maximum cell voltage
+      - title: Cell voltage delta
+        entities:
         - entity: sensor.bms_5_cell_voltage_delta
           name: Cell voltage delta
       - title: Temperatures
@@ -5122,6 +5159,7 @@ views:
         route: /battery-bank-compact/pack-p005
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_5_state_of_charge
@@ -5906,6 +5944,7 @@ views:
         route: /battery-bank-compact/pack-p006
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_6_state_of_charge
@@ -5993,6 +6032,8 @@ views:
           name: Minimum cell voltage
         - entity: sensor.bms_6_maximum_cell_voltage
           name: Maximum cell voltage
+      - title: Cell voltage delta
+        entities:
         - entity: sensor.bms_6_cell_voltage_delta
           name: Cell voltage delta
       - title: Temperatures
@@ -6020,6 +6061,7 @@ views:
         route: /battery-bank-compact/pack-p006
         cell_count: 16
         stale_after_s: 15
+        not_seen_after_s: 300
         entities:
           availability: null
           soc: sensor.bms_6_state_of_charge

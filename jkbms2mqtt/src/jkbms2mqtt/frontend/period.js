@@ -31,12 +31,21 @@ export function periodInfo(key) {
   return BY_KEY.get(isPeriod(key) ? key : DEFAULT_PERIOD);
 }
 
-// In-memory fallback when storage is unavailable; kept in sync by the bus so
-// two copies of the module (upgrade with two resource URLs) agree.
+// The page's selection lives in memory: read once from localStorage, then
+// changed only through `setPeriod` or a `storage` event, so every card on the
+// page always agrees (another tab writing storage can never make cards drift
+// apart). The bus keeps two copies of the module (upgrade with two resource
+// URLs) in step.
 let memory = null;
 const win = globalThis.window;
 win?.addEventListener?.(PERIOD_EVENT, (ev) => {
   if (isPeriod(ev?.detail?.period)) memory = ev.detail.period;
+});
+// Another tab changed the choice: switch every card on this page together.
+win?.addEventListener?.("storage", (ev) => {
+  if (ev?.key !== STORAGE_KEY || !isPeriod(ev.newValue) || ev.newValue === getPeriod()) return;
+  memory = ev.newValue;
+  win.dispatchEvent(new CustomEvent(PERIOD_EVENT, { detail: { period: ev.newValue } }));
 });
 
 function readStorage() {
@@ -47,11 +56,13 @@ function readStorage() {
   }
 }
 
-/** Current period key: stored choice, else the in-memory one, else Lifetime. */
+/** Current period key: the page's selection (initialised once from storage), else Lifetime. */
 export function getPeriod() {
-  const stored = readStorage();
-  if (isPeriod(stored)) return stored;
-  return isPeriod(memory) ? memory : DEFAULT_PERIOD;
+  if (memory === null) {
+    const stored = readStorage();
+    memory = isPeriod(stored) ? stored : DEFAULT_PERIOD;
+  }
+  return memory;
 }
 
 /** Select a period for every capacity card on the page. */

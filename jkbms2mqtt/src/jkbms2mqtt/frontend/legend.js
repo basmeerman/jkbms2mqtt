@@ -12,6 +12,7 @@ export const COLOR_LEGEND = [
   ["MAX · green cell border", "Highest cell voltage in this pack.", "sw-max"],
   ["Voltage · amber", "Voltage measurements; the accent is not an alarm threshold.", "sw-amber"],
   ["Current · blue", "Current in A; positive means charging, negative means discharging.", "sw-blue"],
+  ["Discharging · orange", "Direction next to Current: Discharging in orange, Charging in blue, Idle in grey; the direction is always written out.", "sw-orange"],
   ["Balance current · purple", "Actual balancing current in A.", "sw-purple"],
   ["Capacity / cycles · cyan", "Capacity estimates, energy or cycle information, as labeled.", "sw-cyan"],
   ["ON · green status badge", "Reported BMS function or MOSFET state is on.", "sw-on"],
@@ -200,6 +201,7 @@ export class BbcLegendCard extends BbcElement {
 .sw-max { border-color: var(--bbc-green); }
 .sw-amber { background: var(--bbc-amber); }
 .sw-blue { background: var(--bbc-blue); }
+.sw-orange { background: var(--bbc-orange); }
 .sw-purple { background: var(--bbc-purple); }
 .sw-cyan { background: var(--bbc-cyan); }
 .sw-on { border-color: var(--bbc-green); }
@@ -217,7 +219,12 @@ dd { margin: 0; }`;
   normalizeConfig(config) {
     const variant = config.variant ?? "overview";
     if (!VARIANTS.has(variant)) throw new Error(`bbc-legend-card: unknown variant ${variant}`);
-    const fields = Array.isArray(config.fields) ? config.fields.map(String) : undefined;
+    // `bank_only`: a Capacity page without pack cards explains only the bank fields.
+    const fields = Array.isArray(config.fields)
+      ? config.fields.map(String)
+      : config.bank_only === true
+        ? CAPACITY_BANK_FIELDS
+        : undefined;
     return { ...config, variant, fields };
   }
 

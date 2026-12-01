@@ -4,7 +4,7 @@
 // - Two labels: readable English main label, and below it `BMS: <app-label>`
 //   in the secondary theme colour, or "BMS label not verified" (SET-07/08).
 // - Editable only when ALL hold: mode == active_polling, tier == on, pack
-//   current, control entity available. Otherwise the read-only value with a
+//   current, control entity available with a known current value. Otherwise the read-only value with a
 //   reason; the row never disappears (SET-02, SET-03).
 // - Writes go only through the existing HA control entity:
 //   number.set_value / switch.turn_on / switch.turn_off (SET-04). Never MQTT.
@@ -15,6 +15,18 @@ import { BbcElement, fireMoreInfo } from "./base.js";
 import { binaryLabel, esc, formatNumber, missingReason } from "./format.js";
 
 export const DEFAULT_MODE_ENTITY = "sensor.jkbms2mqtt_mode";
+/** Without a changed read-only value this long after a write, say so (spec §11). */
+export const READBACK_TIMEOUT_MS = 30_000;
+export const NO_READBACK = "No change read back from BMS";
+/** Injectable timers (tests). */
+export const rowTimers = {
+  setTimeout: (fn, ms) => {
+    const id = globalThis.setTimeout(fn, ms);
+    id?.unref?.(); // Node test runs only; a browser returns a number
+    return id;
+  },
+  clearTimeout: (id) => globalThis.clearTimeout(id),
+};
 export const REASONS = {
   passive: "Passive listening — read-only",
   basicOff: "Basic writes off",
@@ -22,6 +34,7 @@ export const REASONS = {
   unknown: "Write permission unknown",
   packNotCurrent: "Pack not current",
   controlUnavailable: "Control unavailable",
+  controlUnknown: "Current value not received",
   notVerified: "Not verified",
 };
 
@@ -53,6 +66,9 @@ export function writeDecision(hass, cfg) {
   if (!cfg.control_entity || missingReason(control) === "Not received" || control.state === "unavailable") {
     return { editable: false, reason: REASONS.controlUnavailable };
   }
+  // Spec §11 condition 4: the data needed must be current; a control whose
+  // value is `unknown` gives no basis to edit from.
+  if (missingReason(control) !== null) return { editable: false, reason: REASONS.controlUnknown };
   return { editable: true, reason: null };
 }
 
@@ -101,6 +117,7 @@ export class BbcSettingRow extends BbcElement {
     this._pending = null; // safety write awaiting confirmation
     this._status = null; // {kind: "sent"|"readback"|"error", text, ro}
     this._focusInput = false;
+    this._readbackTimer = null;
   }
 
   static get styles() {
@@ -121,6 +138,7 @@ export class BbcSettingRow extends BbcElement {
 .ro.missing { color: var(--bbc-text-secondary); font-weight: 400; }
 .why, .status { color: var(--bbc-text-secondary); font-size: 0.8em; }
 .status.error { color: var(--bbc-red); }
+.status.noreadback { color: var(--bbc-text); font-weight: 600; }
 .edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 input {
   width: 7em; min-height: 36px; padding: 4px 6px; font: inherit; color: var(--bbc-text);
@@ -163,8 +181,10 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
     const decision = writeDecision(hass, c);
     const ro = readonlyText(hass, c);
     const ros = st(hass, c.readonly_entity);
-    if (this._status?.kind === "sent" && this._status.ro !== ros) {
+    // Read-back = the read-only value changed; only a sent command is no proof.
+    if (this._status?.kind === "sent" && missingReason(ros) === null && ros.state !== this._status.roState) {
       this._status = { kind: "readback", text: `Read back from BMS: ${ro.text}` };
+      this._clearReadbackTimer();
     }
     if (!decision.editable) this._pending = null;
 
@@ -180,7 +200,7 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
       value = `${this._editorHtml(ro)}`;
     }
     const status = this._status
-      ? `<span class="status${this._status.kind === "error" ? " error" : ""}" data-status-msg role="status">${esc(this._status.text)}</span>`
+      ? `<span class="status${this._status.kind === "error" || this._status.kind === "noreadback" ? ` ${this._status.kind}` : ""}" data-status-msg role="status">${esc(this._status.text)}</span>`
       : "";
     return `<div class="row" data-source-key="${esc(c.source_key ?? "")}">${labels}<div class="value">${value}${status}</div></div>`;
   }
@@ -282,11 +302,26 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
   async _call(call) {
     const ro = st(this._hass, this._config.readonly_entity);
     this._draft = null;
-    this._setStatus({ kind: "sent", text: "Sent · waiting for read-back from BMS", ro });
+    this._clearReadbackTimer();
+    const sent = { kind: "sent", text: "Sent · waiting for read-back from BMS", roState: ro?.state };
+    this._setStatus(sent);
     try {
       await this._hass.callService(call.domain, call.service, call.data);
     } catch (err) {
       this._setStatus({ kind: "error", text: `Write failed: ${err?.message ?? err}` });
+      return;
+    }
+    if (this._status !== sent) return; // already read back
+    this._readbackTimer = rowTimers.setTimeout(() => {
+      this._readbackTimer = null;
+      if (this._status === sent) this._setStatus({ kind: "noreadback", text: NO_READBACK });
+    }, READBACK_TIMEOUT_MS);
+  }
+
+  _clearReadbackTimer() {
+    if (this._readbackTimer !== null) {
+      rowTimers.clearTimeout(this._readbackTimer);
+      this._readbackTimer = null;
     }
   }
 }

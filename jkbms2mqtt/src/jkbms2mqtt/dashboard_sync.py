@@ -14,6 +14,7 @@ file atomically and skips an unchanged one.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +44,10 @@ def dashboard_packs(catalog: Catalog) -> list[DashboardPack]:
             expected=pack.expected,
             sort_key=pack.sort_key,
             cell_count=record.cell_count,
+            # The backend's effective limits, as in the catalog manifest; whole
+            # seconds (rounded up) so a jittering T rarely changes the file.
+            stale_after_s=math.ceil(catalog.stale_after_s(pack.pack_id)),
+            not_seen_after_s=math.ceil(catalog.not_seen_after_s(pack.pack_id)),
             nominal=None if nominal is None else DashboardNominal(
                 capacity_ah=nominal.capacity_ah,
                 voltage_v=nominal.voltage_v,

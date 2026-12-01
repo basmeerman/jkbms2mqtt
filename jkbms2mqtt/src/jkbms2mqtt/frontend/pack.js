@@ -5,8 +5,8 @@
 import { CELLS_CSS, renderCellGrid } from "./cells.js";
 import {
   DASH,
-  FRESHNESS_LABEL,
   ageLabel,
+  alarmListText,
   binaryLabel,
   clock,
   direction,
@@ -15,10 +15,12 @@ import {
   durationLabel,
   esc,
   freshnessBucket,
+  freshnessLabel,
   milliVolts,
   missingReason,
   numericValue,
   parseTimestamp,
+  toCelsius,
   valueHtml,
 } from "./format.js";
 import { navWrap, safeRoute } from "./nav.js";
@@ -59,25 +61,50 @@ export function packEntityIds(pack) {
     else if (typeof value === "string" && key !== "availability") ids.push(value);
   }
   if (typeof e.availability === "string") ids.push(e.availability);
+  ids.push(modeEntity(pack));
   return ids.filter((id) => typeof id === "string" && id.length > 0);
 }
 
 const st = (hass, id) => (id ? hass?.states?.[id] : undefined);
 
-/** Freshness of a pack from availability + the last_seen timestamp. */
+/** The bridge's operating-mode sensor (passive_listening / active_polling). */
+export const DEFAULT_MODE_ENTITY = "sensor.jkbms2mqtt_mode";
+export const modeEntity = (pack) => (typeof pack.mode_entity === "string" && pack.mode_entity) || DEFAULT_MODE_ENTITY;
+
+const OFFLINE_STATES = new Set(["unavailable", "offline", "off", "not_home"]);
+
+/**
+ * Freshness of a pack. The backend decides "current" (it takes the pack's
+ * entities `unavailable` when it is not); the last_seen age is informational
+ * and only picks the not-current label. `stale_after_s` / `not_seen_after_s`
+ * are the backend's effective per-pack values from the generator (contract C5).
+ */
 export function packFreshness(hass, pack, opts = {}) {
   const now = opts.now ?? clock.now();
   const staleMs = 1000 * (pack.stale_after_s ?? opts.staleAfterS ?? DEFAULT_STALE_AFTER_S);
   const notSeenMs = 1000 * (pack.not_seen_after_s ?? opts.notSeenAfterS ?? DEFAULT_NOT_SEEN_AFTER_S);
   const e = pack.entities;
-  const core = [e.soc, e.voltage, e.current, e.availability].filter(Boolean).map((id) => st(hass, id));
-  const unavailable = core.some((s) => s?.state === "unavailable") || core.every((s) => !s);
-  const lastSeen = st(hass, e.last_seen);
-  const ts = parseTimestamp(lastSeen?.state);
-  const never = ts === null && core.every((s) => !s || missingReason(s) !== null) && !lastSeen;
+  const core = [e.soc, e.voltage, e.current].filter(Boolean).map((id) => st(hass, id));
+  const avail = typeof e.availability === "string" && e.availability ? st(hass, e.availability) : null;
+  // No known SoC / voltage / current at all (e.g. `unknown` right after an HA
+  // restart) is not "current" either, even while the entities are available.
+  const noValues = core.every((s) => missingReason(s) !== null);
+  const unavailable =
+    noValues ||
+    core.some((s) => s?.state === "unavailable") ||
+    (avail !== null && (!avail || OFFLINE_STATES.has(String(avail.state).toLowerCase())));
+  const ts = parseTimestamp(st(hass, e.last_seen)?.state);
+  const never = ts === null && noValues;
   const ageMs = ts === null ? null : now - ts;
   const bucket = freshnessBucket({ ageMs, staleMs, notSeenMs, unavailable, never });
-  return { bucket, label: FRESHNESS_LABEL[bucket], ts, ageMs, staleMs, notSeenMs, unavailable };
+  // The mode sensor follows the bridge's own availability: unavailable means
+  // the bridge itself is offline.
+  const mode = st(hass, modeEntity(pack));
+  const label = freshnessLabel(bucket, {
+    passive: mode?.state === "passive_listening",
+    bridgeOffline: mode?.state === "unavailable",
+  });
+  return { bucket, label, ts, ageMs, staleMs, notSeenMs, unavailable };
 }
 
 /** Age label element that keeps ticking without new data. */
@@ -92,9 +119,18 @@ export function availabilityHtml(fresh) {
   return `<span class="${cls}" data-freshness="${fresh.bucket}"><span class="avail-label">${esc(fresh.label)}</span>${age ? " · " + age : ""}</span>`;
 }
 
-/** Charge / Discharge / Balance status badge: ON, OFF or UNKNOWN (UI-02). */
-export function statusBadge(label, stateObj) {
+/** Suffix + class for a badge whose pack is not current (spec §8: old values dimmed, labelled). */
+const STALE_SUFFIX = " · stale";
+
+/**
+ * Charge / Discharge / Balance status badge: ON, OFF or UNKNOWN (UI-02). When
+ * the pack is not current a known value stays visible but grey, with "stale".
+ */
+export function statusBadge(label, stateObj, { stale = false } = {}) {
   const value = binaryLabel(stateObj);
+  if (stale && value !== "UNKNOWN") {
+    return `<span class="badge stale" data-status="${esc(label)}" data-stale="1">${esc(label)} ${value}${STALE_SUFFIX}</span>`;
+  }
   return `<span class="badge ${value.toLowerCase()}" data-status="${esc(label)}">${esc(label)} ${value}</span>`;
 }
 
@@ -115,16 +151,25 @@ export function alarmState(hass, pack) {
   return "UNKNOWN";
 }
 
-/** BMS alarm badge: explicit text + icon; never reassuring on missing data. */
-export function alarmBadge(hass, pack) {
+/**
+ * BMS alarm badge: explicit text + icon; never reassuring on missing data.
+ * The bridge's comma-joined alarm names are shown readable and wrappable
+ * ("Cell undervoltage, Charge overtemperature"), so a long list never
+ * overflows a phone-width card (VIS-04). Not current → grey with "stale".
+ */
+export function alarmBadge(hass, pack, { stale = false } = {}) {
   const e = pack.entities;
   const text = st(hass, e.alarms_text);
   const label = alarmState(hass, pack);
+  const staleCls = stale && label !== "UNKNOWN" ? " stale" : "";
+  const staleAttr = staleCls ? ' data-stale="1"' : "";
+  const suffix = staleCls ? STALE_SUFFIX : "";
   if (label === "ON") {
-    const detail = missingReason(text) === null && !/^(ok|none|no alarms?)$/i.test(text.state) ? `: ${text.state}` : "";
-    return `<span class="badge alarm" data-alarm="on"><span aria-hidden="true">⚠</span> BMS alarm${esc(detail)}</span>`;
+    const names = missingReason(text) === null && !/^(ok|none|no alarms?)$/i.test(text.state) ? alarmListText(text.state) : "";
+    const detail = names ? `: <span class="alarm-detail">${esc(names)}</span>` : "";
+    return `<span class="badge alarm${staleCls}" data-alarm="on"${staleAttr}><span aria-hidden="true">⚠</span> BMS alarm${detail}${suffix}</span>`;
   }
-  if (label === "OFF") return `<span class="badge" data-alarm="off">No BMS alarms</span>`;
+  if (label === "OFF") return `<span class="badge${staleCls}" data-alarm="off"${staleAttr}>No BMS alarms${suffix}</span>`;
   return `<span class="badge unknown" data-alarm="unknown">Alarm status UNKNOWN</span>`;
 }
 
@@ -142,27 +187,47 @@ export function batteryHtml(hass, pack, { size = "large" } = {}) {
 
 /**
  * This BMS reports an unconnected temperature probe as exactly 0.0 °C and has
- * no "probe present" flag, so an exact 0 is treated as "Not connected" —
- * never shown as 0 °C (same rule as the backend's bank max_probe_temp).
+ * no "probe present" flag, so an exact 0 °C is treated as "Not connected" —
+ * never shown as 0 °C (same rule as the backend's bank max_probe_temp). The
+ * comparison is made in °C: HA may convert the entity to the user's unit
+ * system, where the same reading is 32 °F. Units come from the entity, never
+ * hard-coded.
  */
 export const PROBE_NOT_CONNECTED = "Not connected";
 
+const unitOf = (s) => s?.attributes?.unit_of_measurement ?? "";
+
+/** Temperature of an entity in °C, or null. */
+export function celsiusOf(stateObj) {
+  return toCelsius(numericValue(stateObj), unitOf(stateObj));
+}
+
+/** True when a probe reads exactly 0.0 °C (in any unit): no probe connected. */
+export function probeNotConnected(stateObj) {
+  const c = celsiusOf(stateObj);
+  return c !== null && Math.abs(c) < 1e-6;
+}
+
+/** A probe's value in its own unit, or null when missing / not connected. */
 export function probeValue(stateObj) {
-  const v = numericValue(stateObj);
-  return v === 0 ? null : v;
+  return probeNotConnected(stateObj) ? null : numericValue(stateObj);
 }
 
 export function probeModel(hass, id) {
   const s = st(hass, id);
-  if (numericValue(s) === 0) return displayNumber(null, { unit: "°C", reason: PROBE_NOT_CONNECTED });
-  return displayState(s, { decimals: 1, unit: "°C", hass });
+  if (probeNotConnected(s)) return displayNumber(null, { unit: unitOf(s), reason: PROBE_NOT_CONNECTED });
+  return displayState(s, { decimals: 1, hass });
 }
 
+/** Hottest connected probe, compared in °C, shown in that probe's own unit. */
 function maxProbe(hass, pack) {
   let best = null;
   for (const id of pack.entities.probes) {
-    const v = probeValue(st(hass, id));
-    if (v !== null && (best === null || v > best)) best = v;
+    const s = st(hass, id);
+    const v = probeValue(s);
+    if (v === null) continue;
+    const c = celsiusOf(s);
+    if (best === null || c > best.c) best = { c, value: v, unit: unitOf(s) };
   }
   return best;
 }
@@ -170,7 +235,7 @@ function maxProbe(hass, pack) {
 function maxProbeReason(hass, pack) {
   const ids = pack.entities.probes;
   if (!ids.length) return "No probe";
-  return ids.some((id) => numericValue(st(hass, id)) === 0) ? PROBE_NOT_CONNECTED : "Not received";
+  return ids.some((id) => probeNotConnected(st(hass, id))) ? PROBE_NOT_CONNECTED : "Not received";
 }
 
 function cellDeltaModel(hass, pack) {
@@ -218,9 +283,9 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
   const e = pack.entities;
   const fresh = packFreshness(hass, pack, { now });
   const interactive = !navigate;
+  const stale = fresh.bucket !== "current";
   const current = currentModel(hass, pack);
   const remaining = displayState(st(hass, e.remaining_ah), { decimals: 1, unit: "Ah", hass });
-  const nominal = displayState(st(hass, e.nominal_ah), { decimals: 0, unit: "Ah", hass });
   const lastSeenTile = displayNumber(null, { reason: fresh.label });
   const lastSeenHtml = fresh.ts === null ? null : `<span class="v">${ageHtml(fresh)}</span>`;
 
@@ -237,7 +302,7 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
     ...e.probes.map((id, i) =>
       tile(`Temperature ${i + 1}`, probeModel(hass, id), { entity: id, interactive, key: `probe_${i + 1}` }),
     ),
-    e.mos_temp ? tile("MOSFET", displayState(st(hass, e.mos_temp), { decimals: 1, unit: "°C", hass }), { entity: e.mos_temp, interactive, key: "mos_temp" }) : "",
+    e.mos_temp ? tile("MOSFET", displayState(st(hass, e.mos_temp), { decimals: 1, hass }), { entity: e.mos_temp, interactive, key: "mos_temp" }) : "",
   ].join("");
 
   const wire = wireResistanceHtml(hass, pack);
@@ -248,22 +313,22 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
 <article class="card pack ${fresh.bucket === "current" ? "" : "stale"}" data-pack-id="${esc(pack.pack_id)}">
   <header class="head">
     <div class="title"><h3 class="name">${esc(pack.name)}</h3>${roleHtml(pack)}</div>
-    <div class="headright">${availabilityHtml(fresh)}${alarmBadge(hass, pack)}</div>
+    <div class="headright">${availabilityHtml(fresh)}${alarmBadge(hass, pack, { stale })}</div>
   </header>
   <div class="top">
     <div class="battcol">
       ${batteryHtml(hass, pack)}
       <dl class="ah">
         <div><dt>Remaining</dt><dd>${valueHtml(remaining)}</dd></div>
-        <div><dt>Nominal</dt><dd>${valueHtml(nominal)}</dd></div>
+        <div><dt>Nominal</dt><dd>${nominalHtml(hass, pack)}</dd></div>
       </dl>
     </div>
     <div class="tiles">${tiles}</div>
   </div>
   <div class="badges">
-    ${statusBadge("Charge", st(hass, e.charge))}
-    ${statusBadge("Discharge", st(hass, e.discharge))}
-    ${statusBadge("Balance", st(hass, e.balance))}
+    ${statusBadge("Charge", st(hass, e.charge), { stale })}
+    ${statusBadge("Discharge", st(hass, e.discharge), { stale })}
+    ${statusBadge("Balance", st(hass, e.balance), { stale })}
   </div>
   <section><h4>Cell voltages</h4>${renderCellGrid(hass, e.cells)}</section>
   ${temps ? `<section><h4>Temperatures</h4><div class="tiles temps">${temps}</div></section>` : ""}
@@ -275,6 +340,21 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
   </footer>
 </article>`;
   return navWrap(card, pack.route, null, navigate);
+}
+
+const NOMINAL_SOURCE = { bms: "BMS-configured", installation_config: "Installation config" };
+
+/**
+ * Nominal Ah is metadata: when the live entity is unavailable (offline pack),
+ * the catalog's nominal reference from the pack config is shown, labelled
+ * with its source, instead of "Unavailable".
+ */
+function nominalHtml(hass, pack) {
+  const model = displayState(st(hass, pack.entities.nominal_ah), { decimals: 0, unit: "Ah", hass });
+  const ah = Number(pack.nominal?.capacity_ah);
+  if (!model.missing || pack.nominal?.capacity_ah == null || !Number.isFinite(ah)) return valueHtml(model);
+  const source = NOMINAL_SOURCE[pack.nominal.source] ?? "Configured";
+  return `${valueHtml(displayNumber(ah, { decimals: 0, unit: "Ah", hass }))}<span class="reason" data-nominal-source>${esc(source)}</span>`;
 }
 
 function wireResistanceHtml(hass, pack) {
@@ -306,6 +386,7 @@ export function renderPackRow(hass, pack, { now } = {}) {
   const fresh = packFreshness(hass, pack, { now });
   const current = currentModel(hass, pack);
   const temp = maxProbe(hass, pack);
+  const stale = fresh.bucket !== "current";
   const row = `
 <article class="card row ${fresh.bucket === "current" ? "" : "stale"}" data-pack-id="${esc(pack.pack_id)}"><div class="rowin">
   <div class="ident">
@@ -317,13 +398,13 @@ export function renderPackRow(hass, pack, { now } = {}) {
     ${tile("Voltage", displayState(st(hass, e.voltage), { decimals: 3, unit: "V", hass }), { accent: "amber", key: "voltage" })}
     ${tile("Current", current, { accent: "blue", extra: directionHtml(current), key: "current" })}
     ${tile("Cell delta", cellDeltaModel(hass, pack), { key: "cell_delta" })}
-    ${tile("Temperature", displayNumber(temp, { decimals: 1, unit: "°C", hass, reason: maxProbeReason(hass, pack) }), { key: "temperature" })}
+    ${tile("Temperature", displayNumber(temp?.value ?? null, { decimals: 1, unit: temp?.unit ?? "", hass, reason: maxProbeReason(hass, pack) }), { key: "temperature" })}
   </div>
   <div class="badges">
-    ${statusBadge("Charge", st(hass, e.charge))}
-    ${statusBadge("Discharge", st(hass, e.discharge))}
-    ${statusBadge("Balance", st(hass, e.balance))}
-    ${alarmBadge(hass, pack)}
+    ${statusBadge("Charge", st(hass, e.charge), { stale })}
+    ${statusBadge("Discharge", st(hass, e.discharge), { stale })}
+    ${statusBadge("Balance", st(hass, e.balance), { stale })}
+    ${alarmBadge(hass, pack, { stale })}
   </div>
 </div></article>`;
   return navWrap(row, pack.route, null, true);
