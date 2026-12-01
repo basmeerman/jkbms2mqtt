@@ -1,0 +1,2 @@
+# Dev-only Node tooling; the image never needs it.
+node_modules
