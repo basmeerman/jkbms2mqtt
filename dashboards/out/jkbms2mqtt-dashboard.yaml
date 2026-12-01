@@ -990,7 +990,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_1_charging
           name: Charging switch
@@ -1006,7 +1006,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_1_discharging
           name: Discharging switch
@@ -1022,7 +1022,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_1_balancing
           name: Balance switch
@@ -1038,7 +1038,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_smart_sleep_voltage
           name: Smart-sleep voltage
@@ -1054,7 +1054,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_balance_trigger_voltage
           name: Balance trigger voltage
@@ -1070,7 +1070,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_balance_starting_voltage
           name: Balance starting voltage
@@ -1086,7 +1086,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_maximum_balance_current
           name: Max balance current
@@ -1102,7 +1102,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_voltage_at_100_soc
           name: Cell voltage @ 100% SoC
@@ -1118,7 +1118,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_voltage_at_0_soc
           name: Cell voltage @ 0% SoC
@@ -1134,7 +1134,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_voltage_request
           name: Cell request-charge voltage
@@ -1150,7 +1150,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_float_voltage_request
           name: Cell request-float voltage
@@ -1169,7 +1169,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_undervoltage_protection
           name: Cell UVP
@@ -1185,7 +1185,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_undervoltage_recovery
           name: Cell UVP recovery
@@ -1201,7 +1201,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_overvoltage_protection
           name: Cell OVP
@@ -1217,7 +1217,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_overvoltage_recovery
           name: Cell OVP recovery
@@ -1233,7 +1233,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_power_off_voltage
           name: Power-off voltage
@@ -1249,7 +1249,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_maximum_charge_current
           name: Max charge current
@@ -1265,7 +1265,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_overcurrent_delay
           name: Charge OCP delay
@@ -1281,7 +1281,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_overcurrent_recovery_time
           name: Charge OCP recovery time
@@ -1297,7 +1297,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_maximum_discharge_current
           name: Max discharge current
@@ -1313,7 +1313,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_discharge_overcurrent_delay
           name: Discharge OCP delay
@@ -1329,7 +1329,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_discharge_overcurrent_recovery_time
           name: Discharge OCP recovery time
@@ -1345,7 +1345,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_short_circuit_protection_delay
           name: Short-circuit protection delay (µs)
@@ -1361,7 +1361,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_short_circuit_recovery_time
           name: Short-circuit protection recovery time
@@ -1377,7 +1377,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_discharge_overtemperature_protection
           name: Discharge OTP
@@ -1393,7 +1393,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_discharge_overtemperature_recovery
           name: Discharge OTP recovery
@@ -1409,7 +1409,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_overtemperature_protection
           name: Charge OTP
@@ -1425,7 +1425,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_overtemperature_recovery
           name: Charge OTP recovery
@@ -1441,7 +1441,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_undertemperature_protection
           name: Charge UTP
@@ -1457,7 +1457,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_charge_undertemperature_recovery
           name: Charge UTP recovery
@@ -1473,7 +1473,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_mosfet_overtemperature_protection
           name: MOSFET OTP
@@ -1489,7 +1489,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_mosfet_overtemperature_recovery
           name: MOSFET OTP recovery
@@ -1505,7 +1505,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_cell_count
           name: Cell count
@@ -1521,7 +1521,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_1_pack_capacity
           name: Pack capacity setting
@@ -1838,7 +1838,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_2_charging
           name: Charging switch
@@ -1854,7 +1854,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_2_discharging
           name: Discharging switch
@@ -1870,7 +1870,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_2_balancing
           name: Balance switch
@@ -1886,7 +1886,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_smart_sleep_voltage
           name: Smart-sleep voltage
@@ -1902,7 +1902,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_balance_trigger_voltage
           name: Balance trigger voltage
@@ -1918,7 +1918,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_balance_starting_voltage
           name: Balance starting voltage
@@ -1934,7 +1934,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_maximum_balance_current
           name: Max balance current
@@ -1950,7 +1950,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_voltage_at_100_soc
           name: Cell voltage @ 100% SoC
@@ -1966,7 +1966,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_voltage_at_0_soc
           name: Cell voltage @ 0% SoC
@@ -1982,7 +1982,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_voltage_request
           name: Cell request-charge voltage
@@ -1998,7 +1998,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_float_voltage_request
           name: Cell request-float voltage
@@ -2017,7 +2017,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_undervoltage_protection
           name: Cell UVP
@@ -2033,7 +2033,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_undervoltage_recovery
           name: Cell UVP recovery
@@ -2049,7 +2049,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_overvoltage_protection
           name: Cell OVP
@@ -2065,7 +2065,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_overvoltage_recovery
           name: Cell OVP recovery
@@ -2081,7 +2081,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_power_off_voltage
           name: Power-off voltage
@@ -2097,7 +2097,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_maximum_charge_current
           name: Max charge current
@@ -2113,7 +2113,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_overcurrent_delay
           name: Charge OCP delay
@@ -2129,7 +2129,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_overcurrent_recovery_time
           name: Charge OCP recovery time
@@ -2145,7 +2145,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_maximum_discharge_current
           name: Max discharge current
@@ -2161,7 +2161,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_discharge_overcurrent_delay
           name: Discharge OCP delay
@@ -2177,7 +2177,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_discharge_overcurrent_recovery_time
           name: Discharge OCP recovery time
@@ -2193,7 +2193,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_short_circuit_protection_delay
           name: Short-circuit protection delay (µs)
@@ -2209,7 +2209,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_short_circuit_recovery_time
           name: Short-circuit protection recovery time
@@ -2225,7 +2225,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_discharge_overtemperature_protection
           name: Discharge OTP
@@ -2241,7 +2241,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_discharge_overtemperature_recovery
           name: Discharge OTP recovery
@@ -2257,7 +2257,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_overtemperature_protection
           name: Charge OTP
@@ -2273,7 +2273,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_overtemperature_recovery
           name: Charge OTP recovery
@@ -2289,7 +2289,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_undertemperature_protection
           name: Charge UTP
@@ -2305,7 +2305,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_charge_undertemperature_recovery
           name: Charge UTP recovery
@@ -2321,7 +2321,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_mosfet_overtemperature_protection
           name: MOSFET OTP
@@ -2337,7 +2337,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_mosfet_overtemperature_recovery
           name: MOSFET OTP recovery
@@ -2353,7 +2353,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_cell_count
           name: Cell count
@@ -2369,7 +2369,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_2_pack_capacity
           name: Pack capacity setting
@@ -2686,7 +2686,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_3_charging
           name: Charging switch
@@ -2702,7 +2702,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_3_discharging
           name: Discharging switch
@@ -2718,7 +2718,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_3_balancing
           name: Balance switch
@@ -2734,7 +2734,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_smart_sleep_voltage
           name: Smart-sleep voltage
@@ -2750,7 +2750,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_balance_trigger_voltage
           name: Balance trigger voltage
@@ -2766,7 +2766,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_balance_starting_voltage
           name: Balance starting voltage
@@ -2782,7 +2782,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_maximum_balance_current
           name: Max balance current
@@ -2798,7 +2798,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_voltage_at_100_soc
           name: Cell voltage @ 100% SoC
@@ -2814,7 +2814,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_voltage_at_0_soc
           name: Cell voltage @ 0% SoC
@@ -2830,7 +2830,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_voltage_request
           name: Cell request-charge voltage
@@ -2846,7 +2846,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_float_voltage_request
           name: Cell request-float voltage
@@ -2865,7 +2865,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_undervoltage_protection
           name: Cell UVP
@@ -2881,7 +2881,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_undervoltage_recovery
           name: Cell UVP recovery
@@ -2897,7 +2897,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_overvoltage_protection
           name: Cell OVP
@@ -2913,7 +2913,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_overvoltage_recovery
           name: Cell OVP recovery
@@ -2929,7 +2929,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_power_off_voltage
           name: Power-off voltage
@@ -2945,7 +2945,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_maximum_charge_current
           name: Max charge current
@@ -2961,7 +2961,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_overcurrent_delay
           name: Charge OCP delay
@@ -2977,7 +2977,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_overcurrent_recovery_time
           name: Charge OCP recovery time
@@ -2993,7 +2993,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_maximum_discharge_current
           name: Max discharge current
@@ -3009,7 +3009,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_discharge_overcurrent_delay
           name: Discharge OCP delay
@@ -3025,7 +3025,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_discharge_overcurrent_recovery_time
           name: Discharge OCP recovery time
@@ -3041,7 +3041,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_short_circuit_protection_delay
           name: Short-circuit protection delay (µs)
@@ -3057,7 +3057,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_short_circuit_recovery_time
           name: Short-circuit protection recovery time
@@ -3073,7 +3073,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_discharge_overtemperature_protection
           name: Discharge OTP
@@ -3089,7 +3089,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_discharge_overtemperature_recovery
           name: Discharge OTP recovery
@@ -3105,7 +3105,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_overtemperature_protection
           name: Charge OTP
@@ -3121,7 +3121,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_overtemperature_recovery
           name: Charge OTP recovery
@@ -3137,7 +3137,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_undertemperature_protection
           name: Charge UTP
@@ -3153,7 +3153,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_charge_undertemperature_recovery
           name: Charge UTP recovery
@@ -3169,7 +3169,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_mosfet_overtemperature_protection
           name: MOSFET OTP
@@ -3185,7 +3185,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_mosfet_overtemperature_recovery
           name: MOSFET OTP recovery
@@ -3201,7 +3201,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_cell_count
           name: Cell count
@@ -3217,7 +3217,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_3_pack_capacity
           name: Pack capacity setting
@@ -3534,7 +3534,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_4_charging
           name: Charging switch
@@ -3550,7 +3550,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_4_discharging
           name: Discharging switch
@@ -3566,7 +3566,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_4_balancing
           name: Balance switch
@@ -3582,7 +3582,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_smart_sleep_voltage
           name: Smart-sleep voltage
@@ -3598,7 +3598,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_balance_trigger_voltage
           name: Balance trigger voltage
@@ -3614,7 +3614,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_balance_starting_voltage
           name: Balance starting voltage
@@ -3630,7 +3630,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_maximum_balance_current
           name: Max balance current
@@ -3646,7 +3646,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_voltage_at_100_soc
           name: Cell voltage @ 100% SoC
@@ -3662,7 +3662,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_voltage_at_0_soc
           name: Cell voltage @ 0% SoC
@@ -3678,7 +3678,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_voltage_request
           name: Cell request-charge voltage
@@ -3694,7 +3694,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_float_voltage_request
           name: Cell request-float voltage
@@ -3713,7 +3713,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_undervoltage_protection
           name: Cell UVP
@@ -3729,7 +3729,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_undervoltage_recovery
           name: Cell UVP recovery
@@ -3745,7 +3745,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_overvoltage_protection
           name: Cell OVP
@@ -3761,7 +3761,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_overvoltage_recovery
           name: Cell OVP recovery
@@ -3777,7 +3777,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_power_off_voltage
           name: Power-off voltage
@@ -3793,7 +3793,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_maximum_charge_current
           name: Max charge current
@@ -3809,7 +3809,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_overcurrent_delay
           name: Charge OCP delay
@@ -3825,7 +3825,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_overcurrent_recovery_time
           name: Charge OCP recovery time
@@ -3841,7 +3841,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_maximum_discharge_current
           name: Max discharge current
@@ -3857,7 +3857,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_discharge_overcurrent_delay
           name: Discharge OCP delay
@@ -3873,7 +3873,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_discharge_overcurrent_recovery_time
           name: Discharge OCP recovery time
@@ -3889,7 +3889,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_short_circuit_protection_delay
           name: Short-circuit protection delay (µs)
@@ -3905,7 +3905,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_short_circuit_recovery_time
           name: Short-circuit protection recovery time
@@ -3921,7 +3921,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_discharge_overtemperature_protection
           name: Discharge OTP
@@ -3937,7 +3937,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_discharge_overtemperature_recovery
           name: Discharge OTP recovery
@@ -3953,7 +3953,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_overtemperature_protection
           name: Charge OTP
@@ -3969,7 +3969,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_overtemperature_recovery
           name: Charge OTP recovery
@@ -3985,7 +3985,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_undertemperature_protection
           name: Charge UTP
@@ -4001,7 +4001,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_charge_undertemperature_recovery
           name: Charge UTP recovery
@@ -4017,7 +4017,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_mosfet_overtemperature_protection
           name: MOSFET OTP
@@ -4033,7 +4033,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_mosfet_overtemperature_recovery
           name: MOSFET OTP recovery
@@ -4049,7 +4049,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_cell_count
           name: Cell count
@@ -4065,7 +4065,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_4_pack_capacity
           name: Pack capacity setting
@@ -4382,7 +4382,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_5_charging
           name: Charging switch
@@ -4398,7 +4398,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_5_discharging
           name: Discharging switch
@@ -4414,7 +4414,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_5_balancing
           name: Balance switch
@@ -4430,7 +4430,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_smart_sleep_voltage
           name: Smart-sleep voltage
@@ -4446,7 +4446,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_balance_trigger_voltage
           name: Balance trigger voltage
@@ -4462,7 +4462,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_balance_starting_voltage
           name: Balance starting voltage
@@ -4478,7 +4478,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_maximum_balance_current
           name: Max balance current
@@ -4494,7 +4494,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_voltage_at_100_soc
           name: Cell voltage @ 100% SoC
@@ -4510,7 +4510,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_voltage_at_0_soc
           name: Cell voltage @ 0% SoC
@@ -4526,7 +4526,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_voltage_request
           name: Cell request-charge voltage
@@ -4542,7 +4542,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_float_voltage_request
           name: Cell request-float voltage
@@ -4561,7 +4561,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_undervoltage_protection
           name: Cell UVP
@@ -4577,7 +4577,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_undervoltage_recovery
           name: Cell UVP recovery
@@ -4593,7 +4593,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_overvoltage_protection
           name: Cell OVP
@@ -4609,7 +4609,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_overvoltage_recovery
           name: Cell OVP recovery
@@ -4625,7 +4625,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_power_off_voltage
           name: Power-off voltage
@@ -4641,7 +4641,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_maximum_charge_current
           name: Max charge current
@@ -4657,7 +4657,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_overcurrent_delay
           name: Charge OCP delay
@@ -4673,7 +4673,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_overcurrent_recovery_time
           name: Charge OCP recovery time
@@ -4689,7 +4689,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_maximum_discharge_current
           name: Max discharge current
@@ -4705,7 +4705,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_discharge_overcurrent_delay
           name: Discharge OCP delay
@@ -4721,7 +4721,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_discharge_overcurrent_recovery_time
           name: Discharge OCP recovery time
@@ -4737,7 +4737,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_short_circuit_protection_delay
           name: Short-circuit protection delay (µs)
@@ -4753,7 +4753,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_short_circuit_recovery_time
           name: Short-circuit protection recovery time
@@ -4769,7 +4769,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_discharge_overtemperature_protection
           name: Discharge OTP
@@ -4785,7 +4785,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_discharge_overtemperature_recovery
           name: Discharge OTP recovery
@@ -4801,7 +4801,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_overtemperature_protection
           name: Charge OTP
@@ -4817,7 +4817,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_overtemperature_recovery
           name: Charge OTP recovery
@@ -4833,7 +4833,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_undertemperature_protection
           name: Charge UTP
@@ -4849,7 +4849,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_charge_undertemperature_recovery
           name: Charge UTP recovery
@@ -4865,7 +4865,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_mosfet_overtemperature_protection
           name: MOSFET OTP
@@ -4881,7 +4881,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_mosfet_overtemperature_recovery
           name: MOSFET OTP recovery
@@ -4897,7 +4897,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_cell_count
           name: Cell count
@@ -4913,7 +4913,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_5_pack_capacity
           name: Pack capacity setting
@@ -5230,7 +5230,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_6_charging
           name: Charging switch
@@ -5246,7 +5246,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_6_discharging
           name: Discharging switch
@@ -5262,7 +5262,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: binary_sensor.bms_6_balancing
           name: Balance switch
@@ -5278,7 +5278,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_smart_sleep_voltage
           name: Smart-sleep voltage
@@ -5294,7 +5294,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_balance_trigger_voltage
           name: Balance trigger voltage
@@ -5310,7 +5310,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_balance_starting_voltage
           name: Balance starting voltage
@@ -5326,7 +5326,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_maximum_balance_current
           name: Max balance current
@@ -5342,7 +5342,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_voltage_at_100_soc
           name: Cell voltage @ 100% SoC
@@ -5358,7 +5358,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_voltage_at_0_soc
           name: Cell voltage @ 0% SoC
@@ -5374,7 +5374,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_voltage_request
           name: Cell request-charge voltage
@@ -5390,7 +5390,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_basic_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_float_voltage_request
           name: Cell request-float voltage
@@ -5409,7 +5409,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_undervoltage_protection
           name: Cell UVP
@@ -5425,7 +5425,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_undervoltage_recovery
           name: Cell UVP recovery
@@ -5441,7 +5441,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_overvoltage_protection
           name: Cell OVP
@@ -5457,7 +5457,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_overvoltage_recovery
           name: Cell OVP recovery
@@ -5473,7 +5473,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_power_off_voltage
           name: Power-off voltage
@@ -5489,7 +5489,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_maximum_charge_current
           name: Max charge current
@@ -5505,7 +5505,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_overcurrent_delay
           name: Charge OCP delay
@@ -5521,7 +5521,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_overcurrent_recovery_time
           name: Charge OCP recovery time
@@ -5537,7 +5537,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_maximum_discharge_current
           name: Max discharge current
@@ -5553,7 +5553,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_discharge_overcurrent_delay
           name: Discharge OCP delay
@@ -5569,7 +5569,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_discharge_overcurrent_recovery_time
           name: Discharge OCP recovery time
@@ -5585,7 +5585,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_short_circuit_protection_delay
           name: Short-circuit protection delay (µs)
@@ -5601,7 +5601,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_short_circuit_recovery_time
           name: Short-circuit protection recovery time
@@ -5617,7 +5617,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_discharge_overtemperature_protection
           name: Discharge OTP
@@ -5633,7 +5633,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_discharge_overtemperature_recovery
           name: Discharge OTP recovery
@@ -5649,7 +5649,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_overtemperature_protection
           name: Charge OTP
@@ -5665,7 +5665,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_overtemperature_recovery
           name: Charge OTP recovery
@@ -5681,7 +5681,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_undertemperature_protection
           name: Charge UTP
@@ -5697,7 +5697,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_charge_undertemperature_recovery
           name: Charge UTP recovery
@@ -5713,7 +5713,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_mosfet_overtemperature_protection
           name: MOSFET OTP
@@ -5729,7 +5729,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_mosfet_overtemperature_recovery
           name: MOSFET OTP recovery
@@ -5745,7 +5745,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_cell_count
           name: Cell count
@@ -5761,7 +5761,7 @@ views:
         conditions:
         - condition: state
           entity: binary_sensor.jkbms2mqtt_safety_writes
-          state: 'off'
+          state_not: 'on'
         row:
           entity: sensor.bms_6_pack_capacity
           name: Pack capacity setting

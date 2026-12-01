@@ -93,8 +93,13 @@ def _slug_table() -> dict[str, str]:
 SLUG: Final[dict[str, str]] = _slug_table()
 
 
+def device_ent(domain: str, device_name: str, key: str) -> str:
+    """Entity id of ``key`` on the HA device named ``device_name`` (e.g. ``BMS_0``)."""
+    return f"{domain}.{_ha_slugify(device_name)}_{SLUG[key]}"
+
+
 def ent(domain: str, n: int, key: str) -> str:
-    return f"{domain}.bms_{n}_{SLUG[key]}"
+    return device_ent(domain, f"BMS_{n}", key)
 
 
 def sensor(n: int, key: str) -> str:
@@ -109,6 +114,11 @@ _WRITABLES = {w.object_id: w for w in WRITABLE_ENTITIES}
 
 
 def setting(n: int, object_id: str, *, writable: bool) -> str:
+    """``device_setting`` for the default device name ``BMS_<n>``."""
+    return device_setting(f"BMS_{n}", object_id, writable=writable)
+
+
+def device_setting(device_name: str, object_id: str, *, writable: bool) -> str:
     """Entity id to put on the dashboard for a writable setting.
 
     The bridge publishes two entities per setting: a read-only ``sensor`` /
@@ -121,7 +131,19 @@ def setting(n: int, object_id: str, *, writable: bool) -> str:
     is_bool = w.register.encoding is Encoding.BOOL32
     domain = writable_component(is_bool=is_bool, writable=writable).value
     key = control_object_id(object_id) if writable else object_id
-    return ent(domain, n, key)
+    return device_ent(domain, device_name, key)
+
+
+_PACKED_BITS = {p.object_id: p for p in PACKED_BIT_ENTITIES}
+
+
+def device_packed_bit(device_name: str, object_id: str, *, writable: bool) -> str:
+    """Entity id of a packed-bit toggle: ``binary_sensor`` twin or ``switch`` control."""
+    if object_id not in _PACKED_BITS:
+        raise KeyError(object_id)
+    domain = writable_component(is_bool=True, writable=writable).value
+    key = control_object_id(object_id) if writable else object_id
+    return device_ent(domain, device_name, key)
 
 
 # Writable params, in dashboard order. Each renders through ``setting()``, so
@@ -656,27 +678,29 @@ def _when_passive(card: dict) -> dict:
     }
 
 
-def _tier_sensor(tier: WriteTier) -> str:
+def tier_sensor(tier: WriteTier) -> str:
     """Entity id of the bridge sensor reporting whether a write tier is on."""
     return f"binary_sensor.{BRIDGE_DEVICE_NAME}_{tier.value}_writes"
 
 
 def _conditional_row(entity: str, name: str, *, tier: WriteTier, when_on: bool) -> dict:
-    """A row rendered only while the tier sensor says on / off.
+    """A row rendered only while the tier sensor is / is not ``on``.
 
     ``hui-conditional-row`` hides the row entirely when the condition is not
     met, so exactly one of the pair is ever visible and the file is correct in
-    both states — no regeneration when a tier changes.
+    every tier state — no regeneration when a tier changes. The read-only twin
+    is the fallback: it shows whenever the tier is not ``on``, including when
+    the tier sensor is ``unknown`` / ``unavailable`` (BBC spec SET-03), so a
+    setting never disappears from the dashboard.
     """
+    condition: dict = {"condition": "state", "entity": tier_sensor(tier)}
+    if when_on:
+        condition["state"] = "on"
+    else:
+        condition["state_not"] = "on"
     return {
         "type": "conditional",
-        "conditions": [
-            {
-                "condition": "state",
-                "entity": _tier_sensor(tier),
-                "state": "on" if when_on else "off",
-            }
-        ],
+        "conditions": [condition],
         "row": {"entity": entity, "name": name},
     }
 
@@ -704,8 +728,8 @@ def _controls_section(n: int) -> dict:
         "write tier by itself: read-only while the tier is off, editable while it\n"
         "is on. No need to regenerate this dashboard when you toggle a tier —\n"
         "restart the add-on and the rows follow.\n\n"
-        f"- Basic settings: `{_tier_sensor(WriteTier.BASIC)}`\n"
-        f"- Safety thresholds: `{_tier_sensor(WriteTier.SAFETY)}`\n\n"
+        f"- Basic settings: `{tier_sensor(WriteTier.BASIC)}`\n"
+        f"- Safety thresholds: `{tier_sensor(WriteTier.SAFETY)}`\n\n"
         "⚠️ Safety thresholds can damage cells or cause a fire if set wrong.\n"
     )
     passive = _Block(
@@ -1105,6 +1129,8 @@ def main(default_dir: Path | None = None) -> int:
     ap.add_argument("--out", default=str(here / "out" / "jkbms2mqtt-dashboard.yaml"))
     ap.add_argument("--package-out", default=str(here / "packages" / "jkbms_aggregates.yaml"))
     ap.add_argument("--verify-out", default=str(here / "out" / "verify-entities.jinja"))
+    ap.add_argument("--bbc-out", default=str(here / "out" / "battery_bank_compact.yaml"),
+                    help="Battery Bank Compact dashboard (packs p001… in address order)")
     args = ap.parse_args()
 
     ids = parse_ids(args.bms_ids)
@@ -1117,6 +1143,11 @@ def main(default_dir: Path | None = None) -> int:
     print(f"wrote {args.out} ({len(ids)} packs, tier-agnostic)")
     print(f"wrote {args.package_out}")
     print(f"wrote {args.verify_out}")
+    # dashboard_bbc imports this module for the entity-id derivation.
+    from jkbms2mqtt import dashboard_bbc
+
+    dashboard_bbc.write_bbc(Path(args.bbc_out), dashboard_bbc.packs_from_ids(ids, cells))
+    print(f"wrote {args.bbc_out}")
     return 0
 
 
