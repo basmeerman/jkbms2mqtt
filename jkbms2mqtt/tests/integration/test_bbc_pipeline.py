@@ -107,8 +107,10 @@ class Bridge:
             self.now[0] = t
             await self.listener.feed(data)
             if t >= self._next_flush:
-                # As app._catalog_loop: freshness (and the discovery window) every second.
+                # As app._catalog_loop: freshness (and the discovery window) every second;
+                # as app.usage_loop: a coalesced configuration change settles.
                 self.catalog.tick(t)
+                self.pipelines.usage.tick()
                 await self.outputs.flush()
                 self._next_flush = t + 1.0
 

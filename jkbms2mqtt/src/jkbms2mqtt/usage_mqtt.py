@@ -153,9 +153,10 @@ async def _save_in_thread(marks: HighWater) -> None:
 class UsagePublisher:
     """Keeps the broker in step with the usage pipeline for one MQTT session.
 
-    ``flush`` is called every second; it settles a coalesced configuration change
-    (``UsagePipeline.tick``), publishes the counters and the 24 h usage once per UTC minute,
-    and a capacity estimate whenever its payload changed.
+    ``flush`` is called every second; it publishes the counters and the 24 h usage once per
+    UTC minute, and a capacity estimate whenever its payload changed. A coalesced
+    configuration change is settled by the process-wide ``app.usage_loop``, not here: it
+    must settle during a broker outage too.
     """
 
     pipeline: UsagePipeline
@@ -197,7 +198,6 @@ class UsagePublisher:
             self._legacy_cleared.add(binding.bms_name)
 
     async def flush(self) -> None:
-        self.pipeline.tick()
         await self._clear_legacy()
         packs = self.published_packs()
         for pack in packs:

@@ -607,6 +607,10 @@ thead th { color: var(--bbc-text-secondary); font-weight: 600; }
    * the delay so the next fetch pass requests the same window again.
    */
   _scheduleRetry(kind) {
+    // A request that fails after the card was detached must not start a retry
+    // chain: disconnectedCallback already cleared the timers, and
+    // connectedCallback fetches again when the card comes back.
+    if (!this.isConnected) return;
     const r = this._retry[kind];
     if (r.timer !== null) return;
     const delay = STATS_RETRY_MS[Math.min(r.n, STATS_RETRY_MS.length - 1)];

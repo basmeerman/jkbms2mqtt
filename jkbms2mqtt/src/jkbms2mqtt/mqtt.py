@@ -167,7 +167,8 @@ def orphan_removals(
     unmistakably ours — our discovery prefix, a known component, and a device
     id shaped ``<bms_name_prefix>_<slave id>_device_<object_id>`` — and its
     slave id is **not** in ``bms_ids``. Everything else is left alone: other
-    integrations, another jkbms2mqtt instance with a different prefix, and the
+    integrations, topics under another prefix (one add-on instance per broker
+    is supported; this is only defensive), and the
     packs we still poll (whose own removals ``build_discovery_messages``
     already handles).
 

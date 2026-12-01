@@ -23,12 +23,16 @@ one ``ImportController`` (history import), whose MQTT side every session
 announces and subscribes in both topologies. Day / month totals and the import use
 the one time zone ``run`` resolves.
 
-Process-wide background tasks (store loop, statistics export, dashboard) never
-end on an unexpected error: ``store_loop`` survives a failing store call, the
-others run under ``keep_running`` (log, back off, start again). Published
-lifetime counters and allocated pack numbers are remembered outside the
-restorable database (``highwater.py``) and read back from the broker at the
-start of every session.
+Process-wide background tasks (store loop, usage loop, statistics export,
+dashboard) never end on an unexpected error: ``store_loop`` survives a failing
+store call, the others run under ``keep_running`` (log, back off, start again;
+the back-off starts over after a healthy run). Published lifetime counters and
+allocated pack numbers are remembered outside the restorable database
+(``highwater.py``) and read back from the broker at the start of every session.
+
+Every session ends — cleanly, on an error or cancelled — by publishing retained
+``offline`` for its packs and the bridge (``offline_on_exit``): a clean
+DISCONNECT discards the will, which would otherwise leave them ``online``.
 """
 
 from __future__ import annotations
@@ -39,7 +43,8 @@ import os
 import signal
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -66,6 +71,7 @@ from jkbms2mqtt.mqtt import (
     bridge_discovery_messages,
     mode_state_message,
     orphan_removals,
+    pack_availability_topic,
     render,
     tier_state_messages,
 )
@@ -126,6 +132,12 @@ SNAPSHOT_CHECK_S = 3600.0
 # Background tasks: back-off after an unexpected error, doubling up to the maximum.
 TASK_INITIAL_BACKOFF_S = 5.0
 TASK_MAX_BACKOFF_S = 300.0
+# A background task that ran at least this long was healthy: its back-off starts over.
+TASK_HEALTHY_S = 600.0
+# How often the usage pipeline settles a coalesced configuration change (``usage_loop``).
+USAGE_TICK_S = 1.0
+# Clean end of a session: at most this long to mark the bridge and its packs offline.
+OFFLINE_PUBLISH_TIMEOUT_S = 2.0
 # Catalog changes within this long open one configuration segment (pack discovery,
 # nominals learned): a fresh install starts with one segment, not one per pack.
 SEGMENT_COALESCE_S = 30.0
@@ -164,6 +176,11 @@ def open_catalog(
         settings, state, monotonic=monotonic, utc=utc,
         min_next_pack_number=marks.max_pack_number + 1,
     )
+    # Marks of packs the restored catalog does not know: their numbers stay
+    # reserved (before seeding allocates any), their counters must never floor
+    # a pack created later.
+    marks.forget_unknown({p.pack_id for p in catalog.packs()})
+    catalog.raise_next_number(marks.max_pack_number + 1)
     catalog.seed([*known, *settings.bms_ids])
     if not settings.passive and settings.bms_ids:
         catalog.restrict_expected(settings.bms_ids)
@@ -183,6 +200,16 @@ def attach_high_water(catalog: Catalog, marks: HighWater) -> None:
 
     catalog.subscribe(record)
     record()
+
+
+def adopt_learned_marks(catalog: Catalog, pipelines: Pipelines) -> None:
+    """After the retained counters were read back (``HighWater.learn``): drop the
+    marks of pack ids the catalog does not know (allocated after the restored
+    snapshot), allocate above every number seen, and raise restored counters."""
+    marks = pipelines.high_water
+    marks.forget_unknown({p.pack_id for p in catalog.packs()})
+    catalog.raise_next_number(marks.max_pack_number + 1)
+    pipelines.usage.apply_high_water(marks)
 
 
 def attach_store(catalog: Catalog, writer: StoreWriter) -> None:
@@ -287,19 +314,30 @@ async def keep_running(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     initial_s: float = TASK_INITIAL_BACKOFF_S,
     max_s: float = TASK_MAX_BACKOFF_S,
+    healthy_s: float = TASK_HEALTHY_S,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> None:
     """Run a process-wide background task for good: an unexpected error (or an
     unexpected return) is logged and the task starts again after a back-off.
     Nothing supervises these tasks, so without this one error would end them
-    silently for the rest of the process."""
+    silently for the rest of the process. A run that lasted at least
+    ``healthy_s`` resets the back-off: a rare failure days apart starts again
+    after ``initial_s``, not after the maximum."""
     backoff = initial_s
     while True:
+        started = monotonic()
         try:
             await body()
         except asyncio.CancelledError:
             raise
-        except Exception:
-            logger.exception("%s: unexpected error; restarting in %.0f s", name, backoff)
+        except Exception as exc:
+            error: Exception | None = exc
+        else:
+            error = None
+        if monotonic() - started >= healthy_s:
+            backoff = initial_s
+        if error is not None:
+            logger.error("%s: unexpected error; restarting in %.0f s", name, backoff, exc_info=error)
         else:
             logger.warning("%s: ended unexpectedly; restarting in %.0f s", name, backoff)
         await sleep(backoff)
@@ -364,6 +402,62 @@ def session_outputs(
     )
 
 
+def offline_messages(bms_names: Iterable[str]) -> list[tuple[str, str]]:
+    """Retained ``offline`` for every pack's availability topic, then the bridge's."""
+    topics = [pack_availability_topic(name) for name in dict.fromkeys(bms_names)]
+    return [(topic, "offline") for topic in (*topics, BRIDGE_AVAILABILITY_TOPIC)]
+
+
+async def publish_offline(
+    publish: Callable[[str, str, int, bool], Awaitable[None]],
+    bms_names: Iterable[str],
+    *,
+    timeout_s: float = OFFLINE_PUBLISH_TIMEOUT_S,
+) -> bool:
+    """Mark the packs and the bridge offline (retained); False when that failed.
+
+    The broker publishes the bridge's will only when the connection drops: a clean
+    DISCONNECT discards it, so without this a stopped add-on leaves every
+    availability topic retained ``online``. Bounded by ``timeout_s`` and never
+    raising, so neither a slow nor a dead broker can hold up a shutdown.
+    """
+    try:
+        async with asyncio.timeout(timeout_s):
+            for topic, payload in offline_messages(bms_names):
+                await publish(topic, payload, 1, True)
+    except TimeoutError:
+        logger.warning("mqtt: could not mark the bridge offline within %.0f s", timeout_s)
+        return False
+    except Exception as exc:
+        logger.warning("mqtt: could not mark the bridge offline (%s: %s)", type(exc).__name__, exc)
+        return False
+    return True
+
+
+@dataclass
+class OfflineNotice:
+    """What ``offline_on_exit`` marks offline: the session sets ``bms_names`` once its
+    packs are known (the bridge itself always)."""
+
+    bms_names: Callable[[], Iterable[str]] = lambda: ()
+
+
+@asynccontextmanager
+async def offline_on_exit(
+    publish: Callable[[str, str, int, bool], Awaitable[None]],
+    *,
+    timeout_s: float = OFFLINE_PUBLISH_TIMEOUT_S,
+) -> AsyncIterator[OfflineNotice]:
+    """Around a session, inside its still-open client: on every exit — normal, an
+    error, a cancellation — publish retained ``offline`` for its packs and the
+    bridge (``publish_offline``) before the client disconnects."""
+    notice = OfflineNotice()
+    try:
+        yield notice
+    finally:
+        await publish_offline(publish, notice.bms_names(), timeout_s=timeout_s)
+
+
 async def store_loop(
     catalog: Catalog,
     writer: StoreWriter,
@@ -397,6 +491,19 @@ async def store_loop(
             backoff = min(backoff * 2, TASK_MAX_BACKOFF_S)
         else:
             backoff = TASK_INITIAL_BACKOFF_S
+
+
+async def usage_loop(
+    usage: UsagePipeline, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+) -> None:
+    """Every second, process-wide: settle a coalesced configuration change.
+
+    Independent of MQTT (``UsagePublisher.flush`` only runs while a session is
+    up), so a segment opened during a broker outage still settles on time.
+    """
+    while True:
+        usage.tick()
+        await sleep(USAGE_TICK_S)
 
 
 async def _catalog_loop(  # pragma: no cover - top-level glue
@@ -487,9 +594,10 @@ async def _clean_orphaned_discovery(  # pragma: no cover - MQTT glue
 
 
 async def _learn_retained_counters(  # pragma: no cover - MQTT glue
-    mqtt: MqttClient, pipelines: Pipelines
+    mqtt: MqttClient, catalog: Catalog, pipelines: Pipelines
 ) -> None:
-    """Read the retained lifetime counters back into the high-water marks.
+    """Read the retained lifetime counters back into the high-water marks, and
+    the pack numbers they prove into the catalog (``adopt_learned_marks``).
 
     Like ``_clean_orphaned_discovery``: before any command subscription, so
     draining the shared message queue cannot swallow a command. What a topic
@@ -512,7 +620,7 @@ async def _learn_retained_counters(  # pragma: no cover - MQTT glue
         for topic in topics:
             await mqtt.unsubscribe(topic)
     logger.info("high-water: %d retained counter state(s) read back", learned)
-    pipelines.usage.apply_high_water(pipelines.high_water)
+    adopt_learned_marks(catalog, pipelines)
     await asyncio.to_thread(pipelines.high_water.save)
 
 
@@ -548,6 +656,15 @@ async def _announce_bridge(  # pragma: no cover - MQTT glue
     for message in bridge_discovery_messages(discovery_prefix=settings.discovery_prefix):
         config_topic, config_payload = render(message)
         await mqtt.publish(config_topic, payload=config_payload, qos=1, retain=True)
+
+
+def _retained_publish(  # pragma: no cover - MQTT glue
+    mqtt: MqttClient,
+) -> Callable[[str, str, int, bool], Awaitable[None]]:
+    async def publish(topic: str, payload: str, qos: int, retain: bool) -> None:
+        await mqtt.publish(topic, payload=payload, qos=qos, retain=retain)
+
+    return publish
 
 
 async def _supervise(  # pragma: no cover - top-level glue
@@ -596,7 +713,7 @@ async def _run_session(  # pragma: no cover - top-level glue
     re-announces discovery and republishes every state topic, because a broker
     that restarted may have lost its retained set.
     """
-    async with _mqtt_client(settings) as mqtt:
+    async with _mqtt_client(settings) as mqtt, offline_on_exit(_retained_publish(mqtt)) as notice:
         await _announce_bridge(mqtt, settings)
 
         async def publish(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
@@ -620,6 +737,7 @@ async def _run_session(  # pragma: no cover - top-level glue
             for sid in ids
         ]
         bms_by_name = {r.bms_name: r for r in runners}
+        notice.bms_names = lambda: [r.bms_name for r in runners]
 
         # A new session means a possibly-new broker: re-send every retained
         # value rather than trusting a retained set that may not have survived.
@@ -649,7 +767,7 @@ async def _run_session(  # pragma: no cover - top-level glue
                     "packs in bms_ids to remove the entities of others"
                 )
 
-        await _learn_retained_counters(mqtt, pipelines)
+        await _learn_retained_counters(mqtt, catalog, pipelines)
 
         # Always subscribe to every /set topic. The write executor enforces tier
         # gating and publishes a structured error to <bms>/error if a user posts
@@ -747,7 +865,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
     like the runners of active polling, so a reconnect re-announces
     everything.
     """
-    async with _mqtt_client(settings) as mqtt:
+    async with _mqtt_client(settings) as mqtt, offline_on_exit(_retained_publish(mqtt)) as notice:
         await _announce_bridge(mqtt, settings)
 
         async def publish(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
@@ -772,6 +890,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             on_settings=pipelines.tracker.on_settings,
             on_reconnect=pipelines.usage.new_source,
         )
+        notice.bms_names = lambda: [listener.bms_name(a) for a in listener.packs]
 
         # Before any pack is announced: a pack that moved to a new address
         # must give up its old ids first, so the new device can take them.
@@ -783,7 +902,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
                     "orphaned-discovery cleanup skipped: no pack known yet. It runs "
                     "on the next start, or list the packs in bms_ids"
                 )
-        await _learn_retained_counters(mqtt, pipelines)
+        await _learn_retained_counters(mqtt, catalog, pipelines)
         await listener.start()
 
         # Every /set topic of every pack, so a write attempt is answered with a
@@ -899,6 +1018,7 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
         settings, catalog, writer, tz=tz, now=datetime.now(UTC), high_water=high_water
     )
     store_task = None if writer is None else asyncio.create_task(store_loop(catalog, writer))
+    usage_task = asyncio.create_task(keep_running("usage", lambda: usage_loop(pipelines.usage)))
     stats_task = start_statistics_export(writer, os.environ.get("SUPERVISOR_TOKEN"))
     bbc_task = (
         asyncio.create_task(
@@ -909,7 +1029,7 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     try:
         await _run_mode(settings, shutdown_event, catalog, pipelines)
     finally:
-        for task in (bbc_task, stats_task):
+        for task in (bbc_task, stats_task, usage_task):
             if task is not None:
                 task.cancel()
         pipelines.close()

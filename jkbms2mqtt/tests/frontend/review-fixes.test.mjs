@@ -83,9 +83,10 @@ test("VIS-04: comma-joined alarm names render readable, separated by ', '", () =
 
 // ---- 2. Freshness: the backend is the source of truth ------------------------------------
 
-test("freshness: available entities are current whatever the browser clock says (skew)", () => {
+test("freshness: available entities are current under clock skew below not_seen_after_s", () => {
   const p = packConfig(1);
-  for (const skew of [-10 * 60_000, 10 * 60_000, 3600_000]) {
+  // Ahead (negative age) by any amount, behind by up to not_seen_after_s (300 s).
+  for (const skew of [-3600_000, -10 * 60_000, 4 * 60_000, 300_000]) {
     const hass = fakeHass(packStates(p, { [p.entities.last_seen]: S(new Date(NOW - skew).toISOString()) }));
     assert.equal(pack.packFreshness(hass, p, { now: NOW }).bucket, "current", `skew ${skew}`);
     const el = mount("bbc-pack-card", { pack: p }, hass);
@@ -94,6 +95,38 @@ test("freshness: available entities are current whatever the browser clock says 
     assert.equal(el.shadowRoot.querySelector("article.stale"), null);
     cleanup();
   }
+});
+
+test("freshness: age backstop — available entities older than not_seen_after_s are not current", () => {
+  // Review 2 #1: a retained `online` can outlive the bridge; the pack must not
+  // read "Reporting" forever. The age is the backstop beyond not_seen_after_s.
+  const p = packConfig(1);
+  for (const age of [300_001, 3600_000, 86_400_000]) {
+    const hass = fakeHass(packStates(p, { [p.entities.last_seen]: S(new Date(NOW - age).toISOString()) }));
+    const fresh = pack.packFreshness(hass, p, { now: NOW });
+    assert.equal(fresh.bucket, "not_seen", `age ${age}`);
+    assert.equal(fresh.label, "Not seen for a long time");
+    const el = mount("bbc-pack-card", { pack: p }, hass);
+    assert.doesNotMatch(text(el), /Reporting/);
+    assert.ok(el.shadowRoot.querySelector("article.stale"));
+    cleanup();
+  }
+  // Per pack: a generator value of 900 s keeps a 600 s old pack current.
+  const slow = { ...p, not_seen_after_s: 900 };
+  const hass = fakeHass(packStates(slow, { [p.entities.last_seen]: S(new Date(NOW - 600_000).toISOString()) }));
+  assert.equal(pack.packFreshness(hass, slow, { now: NOW }).bucket, "current");
+  assert.equal(fmt.freshnessBucket({ ageMs: 900_001, notSeenMs: 900_000, unavailable: false, never: false }), "not_seen");
+  assert.equal(fmt.freshnessBucket({ ageMs: null, notSeenMs: 900_000, unavailable: false, never: false }), "current");
+});
+
+test("freshness: the ticker turns an available pack 'not seen' once its age passes the limit", async () => {
+  const p = packConfig(1);
+  const hass = fakeHass(packStates(p, { [p.entities.last_seen]: S(new Date(NOW - 290_000).toISOString()) }));
+  const el = mount("bbc-pack-card", { pack: p }, hass);
+  assert.match(text(el), /Reporting/);
+  fmt.clock.now = () => NOW + 20_000;
+  el.tick();
+  assert.match(text(el), /Not seen for a long time/);
 });
 
 test("freshness: per-pack not_seen_after_s from the generator, never a hard-coded 300 s", () => {
@@ -230,6 +263,36 @@ test("statistics: the monthly table retries too and says it could not load", asy
     assert.equal(await timers.fire(), 30_000);
     await settle(el);
     assert.match(text(el), /Usage per month\s*— No recorded usage for this period/);
+  } finally {
+    Object.assign(capacity.statsTimers, saved);
+  }
+});
+
+test("statistics: a request failing after the card was detached starts no retry chain", async () => {
+  // Review 2 #3: disconnectedCallback clears the timers, but a request still in
+  // flight used to schedule a fresh retry when it failed afterwards.
+  const timers = fakeTimers();
+  const saved = { ...capacity.statsTimers };
+  Object.assign(capacity.statsTimers, timers);
+  try {
+    const rejects = [];
+    const ws = () => new Promise((_, reject) => rejects.push(reject));
+    const p = capPack();
+    const hass = fakeHass(packStates(p), { ws });
+    const el = mount("bbc-capacity-card", { pack: p, detail: true }, hass);
+    assert.ok(rejects.length >= 1, "requests in flight");
+    el.remove();
+    for (const reject of rejects) reject(new Error("timeout"));
+    await settle(el);
+    assert.equal(timers.q.length, 0, "no retry timer for a detached card");
+    // Reattached: it fetches again at once (connectedCallback), and a failure
+    // now does schedule a retry.
+    const calls = hass.wsCalls.length;
+    document.body.appendChild(el);
+    assert.ok(hass.wsCalls.length > calls, "refetched on reattach");
+    for (const reject of rejects.splice(0)) reject(new Error("timeout"));
+    await settle(el);
+    assert.ok(timers.q.length >= 1, "a connected card retries");
   } finally {
     Object.assign(capacity.statsTimers, saved);
   }
