@@ -30,9 +30,10 @@ write tiers, bank sensors, bank usage and capacity), every verified pack entity
 and every per-pack usage/capacity entity (contract C8) must appear on every pack
 page, every bank usage/capacity entity on the Capacity page, and DC power must
 not appear at all (spec UI-01). It is generated for packs at addresses 0..6, so
-BMS_0 is covered (DISC-02). The C8 entities come from the publisher's own table
-(``jkbms2mqtt.usage_entities``), named the way Home Assistant names them: device
-name + discovery name, slugified.
+BMS_0 is covered (DISC-02). The per-pack C8 entities belong to the pack identity,
+not the address: ``sensor.jkbms2mqtt_<pack_id>_<object_id>`` (the discovery
+``default_entity_id``, ``jkbms2mqtt.usage_entities.pack_entity_id``); each pack
+page must show its own pack's and no other pack's.
 
 Exit code 0 = in sync, 1 = drift (prints the offending entities).
 """
@@ -63,7 +64,7 @@ from jkbms2mqtt.entities import (
 )
 from jkbms2mqtt.protocol.jk_settings import Encoding
 from jkbms2mqtt.settings_meta import UI_EXCLUDED_KEYS
-from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES
+from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, pack_entity_id
 
 HERE = Path(__file__).parent
 # Cell count the committed sample is generated with (see the header of the YAML).
@@ -84,15 +85,12 @@ _DOMAINS = "sensor|binary_sensor|number|switch"
 # A pack-device entity id: <domain>.bms_<address>_<slug>.
 _REF = re.compile(rf"\b({_DOMAINS})\.bms_(\d+)_([a-z0-9_]+)")
 _ENTITY_ID = re.compile(rf"^({_DOMAINS})\.[a-z0-9_]+$")
+# A pack identity's usage/capacity entity id (C8): sensor.jkbms2mqtt_<pack_id>_<object_id>.
+_IDENTITY_REF = re.compile(r"^sensor\.jkbms2mqtt_p\d{3,}_[a-z0-9_]+$")
 # Addresses the Battery Bank Compact check generates (BMS_0 included).
 BBC_IDS = tuple(range(0, 7))
-# entity-id slug -> object_id, the reverse of the generator's slug table, plus
-# the usage/capacity sensors (contract C8), named from their discovery names.
-_USAGE_BY_SLUG = {generate._ha_slugify(e.name): e.object_id for e in PACK_USAGE_ENTITIES}
+# entity-id slug -> object_id, the reverse of the generator's slug table.
 _BY_SLUG = {slug: object_id for object_id, slug in generate.SLUG.items()}
-if set(_USAGE_BY_SLUG) & set(_BY_SLUG):
-    raise SystemExit("a usage entity slug collides with a pack entity slug")
-_BY_SLUG.update(_USAGE_BY_SLUG)
 
 
 def bridge_entities() -> set[tuple[str, str]]:
@@ -145,9 +143,9 @@ def dashboard_entities() -> set[tuple[str, str]]:
     return out
 
 
-def pack_usage_entities() -> set[tuple[str, str]]:
-    """The (domain, object_id) set ``usage_mqtt`` publishes on every pack device (C8)."""
-    return {("sensor", e.object_id) for e in PACK_USAGE_ENTITIES}
+def identity_entities(pack_id: str) -> set[str]:
+    """Entity ids of one pack identity's usage/capacity sensors (C8), as published."""
+    return {pack_entity_id(pack_id, e.object_id) for e in PACK_USAGE_ENTITIES}
 
 
 def bank_usage_entities() -> set[str]:
@@ -189,13 +187,19 @@ def _entity_ids(node: object) -> set[str]:
 def _check_bbc() -> bool:
     packs = dashboard_bbc.packs_from_ids(BBC_IDS, CELLS)
     tree = dashboard_bbc.build_bbc(packs)
-    published = bridge_entities() | pack_usage_entities()
+    published = bridge_entities()
     known = published | unverified_twins()
+    identities = {p.pack_id: identity_entities(p.pack_id) for p in packs}
+    shown_anywhere = set().union(*identities.values())
     excluded = {(d, o) for d, o in bridge_entities() if o in UI_EXCLUDED_KEYS}
     bridge_ids = bridge_device_entities()
     problems: list[str] = []
 
     for eid in sorted(_entity_ids(tree)):
+        if _IDENTITY_REF.fullmatch(eid) is not None:
+            if eid not in shown_anywhere:
+                problems.append(f"    - {eid} — no such pack identity sensor (C8)")
+            continue
         m = _REF.fullmatch(eid)
         if m is None:
             if eid not in bridge_ids:
@@ -221,6 +225,12 @@ def _check_bbc() -> bool:
         }
         for domain, oid in sorted(published - excluded - ALLOW_MISSING - BBC_ALLOW_MISSING - shown):
             problems.append(f"    + {domain}.<bms>_{oid} — published, not on page {view['path']}")
+        on_page = {eid for eid in _entity_ids(view) if _IDENTITY_REF.fullmatch(eid)}
+        allowed_missing = {pack_entity_id(pack.pack_id, o) for _, o in BBC_ALLOW_MISSING}
+        for eid in sorted(identities[pack.pack_id] - allowed_missing - on_page):
+            problems.append(f"    + {eid} — published, not on page {view['path']}")
+        for eid in sorted(on_page - identities[pack.pack_id]):
+            problems.append(f"    - {eid} — another pack's sensor on page {view['path']}")
 
     if not problems:
         print(f"OK: Battery Bank Compact references only published entities "

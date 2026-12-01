@@ -25,13 +25,15 @@ class Pack:
     pack_id: str            # "p001", "p002", … allocated once, never reused, never derived from address/name
     name: str               # display name, default f"BMS {bus_address}"; user-renamable
     bus_address: int        # current binding's address (0..15)
-    bms_name: str           # f"BMS_{bus_address}" — MQTT/HA naming of the *current* binding
+    bms_name: str           # f"{bms_name_prefix}_{bus_address}" — MQTT/HA naming of the *current*
+                            # binding; a changed prefix re-opens open bindings under the new name
+                            # at start (same pack_id, reason "prefix")
     role: Literal["master", "slave"]   # master ⇔ bus_address == 0
     expected: bool          # counts in bank totals / denominators
     archived: bool          # removed from the active bank, history kept
     created_utc: datetime
     serial: str | None      # evidence only (active polling); passive never receives it
-    sort_key: int           # stable display order: installation order (pack_id order) unless user-set
+    sort_key: int           # stable display order: bus address at creation (master first) unless user-set
 
 class Freshness(str, Enum):
     CURRENT = "current"     # data newer than stale_after
@@ -43,6 +45,15 @@ class Freshness(str, Enum):
 - Lifecycle: a pack is created when first *confirmed* (passive: `CONFIRM_FRAMES` good frames;
   active: first good block-A read). Seeding: on first start of 3.0 every address in
   `/data/known_packs.json` and every address in `bms_ids` becomes a pack (order: ascending address).
+  A fresh catalog in passive listening holds confirmations for a discovery window of
+  `DISCOVERY_WINDOW_CYCLES · 4.84 s` (≈ 9.7 s) and then creates every pack heard, `pack_id`
+  ascending with the address, in one structure change (`confirm` returns `None` meanwhile;
+  readings of a deferred address are ignored). Packs known before traffic are created at once.
+- `pack_id` numbers are never reused: allocation starts above `max(db next_pack_number, highest
+  number in /config/bbc_highwater.json + 1)`; every allocation is written to that file (C2).
+- Expected: with an explicit `bms_ids` in active polling (`restrict_expected`), a pack whose open
+  binding's address is not listed is `expected = false`, `archived = false` (history kept, not in
+  bank totals, its usage sensors not announced again); `auto` and passive listening: unchanged.
 - The catalog **never forgets**. `FORGET_AFTER_S` keeps affecting only the transport set (which
   packs get discovery republished), never catalog membership.
 - Actions (B4): `archive(pack_id)`, `unarchive(pack_id)`, `rename(pack_id, name)`,
@@ -57,7 +68,9 @@ class Freshness(str, Enum):
 
 ### Freshness / cycle time T
 - `T` per pack: passive = median of the last 20 status-frame intervals (seed 4.84 s until 5
-  intervals exist); active = median observed interval between successful block-A reads.
+  intervals exist); active = median observed interval between *consecutive* successful block-A
+  reads (`Catalog.read_failed` drops an interval that spans a failed read, so failing reads never
+  inflate T, stale or the 3·T gap limit).
 - `stale_after = settings.stale_after_s` (default 15). `not_seen_after = max(300, 10·T)`.
 - Energy integration gap limit = `3·T` (used by `energy.py`).
 - Active polling now publishes pack availability from freshness (B2): `online` while CURRENT,
@@ -103,6 +116,14 @@ the JSON via `json_attributes_topic`). JSON:
   Daily snapshot also to `/config/bbc.snapshot.sqlite3` (add-on's `addon_config`, mapped
   `addon_config:rw`). Start-up restore order: live db → `/data` snapshot → `/config` snapshot →
   empty. A restore inserts a gap marker so integration never bridges it.
+- High-water marks outside the restorable db (`highwater.py`): `/config/bbc_highwater.json`
+  (atomic temp file + `os.replace`) holds per pack the highest *published* lifetime counters
+  (kWh/Ah, with checkpoint and monitoring start), the bank kWh counters and `max_pack_number`;
+  each MQTT session also reads the retained counter states back (`jkbms2mqtt/pack/+/+`,
+  `jkbms2mqtt/bank/+`). At start (and after that read-back) restored counters of catalog packs
+  that fall short by more than the published resolution are raised to the mark, written, and the
+  shortfall stored as a gap with reason `restore_shortfall`; a payload is never below its mark.
+  Stored usage that cannot be read: no lifetime counters are published at all.
 
 ## C3 Bank aggregation (`bank.py`, pure)
 
@@ -233,7 +254,14 @@ navigate: true                  # false on the pack's own detail page
 
 ## C8 Usage and capacity publication (backend → frontend)
 
-Per pack, on the pack's HA device (`BMS_<addr>`), object ids and entity ids `sensor.bms_<addr>_<x>`:
+Per pack *identity* (not per bus address; spec §8): HA device identifiers
+`jkbms2mqtt_pack_<pack_id>`, device name = the pack's display name (`via_device` the bridge);
+per object id `<x>`: unique id `jkbms2mqtt_<pack_id>_<x>`, state topic
+`jkbms2mqtt/pack/<pack_id>/<x>`, entity id `sensor.jkbms2mqtt_<pack_id>_<x>` sent as discovery
+`default_entity_id` (HA ≥ 2025.10: `mqtt/entity.py` `_init_entity_registry`; the registry keeps
+the id afterwards, so a rename never changes it). Published for expected and archived packs.
+Each session clears the address-keyed copies of 3.0 dev builds (`<prefix>/sensor/<bms_name>_device_<x>/config`,
+retained `<bms_name>/<x>`) for every binding, closed ones included.
 
 | object id | unit / class | retained | cadence | state |
 |---|---|---|---|---|
@@ -245,7 +273,11 @@ Per pack, on the pack's HA device (`BMS_<addr>`), object ids and entity ids `sen
 | `capacity_estimate` | kWh, no state_class | yes | on change | median estimate or `None` |
 
 `usage_24h` attributes: `charged_kwh`, `discharged_kwh`, `charged_ah`, `discharged_ah`, `coverage` (0..1),
-`gap_s`, `window_start_utc`, `window_end_utc`.
+`gap_s`, `window_start_utc`, `window_end_utc`. The window is the last 24 h to the last complete
+minute, starting no earlier than the pack's monitoring start: `window_start_utc` =
+`max(end − 24 h, monitoring start)` (bank: the earliest of its expected packs), and `coverage` is
+recorded / expected seconds over that monitored part (spec §5 "Data coverage", §9 per expected
+pack-time interval).
 
 `capacity_estimate` attributes (JSON, bounded < 12 kB; Recorder exclusion is the user's opt-in, see
 DOCS "Recorder (optional)" — no package sets recorder options):
@@ -266,6 +298,11 @@ DOCS "Recorder (optional)" — no package sets recorder options):
              "results": 4, "first_utc": "…", "last_utc": "…", "label": null}]}
 ```
 `runs` = latest 50 (accepted + rejected), newest first; `runs_truncated` true when more exist.
+The estimate's runs: accepted runs of the current profile within the pack's comparable period;
+imported runs (`segment` null) count when their profile is the current one and the comparable
+period reaches back to the pack's first segment (`capacity` docstring "Imported runs").
+Configuration segments: catalog changes within `SEGMENT_COALESCE_S` (30 s) open one segment,
+started at the first change.
 
 Bank, on the bridge device (`sensor.jkbms2mqtt_bank_capacity_estimate`, `sensor.jkbms2mqtt_bank_usage_24h`,
 `sensor.jkbms2mqtt_bank_charged_energy`, `sensor.jkbms2mqtt_bank_discharged_energy`): same shapes;

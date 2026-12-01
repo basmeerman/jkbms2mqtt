@@ -141,7 +141,7 @@ class PassiveListener:
         for address in self.expected:
             pack = self._pack(address)
             pack.confirmed = True
-            self._catalog.confirm(address)
+            self._catalog.confirm(address, defer=False)
             await self._announce(pack)
             if self.start_offline:
                 await self.publish(pack_availability_topic(pack.bms_name), "offline", 1, True)

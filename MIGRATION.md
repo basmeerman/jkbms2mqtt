@@ -24,9 +24,11 @@ bridge itself; the new dashboard has a one-time step.
   `_bank_nominal_energy`, `_bank_packs_current`, `_bank_alarm_packs`,
   `_bank_direction`; usage and capacity: `_bank_charged_energy`,
   `_bank_discharged_energy`, `_bank_usage_24h`, `_bank_capacity_estimate`.
-  Per pack: `sensor.bms_<n>_charged_energy` / `_discharged_energy` (kWh),
+  Per pack, on a new device per pack *identity* (named after the pack):
+  `sensor.jkbms2mqtt_<pack_id>_charged_energy` / `_discharged_energy` (kWh),
   `_charged_capacity` / `_discharged_capacity` (Ah), `_usage_24h` and
-  `_capacity_estimate`. Also `sensor.jkbms2mqtt_catalog` plus Archive /
+  `_capacity_estimate` — keyed by the pack id (`p001`, …), not the bus
+  address, so a migrated pack keeps its lifetime counters. Also `sensor.jkbms2mqtt_catalog` plus Archive /
   Unarchive buttons per pack (the new pack catalog, see the manual).
 - **New options group `capacity_profile`** (`start_soc_min` 95,
   `end_soc_max` 15, `min_drop_pp` 80): the criteria a natural discharge must

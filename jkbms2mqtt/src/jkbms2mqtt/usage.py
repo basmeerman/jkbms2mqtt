@@ -21,7 +21,18 @@ purged. A crash loses at most the open minute, which the restart then counts as 
 twice. On a clean stop the open minute is written too (rows are additive).
 
 Publication values are the *checkpointed* counters, so a ``total_increasing`` sensor never
-moves backwards across a restart.
+moves backwards across a restart. Restoring an older snapshot could still move them back; the
+published high-water marks (``highwater.py``) prevent that: ``apply_high_water`` raises a
+restored counter that fell short to its mark and records the shortfall as a gap
+(``restore_shortfall``). When the stored usage cannot be read at all (``counters_known``
+False) no lifetime counters are published — never counters restarting from 0.
+
+A pack's open minute is also written when the pack stops being current (``on_catalog``,
+freshness), so a pack that falls silent does not keep its last partial minute out of the
+minute rows — and out of the hourly statistics export — until the process stops.
+
+Configuration changes are coalesced (``segment_coalesce_s``): a burst of catalog changes
+(packs discovered, nominals learned) opens one segment, started at the first change.
 
 Day and month buckets use the Home Assistant time zone (``resolve_time_zone``).
 """
@@ -64,7 +75,7 @@ from jkbms2mqtt.capacity import (
     lifetime_accepted_runs,
     lifetime_capacity_change,
 )
-from jkbms2mqtt.catalog import Catalog, CatalogEvent, PackSample
+from jkbms2mqtt.catalog import Catalog, CatalogEvent, Freshness, PackSample
 from jkbms2mqtt.energy import (
     ZERO,
     Coverage,
@@ -96,6 +107,7 @@ from jkbms2mqtt.store import (
 )
 
 if TYPE_CHECKING:
+    from jkbms2mqtt.highwater import HighWater
     from jkbms2mqtt.store import Store
 
 logger = logging.getLogger(__name__)
@@ -104,6 +116,12 @@ MINUTE_RETENTION: Final = timedelta(hours=48)
 WINDOW_24H: Final = timedelta(hours=24)
 PACK_STATE_PREFIX: Final = "usage_pack:"
 BANK_COUNTERS_KEY: Final = "usage_bank_counters"
+# A high-water mark raises a restored counter only by more than its published resolution
+# (3 decimals kWh, 2 decimals Ah): a mark read back from a rounded MQTT state is no shortfall.
+RAISE_TOLERANCE: Final[dict[str, float]] = {
+    "charged_kwh": 0.0005, "discharged_kwh": 0.0005, "charged_ah": 0.005, "discharged_ah": 0.005,
+}
+SHORTFALL_REASON: Final = "restore_shortfall"
 
 Submit = Callable[[Callable[["Store"], object]], object]
 """``StoreWriter.submit``: queue a job for the single writer thread."""
@@ -237,6 +255,7 @@ class StoredRun:
     pack_id: str
     segment_id: int | None
     result: RunResult
+    imported: bool = False      # from a history import: predates monitoring, no segment
 
 
 def run_row(
@@ -356,8 +375,13 @@ class UsagePipeline:
         restored: RestoredUsage | None = None,
         submit: Submit | None = None,
         missing_fields: frozenset[str] = frozenset(),
+        counters_known: bool = True,
+        segment_coalesce_s: float = 0.0,
     ) -> None:
         self.catalog = catalog
+        self.counters_known = counters_known
+        self.segment_coalesce_s = segment_coalesce_s
+        self._config_changed: tuple[datetime, datetime] | None = None   # (first, last) change
         self.profile = profile
         self.tz = tz
         self.missing_fields = missing_fields
@@ -404,8 +428,33 @@ class UsagePipeline:
         self._seq += 1
 
     def on_catalog(self, event: CatalogEvent) -> None:
-        if event is CatalogEvent.STRUCTURE:
+        if event is CatalogEvent.FRESHNESS:
+            self.flush_not_current()
+            return
+        if self.segment_coalesce_s <= 0:
             self.observe_configuration()
+            return
+        now = self.catalog.now_utc()
+        first = now if self._config_changed is None else self._config_changed[0]
+        self._config_changed = (first, now)
+
+    def tick(self) -> None:
+        """Once a second: apply a coalesced configuration change once it has settled."""
+        if self._config_changed is None:
+            return
+        first, last = self._config_changed
+        if (self.catalog.now_utc() - last).total_seconds() >= self.segment_coalesce_s:
+            self._config_changed = None
+            self.observe_configuration(at=first)
+
+    def flush_not_current(self) -> None:
+        """Write the open minute of every pack that is no longer current."""
+        now = self.catalog.now_mono()
+        for pu in self._packs.values():
+            if pu.last_sample_utc is None or not (pu.pending or pu.pending_gaps or pu.pending_gap_s):
+                continue
+            if self.catalog.freshness(pu.pack_id, now) is not Freshness.CURRENT:
+                self._flush(pu, boundary=None)
 
     # -- restore ------------------------------------------------------------------------------
 
@@ -430,9 +479,53 @@ class UsagePipeline:
                 pu.restored_detector = detector_state_from_json(detector)
         for row in restored.runs:
             result = run_result_from_json(json.loads(row.details))
-            self._pack(row.pack_id).runs.append(StoredRun(row.run_id, row.pack_id, row.segment_id, result))
+            self._pack(row.pack_id).runs.append(
+                StoredRun(row.run_id, row.pack_id, row.segment_id, result, row.import_id is not None)
+            )
         for pu in self._packs.values():
             _sort_runs(pu)
+
+    def apply_high_water(self, marks: HighWater) -> None:
+        """Raise counters that fell short of what was already published (module docstring).
+
+        Called with the marks file at start and again after a session read the retained
+        counter states. Each raise is logged and stored with a ``restore_shortfall`` gap.
+        """
+        if not self.counters_known:
+            return
+        now = self.catalog.now_utc()
+        known = {p.pack_id for p in self.catalog.packs()}
+        for pack_id, mark in marks.packs.items():
+            if pack_id not in known:
+                continue    # an identity the restored catalog lost: its number is never reused
+            pu = self._pack(pack_id)
+            raised = {f: v for f, v in mark.values.items()
+                      if v - getattr(pu.persisted, f) > RAISE_TOLERANCE[f]}
+            if not raised:
+                continue
+            short = {f: round(v - getattr(pu.persisted, f), 4) for f, v in sorted(raised.items())}
+            before = pu.checkpoint_utc
+            pu.persisted = replace(pu.persisted, **raised)
+            pu.monitoring_start_utc = pu.monitoring_start_utc or mark.monitoring_start_utc or now
+            end = max(t for t in (mark.checkpoint_utc or now, before) if t is not None)
+            pu.checkpoint_utc = end
+            logger.warning(
+                "usage: %s restored counters are below what was already published (short %s); "
+                "continuing from the published values, the difference is recorded as a gap",
+                pack_id, short,
+            )
+            batch = UsageBatch(
+                tz=str(self.tz.key),
+                counters=(CounterRow(pack_id, pu.monitoring_start_utc, pu.persisted, end),),
+                gaps=(GapRow(pack_id, before or end, end, SHORTFALL_REASON),),
+            )
+            self._write(_usage_job(batch))
+        raised_bank = {f: v for f, v in marks.bank.items()
+                       if v - getattr(self.bank_persisted, f) > RAISE_TOLERANCE[f]}
+        if raised_bank:
+            self.bank_persisted = replace(self.bank_persisted, **raised_bank)
+            logger.warning("usage: bank counters raised to the published values %s", raised_bank)
+            self._write(_meta_job(BANK_COUNTERS_KEY, dumps(asdict(self.bank_persisted))))
 
     def _pack(self, pack_id: str) -> _PackUsage:
         pu = self._packs.get(pack_id)
@@ -522,7 +615,9 @@ class UsagePipeline:
         """Runs another writer stored (a confirmed history import): estimate with them now."""
         for row in rows:
             result = run_result_from_json(json.loads(row.details))
-            self._pack(row.pack_id).runs.append(StoredRun(row.run_id, row.pack_id, row.segment_id, result))
+            self._pack(row.pack_id).runs.append(
+                StoredRun(row.run_id, row.pack_id, row.segment_id, result, row.import_id is not None)
+            )
         for pack_id in {row.pack_id for row in rows}:
             _sort_runs(self._packs[pack_id])
         if rows:
@@ -581,7 +676,11 @@ class UsagePipeline:
         return dumps({"profile": self.profile.profile_id, "detector": detector, "efc": pu.efc})
 
     def close(self) -> None:
-        """Clean stop: write every pack's open minute and state."""
+        """Clean stop: settle a pending configuration change, write every pack's open minute
+        and state."""
+        if self._config_changed is not None:
+            first, self._config_changed = self._config_changed[0], None
+            self.observe_configuration(at=first)
         for pu in self._packs.values():
             if pu.last_sample_utc is not None and (pu.pending or pu.pending_gaps or pu.pending_gap_s):
                 self._flush(pu, boundary=None)
@@ -600,14 +699,15 @@ class UsagePipeline:
     def segments(self) -> list[ConfigSegment]:
         return [s.segment for s in self._segments]
 
-    def observe_configuration(self) -> None:
+    def observe_configuration(self, *, at: datetime | None = None) -> None:
         """Membership (expected packs), their nominal energy and the profile, as now.
 
-        A change starts a new segment. A nominal that was unknown and is now known, or the first
-        pack of an empty bank, refines the current segment instead: learning the configuration
-        is not a change of it.
+        A change starts a new segment (at ``at``, the first change of a coalesced burst,
+        default now). A nominal that was unknown and is now known, or the first pack of an
+        empty bank, refines the current segment instead: learning the configuration is not a
+        change of it.
         """
-        now = self.catalog.now_utc()
+        now = at or self.catalog.now_utc()
         members = tuple(sorted(
             (p.pack_id, None if (n := self.catalog.nominal(p.pack_id)) is None else n.energy_kwh)
             for p in self.catalog.packs() if p.expected
@@ -649,18 +749,33 @@ class UsagePipeline:
     # -- reading: usage ------------------------------------------------------------------------
 
     def counters(self, pack_id: str) -> EnergyTotals | None:
-        """Checkpointed lifetime counters; ``None`` before the pack's first checkpoint."""
+        """Checkpointed lifetime counters; ``None`` before the pack's first checkpoint, and
+        always when the stored usage could not be read (``counters_known``)."""
         pu = self._packs.get(pack_id)
-        if pu is None or pu.checkpoint_utc is None:
+        if not self.counters_known or pu is None or pu.checkpoint_utc is None:
             return None
         return pu.persisted
+
+    def checkpoint_utc(self, pack_id: str) -> datetime | None:
+        pu = self._packs.get(pack_id)
+        return None if pu is None else pu.checkpoint_utc
+
+    def bank_counters(self) -> EnergyTotals | None:
+        """Lifetime bank counters; ``None`` when the stored usage could not be read."""
+        return self.bank_persisted if self.counters_known else None
 
     def monitoring_since(self, pack_id: str) -> datetime | None:
         pu = self._packs.get(pack_id)
         return None if pu is None else pu.monitoring_start_utc
 
     def usage_24h(self, pack_id: str, now_utc: datetime) -> Usage24h:
-        """The last 24 h up to the last complete minute (spec §10)."""
+        """The last 24 h up to the last complete minute (spec §10).
+
+        Coverage is over the part of the window in which the pack was monitored (spec §5:
+        coverage per expected pack-time interval; time before monitoring is no registration,
+        not zero use). The published window says so: ``window_start_utc`` is the later of
+        24 h ago and the monitoring start, so a window shorter than 24 h reads "since …".
+        """
         end = self._minutes.key(now_utc)
         start = end - WINDOW_24H
         pu = self._packs.get(pack_id)
@@ -673,7 +788,7 @@ class UsagePipeline:
         since = self.monitoring_since(pack_id) or self.catalog.record(pack_id).created_utc
         coverage = pack_coverage(total.covered_s, start, end, [(since, None)])
         return Usage24h(total.charged_kwh, total.discharged_kwh, total.charged_ah,
-                        total.discharged_ah, coverage, start, end)
+                        total.discharged_ah, coverage, min(max(start, since), end), end)
 
     def bank_usage_24h(self, now_utc: datetime) -> Usage24h:
         """Sum over the expected packs; coverage over expected pack-seconds."""
@@ -682,7 +797,8 @@ class UsagePipeline:
         return Usage24h(
             sum(u.charged_kwh for u in parts), sum(u.discharged_kwh for u in parts),
             sum(u.charged_ah for u in parts), sum(u.discharged_ah for u in parts),
-            bank_coverage(u.coverage for u in parts), end - WINDOW_24H, end,
+            bank_coverage(u.coverage for u in parts),
+            min((u.window_start_utc for u in parts), default=end - WINDOW_24H), end,
         )
 
     def efc(self, pack_id: str) -> float | None:
@@ -722,12 +838,20 @@ class UsagePipeline:
         return since
 
     def pack_estimate(self, pack_id: str) -> PackEstimate:
+        """Current estimate; imported runs count while the comparable period reaches back to
+        the pack's monitoring start (``capacity`` module docstring, "Imported runs")."""
         nominal = self.catalog.nominal(pack_id)
+        runs = self.runs(pack_id)
+        since = self.pack_since(pack_id)
+        first = next((i.segment.start_utc for i in self._segments
+                      if pack_id in i.segment.pack_ids), None)
+        preceding = since is not None and since == first
         return current_estimate(
-            [r.result for r in self.runs(pack_id)],
+            [r.result for r in runs if not (preceding and r.imported)],
             nominal_kwh=None if nominal is None else nominal.energy_kwh,
             profile=self.profile,
-            since_utc=self.pack_since(pack_id),
+            since_utc=since,
+            preceding=[r.result for r in runs if preceding and r.imported],
         )
 
     def pack_capacity(self, pack_id: str) -> tuple[float | None, dict[str, Any]]:
@@ -933,6 +1057,10 @@ def _sort_runs(pu: _PackUsage) -> None:
     """Chronological (estimates take the latest runs): imported runs are older than live ones
     stored before them."""
     pu.runs.sort(key=lambda r: r.result.end_utc)
+
+
+def _usage_job(batch: UsageBatch) -> Callable[[Store], None]:
+    return lambda store: store.save_usage(batch)
 
 
 def _meta_job(key: str, value: str) -> Callable[[Store], None]:

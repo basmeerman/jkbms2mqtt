@@ -92,10 +92,10 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
-          capacity_estimate: sensor.bms_1_capacity_estimate
-          usage_24h: sensor.bms_1_usage_24h
-          charged_energy: sensor.bms_1_charged_energy
-          discharged_energy: sensor.bms_1_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p001_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p001_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p001_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p001_discharged_energy
           soh: sensor.bms_1_state_of_health
       - pack_id: p002
         name: BMS 2
@@ -167,10 +167,10 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
-          capacity_estimate: sensor.bms_2_capacity_estimate
-          usage_24h: sensor.bms_2_usage_24h
-          charged_energy: sensor.bms_2_charged_energy
-          discharged_energy: sensor.bms_2_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p002_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p002_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p002_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p002_discharged_energy
           soh: sensor.bms_2_state_of_health
       - pack_id: p003
         name: BMS 3
@@ -242,10 +242,10 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
-          capacity_estimate: sensor.bms_3_capacity_estimate
-          usage_24h: sensor.bms_3_usage_24h
-          charged_energy: sensor.bms_3_charged_energy
-          discharged_energy: sensor.bms_3_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p003_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p003_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p003_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p003_discharged_energy
           soh: sensor.bms_3_state_of_health
       - pack_id: p004
         name: BMS 4
@@ -317,10 +317,10 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
-          capacity_estimate: sensor.bms_4_capacity_estimate
-          usage_24h: sensor.bms_4_usage_24h
-          charged_energy: sensor.bms_4_charged_energy
-          discharged_energy: sensor.bms_4_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p004_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p004_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p004_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p004_discharged_energy
           soh: sensor.bms_4_state_of_health
       - pack_id: p005
         name: BMS 5
@@ -392,10 +392,10 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
-          capacity_estimate: sensor.bms_5_capacity_estimate
-          usage_24h: sensor.bms_5_usage_24h
-          charged_energy: sensor.bms_5_charged_energy
-          discharged_energy: sensor.bms_5_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p005_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p005_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p005_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p005_discharged_energy
           soh: sensor.bms_5_state_of_health
       - pack_id: p006
         name: BMS 6
@@ -467,10 +467,10 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
-          capacity_estimate: sensor.bms_6_capacity_estimate
-          usage_24h: sensor.bms_6_usage_24h
-          charged_energy: sensor.bms_6_charged_energy
-          discharged_energy: sensor.bms_6_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p006_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p006_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p006_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p006_discharged_energy
           soh: sensor.bms_6_state_of_health
     - type: custom:bbc-legend-card
       variant: bank
@@ -552,10 +552,10 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
-          capacity_estimate: sensor.bms_1_capacity_estimate
-          usage_24h: sensor.bms_1_usage_24h
-          charged_energy: sensor.bms_1_charged_energy
-          discharged_energy: sensor.bms_1_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p001_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p001_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p001_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p001_discharged_energy
           soh: sensor.bms_1_state_of_health
       - pack_id: p002
         name: BMS 2
@@ -627,10 +627,10 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
-          capacity_estimate: sensor.bms_2_capacity_estimate
-          usage_24h: sensor.bms_2_usage_24h
-          charged_energy: sensor.bms_2_charged_energy
-          discharged_energy: sensor.bms_2_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p002_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p002_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p002_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p002_discharged_energy
           soh: sensor.bms_2_state_of_health
       - pack_id: p003
         name: BMS 3
@@ -702,10 +702,10 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
-          capacity_estimate: sensor.bms_3_capacity_estimate
-          usage_24h: sensor.bms_3_usage_24h
-          charged_energy: sensor.bms_3_charged_energy
-          discharged_energy: sensor.bms_3_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p003_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p003_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p003_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p003_discharged_energy
           soh: sensor.bms_3_state_of_health
       - pack_id: p004
         name: BMS 4
@@ -777,10 +777,10 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
-          capacity_estimate: sensor.bms_4_capacity_estimate
-          usage_24h: sensor.bms_4_usage_24h
-          charged_energy: sensor.bms_4_charged_energy
-          discharged_energy: sensor.bms_4_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p004_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p004_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p004_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p004_discharged_energy
           soh: sensor.bms_4_state_of_health
       - pack_id: p005
         name: BMS 5
@@ -852,10 +852,10 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
-          capacity_estimate: sensor.bms_5_capacity_estimate
-          usage_24h: sensor.bms_5_usage_24h
-          charged_energy: sensor.bms_5_charged_energy
-          discharged_energy: sensor.bms_5_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p005_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p005_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p005_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p005_discharged_energy
           soh: sensor.bms_5_state_of_health
       - pack_id: p006
         name: BMS 6
@@ -927,10 +927,10 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
-          capacity_estimate: sensor.bms_6_capacity_estimate
-          usage_24h: sensor.bms_6_usage_24h
-          charged_energy: sensor.bms_6_charged_energy
-          discharged_energy: sensor.bms_6_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p006_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p006_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p006_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p006_discharged_energy
           soh: sensor.bms_6_state_of_health
     - type: custom:bbc-legend-card
       variant: overview
@@ -1019,10 +1019,10 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
-          capacity_estimate: sensor.bms_1_capacity_estimate
-          usage_24h: sensor.bms_1_usage_24h
-          charged_energy: sensor.bms_1_charged_energy
-          discharged_energy: sensor.bms_1_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p001_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p001_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p001_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p001_discharged_energy
           soh: sensor.bms_1_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
@@ -1097,10 +1097,10 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
-          capacity_estimate: sensor.bms_2_capacity_estimate
-          usage_24h: sensor.bms_2_usage_24h
-          charged_energy: sensor.bms_2_charged_energy
-          discharged_energy: sensor.bms_2_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p002_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p002_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p002_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p002_discharged_energy
           soh: sensor.bms_2_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
@@ -1175,10 +1175,10 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
-          capacity_estimate: sensor.bms_3_capacity_estimate
-          usage_24h: sensor.bms_3_usage_24h
-          charged_energy: sensor.bms_3_charged_energy
-          discharged_energy: sensor.bms_3_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p003_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p003_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p003_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p003_discharged_energy
           soh: sensor.bms_3_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
@@ -1253,10 +1253,10 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
-          capacity_estimate: sensor.bms_4_capacity_estimate
-          usage_24h: sensor.bms_4_usage_24h
-          charged_energy: sensor.bms_4_charged_energy
-          discharged_energy: sensor.bms_4_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p004_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p004_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p004_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p004_discharged_energy
           soh: sensor.bms_4_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
@@ -1331,10 +1331,10 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
-          capacity_estimate: sensor.bms_5_capacity_estimate
-          usage_24h: sensor.bms_5_usage_24h
-          charged_energy: sensor.bms_5_charged_energy
-          discharged_energy: sensor.bms_5_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p005_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p005_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p005_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p005_discharged_energy
           soh: sensor.bms_5_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
@@ -1409,10 +1409,10 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
-          capacity_estimate: sensor.bms_6_capacity_estimate
-          usage_24h: sensor.bms_6_usage_24h
-          charged_energy: sensor.bms_6_charged_energy
-          discharged_energy: sensor.bms_6_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p006_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p006_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p006_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p006_discharged_energy
           soh: sensor.bms_6_state_of_health
       navigate: true
     - type: custom:bbc-legend-card
@@ -1495,10 +1495,10 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
-          capacity_estimate: sensor.bms_1_capacity_estimate
-          usage_24h: sensor.bms_1_usage_24h
-          charged_energy: sensor.bms_1_charged_energy
-          discharged_energy: sensor.bms_1_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p001_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p001_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p001_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p001_discharged_energy
           soh: sensor.bms_1_state_of_health
       navigate: false
     - type: custom:bbc-history-card
@@ -1612,10 +1612,10 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
-          capacity_estimate: sensor.bms_1_capacity_estimate
-          usage_24h: sensor.bms_1_usage_24h
-          charged_energy: sensor.bms_1_charged_energy
-          discharged_energy: sensor.bms_1_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p001_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p001_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p001_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p001_discharged_energy
           soh: sensor.bms_1_state_of_health
       navigate: false
       detail: true
@@ -2397,10 +2397,10 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
-          capacity_estimate: sensor.bms_2_capacity_estimate
-          usage_24h: sensor.bms_2_usage_24h
-          charged_energy: sensor.bms_2_charged_energy
-          discharged_energy: sensor.bms_2_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p002_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p002_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p002_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p002_discharged_energy
           soh: sensor.bms_2_state_of_health
       navigate: false
     - type: custom:bbc-history-card
@@ -2514,10 +2514,10 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
-          capacity_estimate: sensor.bms_2_capacity_estimate
-          usage_24h: sensor.bms_2_usage_24h
-          charged_energy: sensor.bms_2_charged_energy
-          discharged_energy: sensor.bms_2_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p002_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p002_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p002_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p002_discharged_energy
           soh: sensor.bms_2_state_of_health
       navigate: false
       detail: true
@@ -3299,10 +3299,10 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
-          capacity_estimate: sensor.bms_3_capacity_estimate
-          usage_24h: sensor.bms_3_usage_24h
-          charged_energy: sensor.bms_3_charged_energy
-          discharged_energy: sensor.bms_3_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p003_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p003_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p003_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p003_discharged_energy
           soh: sensor.bms_3_state_of_health
       navigate: false
     - type: custom:bbc-history-card
@@ -3416,10 +3416,10 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
-          capacity_estimate: sensor.bms_3_capacity_estimate
-          usage_24h: sensor.bms_3_usage_24h
-          charged_energy: sensor.bms_3_charged_energy
-          discharged_energy: sensor.bms_3_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p003_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p003_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p003_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p003_discharged_energy
           soh: sensor.bms_3_state_of_health
       navigate: false
       detail: true
@@ -4201,10 +4201,10 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
-          capacity_estimate: sensor.bms_4_capacity_estimate
-          usage_24h: sensor.bms_4_usage_24h
-          charged_energy: sensor.bms_4_charged_energy
-          discharged_energy: sensor.bms_4_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p004_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p004_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p004_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p004_discharged_energy
           soh: sensor.bms_4_state_of_health
       navigate: false
     - type: custom:bbc-history-card
@@ -4318,10 +4318,10 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
-          capacity_estimate: sensor.bms_4_capacity_estimate
-          usage_24h: sensor.bms_4_usage_24h
-          charged_energy: sensor.bms_4_charged_energy
-          discharged_energy: sensor.bms_4_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p004_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p004_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p004_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p004_discharged_energy
           soh: sensor.bms_4_state_of_health
       navigate: false
       detail: true
@@ -5103,10 +5103,10 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
-          capacity_estimate: sensor.bms_5_capacity_estimate
-          usage_24h: sensor.bms_5_usage_24h
-          charged_energy: sensor.bms_5_charged_energy
-          discharged_energy: sensor.bms_5_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p005_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p005_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p005_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p005_discharged_energy
           soh: sensor.bms_5_state_of_health
       navigate: false
     - type: custom:bbc-history-card
@@ -5220,10 +5220,10 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
-          capacity_estimate: sensor.bms_5_capacity_estimate
-          usage_24h: sensor.bms_5_usage_24h
-          charged_energy: sensor.bms_5_charged_energy
-          discharged_energy: sensor.bms_5_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p005_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p005_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p005_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p005_discharged_energy
           soh: sensor.bms_5_state_of_health
       navigate: false
       detail: true
@@ -6005,10 +6005,10 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
-          capacity_estimate: sensor.bms_6_capacity_estimate
-          usage_24h: sensor.bms_6_usage_24h
-          charged_energy: sensor.bms_6_charged_energy
-          discharged_energy: sensor.bms_6_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p006_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p006_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p006_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p006_discharged_energy
           soh: sensor.bms_6_state_of_health
       navigate: false
     - type: custom:bbc-history-card
@@ -6122,10 +6122,10 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
-          capacity_estimate: sensor.bms_6_capacity_estimate
-          usage_24h: sensor.bms_6_usage_24h
-          charged_energy: sensor.bms_6_charged_energy
-          discharged_energy: sensor.bms_6_discharged_energy
+          capacity_estimate: sensor.jkbms2mqtt_p006_capacity_estimate
+          usage_24h: sensor.jkbms2mqtt_p006_usage_24h
+          charged_energy: sensor.jkbms2mqtt_p006_charged_energy
+          discharged_energy: sensor.jkbms2mqtt_p006_discharged_energy
           soh: sensor.bms_6_state_of_health
       navigate: false
       detail: true

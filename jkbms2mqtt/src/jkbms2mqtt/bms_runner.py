@@ -217,6 +217,8 @@ class BmsRunner:
     async def _poll_once(self) -> None:
         regs = await self._read_realtime_blocks()
         if regs is None:
+            # T is measured between consecutive good reads only (catalog.read_failed).
+            self._catalog.read_failed(self.slave_addr)
             return
         live = decode_realtime(regs)
         now, utc = self.monotonic(), self.clock()

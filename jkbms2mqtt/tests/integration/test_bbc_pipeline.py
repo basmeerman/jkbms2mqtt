@@ -107,6 +107,8 @@ class Bridge:
             self.now[0] = t
             await self.listener.feed(data)
             if t >= self._next_flush:
+                # As app._catalog_loop: freshness (and the discovery window) every second.
+                self.catalog.tick(t)
                 await self.outputs.flush()
                 self._next_flush = t + 1.0
 
@@ -164,24 +166,34 @@ async def test_replay_end_to_end(tmp_path: Path, steady: list[tuple[float, bytes
     assert any(t == "homeassistant/sensor/jkbms2mqtt_bridge_bank_current/config"
                for t, _, _, r in rec.messages if r)
 
-    # Usage sensors (C8) on each pack's device and on the bridge.
-    config = json.loads(rec.last("homeassistant/sensor/BMS_0_device_discharged_energy/config")[0])
+    # A fresh install: pack ids and display order follow the bus address (master first),
+    # not the order the first frames arrived in.
+    assert [(p.pack_id, p.bus_address, p.sort_key) for p in catalog.packs()] == [
+        (f"p{i:03d}", a, a) for i, a in enumerate(BANK_ADDRESSES, start=1)]
+    # ... and one configuration segment with all six packs (no churn while discovering).
+    (segment,) = bridge.pipelines.usage.segments()
+    assert len(segment.members) == 6
+    # Usage sensors (C8) on each pack identity's device and on the bridge.
+    master = packs[0].pack_id
+    base = f"jkbms2mqtt/pack/{master}"
+    config = json.loads(rec.last(f"homeassistant/sensor/jkbms2mqtt_{master}_discharged_energy/config")[0])
     assert (config["state_class"], config["unit_of_measurement"], config["device_class"]) == (
         "total_increasing", "kWh", "energy")
-    assert config["device"]["name"] == "BMS_0"
+    assert config["device"]["name"] == "BMS 0"
+    assert config["default_entity_id"] == f"sensor.jkbms2mqtt_{master}_discharged_energy"
     assert config["availability_topic"] == "jkbms2mqtt/availability"
-    usage = rec.json("BMS_0/usage_24h/attributes")
+    usage = rec.json(f"{base}/usage_24h/attributes")
     assert set(usage) == USAGE_24H_ATTRS
     assert usage["coverage"] >= 0.99
-    assert rec.last("BMS_0/usage_24h")[1] is False
-    value, retained = rec.last("BMS_0/discharged_capacity")
+    assert rec.last(f"{base}/usage_24h")[1] is False
+    value, retained = rec.last(f"{base}/discharged_capacity")
     assert retained and float(value) > 0
-    cap = rec.json("BMS_0/capacity_estimate/attributes")
+    cap = rec.json(f"{base}/capacity_estimate/attributes")
     assert set(cap) == CAPACITY_ATTRS
     assert (cap["status"], cap["accepted_runs"], cap["max_runs"]) == ("No valid run yet", 0, 3)
     assert cap["nominal_kwh"] == 16.077 and cap["nominal_source"] == "bms"
-    assert rec.last("BMS_0/capacity_estimate") == ("None", True)   # no fictitious 100 % (CAP-04)
-    assert len(rec.last("BMS_0/capacity_estimate/attributes")[0]) < 12_000
+    assert rec.last(f"{base}/capacity_estimate") == ("None", True)   # no fictitious 100 % (CAP-04)
+    assert len(rec.last(f"{base}/capacity_estimate/attributes")[0]) < 12_000
     bank_cap = rec.json("jkbms2mqtt/bank/bank_capacity_estimate/attributes")
     assert set(bank_cap) == BANK_CAPACITY_ATTRS
     assert (bank_cap["status"], bank_cap["availability"]) == ("Incomplete", "0/6")
@@ -210,9 +222,9 @@ async def test_replay_end_to_end(tmp_path: Path, steady: list[tuple[float, bytes
         (months,) = conn.execute("SELECT count(*) FROM month_agg WHERE month = '2026-11'").fetchone()
         assert months == 6
         reasons = [r[0] for r in conn.execute("SELECT reason FROM config_segments ORDER BY 1")]
-    # Discovered one by one (bms_ids auto, nothing remembered): the first pack and every nominal
-    # refine a segment, each further pack is a membership change (CAP-13).
-    assert reasons == ["membership"] * 5 + ["start"]
+    # A fresh install (bms_ids auto, nothing remembered) creates its packs together after the
+    # discovery window, and nominals learned refine the segment: one segment, no churn (CAP-13).
+    assert reasons == ["start"]
 
 
 async def test_restart_in_the_middle_is_a_gap_never_counted_twice(
@@ -326,9 +338,9 @@ async def test_deep_discharge_gives_a_provisional_estimate(tmp_path: Path) -> No
     assert run.result.net_discharged_kwh == pytest.approx(12.60)
     assert run.result.est_full_kwh == pytest.approx(15.75)
 
-    state, retained = bridge.rec.last("BMS_1/capacity_estimate")
+    state, retained = bridge.rec.last(f"jkbms2mqtt/pack/{pack.pack_id}/capacity_estimate")
     assert (state, retained) == ("15.75", True)
-    attrs = bridge.rec.json("BMS_1/capacity_estimate/attributes")
+    attrs = bridge.rec.json(f"jkbms2mqtt/pack/{pack.pack_id}/capacity_estimate/attributes")
     assert attrs["status"] == "Provisional · 1/3"
     assert attrs["pct_of_nominal"] == 98.0
     assert (attrs["accepted_runs"], attrs["lifetime_accepted_runs"]) == (1, 1)

@@ -91,8 +91,8 @@ async def test_bank_publisher_rate_limit_and_resend() -> None:
     assert len([t for t in rec.topics() if t.endswith("/config")]) == 20
 
 
-async def test_usage_publisher_follows_the_binding(tmp_path: Path) -> None:
-    """A replaced pack's sensors stop; the new pack on the address gets the device's ids."""
+async def test_usage_publisher_follows_the_pack_identity(tmp_path: Path) -> None:
+    """A replacement on the same address gets its own sensors; the old pack keeps its own."""
     clock = Clock()
     catalog = Catalog(monotonic=clock.mono, utc=clock.utc)
     catalog.confirm(3)
@@ -101,15 +101,22 @@ async def test_usage_publisher_follows_the_binding(tmp_path: Path) -> None:
     rec = Recorder()
     pub = UsagePublisher(pipeline=usage, catalog=catalog, publish=rec, discovery_prefix="ha")
     await pub.flush()
-    assert pub.bound_packs() == [("p001", "BMS_3")]
+    assert [p.pack_id for p in pub.published_packs()] == ["p001"]
+    assert "ha/sensor/jkbms2mqtt_p001_capacity_estimate/config" in rec.topics()
+    # The address-keyed copies of earlier development builds are cleared, once per session.
+    assert ("ha/sensor/BMS_3_device_charged_energy/config", "", 1, True) in rec.messages
+    assert ("BMS_3/charged_energy", "", 1, True) in rec.messages
     new = catalog.register_replacement(3)
-    assert pub.bound_packs() == [(new.pack_id, "BMS_3")]
-    await pub.flush()                                    # same minute, same version: nothing new
+    assert [p.pack_id for p in pub.published_packs()] == ["p001", new.pack_id]
+    await pub.flush()                          # the new identity is announced at once
+    assert f"ha/sensor/jkbms2mqtt_{new.pack_id}_capacity_estimate/config" in rec.topics()
+    assert rec.topics().count("ha/sensor/BMS_3_device_charged_energy/config") == 1
     count = len(rec.messages)
+    await pub.flush()                          # same minute, same version: nothing new
+    assert len(rec.messages) == count
     pub.resend_all()
     await pub.flush()
     assert len(rec.messages) > count
-    assert "ha/sensor/BMS_3_device_capacity_estimate/config" in rec.topics()
 
 
 async def test_session_wiring(tmp_path: Path) -> None:

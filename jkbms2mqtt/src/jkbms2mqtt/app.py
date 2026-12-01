@@ -22,6 +22,13 @@ export (``ha_statistics.export_loop``, only with a ``SUPERVISOR_TOKEN``) and own
 one ``ImportController`` (history import), whose MQTT side every session
 announces and subscribes in both topologies. Day / month totals and the import use
 the one time zone ``run`` resolves.
+
+Process-wide background tasks (store loop, statistics export, dashboard) never
+end on an unexpected error: ``store_loop`` survives a failing store call, the
+others run under ``keep_running`` (log, back off, start again). Published
+lifetime counters and allocated pack numbers are remembered outside the
+restorable database (``highwater.py``) and read back from the broker at the
+start of every session.
 """
 
 from __future__ import annotations
@@ -33,7 +40,7 @@ import signal
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -52,6 +59,7 @@ from jkbms2mqtt.dashboard_sync import DashboardSync, Debouncer
 from jkbms2mqtt.entities import writable_by_command_topic_suffix
 from jkbms2mqtt.frontend_install import install_frontend
 from jkbms2mqtt.ha_statistics import export_loop
+from jkbms2mqtt.highwater import BANK_TOPIC_PREFIX, PACK_TOPIC_PREFIX, HighWater
 from jkbms2mqtt.import_mqtt import IMPORT_SET_TOPIC, ImportController
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
@@ -115,6 +123,12 @@ DISCOVERY_SETTLE_S = 2.0
 CATALOG_SAVE_S = 60.0
 # How often to check whether the daily snapshot to /config is due.
 SNAPSHOT_CHECK_S = 3600.0
+# Background tasks: back-off after an unexpected error, doubling up to the maximum.
+TASK_INITIAL_BACKOFF_S = 5.0
+TASK_MAX_BACKOFF_S = 300.0
+# Catalog changes within this long open one configuration segment (pack discovery,
+# nominals learned): a fresh install starts with one segment, not one per pack.
+SEGMENT_COALESCE_S = 30.0
 
 
 def open_catalog(
@@ -124,12 +138,19 @@ def open_catalog(
     known: list[int],
     monotonic: Callable[[], float] = time.monotonic,
     utc: Callable[[], datetime] = lambda: datetime.now(UTC),
+    high_water: HighWater | None = None,
 ) -> tuple[Catalog, StoreWriter | None]:
     """The process's catalog, loaded from the store, seeded on first start.
 
     A store that cannot be opened is logged and the bridge runs on with an
     in-memory catalog: monitoring matters more than the history.
+
+    Pack numbers are allocated above the highest one in ``high_water`` (which
+    survives a restore of an older snapshot) and every allocation is recorded
+    there. In active polling with an explicit ``bms_ids`` the packs at other
+    addresses are not expected (``Catalog.restrict_expected``).
     """
+    marks = high_water or HighWater()
     writer: StoreWriter | None = None
     state = None
     try:
@@ -139,11 +160,29 @@ def open_catalog(
     else:
         writer = StoreWriter(store)
         state = store.load_catalog()
-    catalog = Catalog.for_settings(settings, state, monotonic=monotonic, utc=utc)
+    catalog = Catalog.for_settings(
+        settings, state, monotonic=monotonic, utc=utc,
+        min_next_pack_number=marks.max_pack_number + 1,
+    )
     catalog.seed([*known, *settings.bms_ids])
+    if not settings.passive and settings.bms_ids:
+        catalog.restrict_expected(settings.bms_ids)
+    attach_high_water(catalog, marks)
     if writer is not None:
         attach_store(catalog, writer)
     return catalog, writer
+
+
+def attach_high_water(catalog: Catalog, marks: HighWater) -> None:
+    """Record the highest allocated pack number outside the database, now and on change."""
+
+    def record(event: CatalogEvent = CatalogEvent.STRUCTURE) -> None:
+        if event is CatalogEvent.STRUCTURE:
+            marks.observe_pack_number(catalog.state().next_pack_number - 1)
+            marks.save()
+
+    catalog.subscribe(record)
+    record()
 
 
 def attach_store(catalog: Catalog, writer: StoreWriter) -> None:
@@ -166,6 +205,7 @@ class Pipelines:
     usage: UsagePipeline
     tracker: LiveTracker
     imports: ImportController | None = None
+    high_water: HighWater = field(default_factory=HighWater)
 
     def close(self) -> None:
         """Clean stop: checkpoint every open minute."""
@@ -180,12 +220,17 @@ async def start_pipelines(
     *,
     tz: ZoneInfo,
     now: datetime,
+    high_water: HighWater | None = None,
 ) -> Pipelines:
     """Restore the usage state and attach the sinks to the catalog.
 
-    When the stored usage cannot be read the pipeline runs without the store:
-    writing fresh counters over unread ones would lose the lifetime totals.
+    When the stored usage cannot be read (or there is no store) the pipeline
+    runs without it and publishes no lifetime counters: writing fresh counters
+    over unread ones would lose the lifetime totals, and publishing them would
+    move a ``total_increasing`` sensor back to 0. Restored counters below the
+    published high-water marks are raised to them.
     """
+    marks = high_water or HighWater()
     restored: RestoredUsage | None = None
     submit = None if writer is None else writer.submit
     if writer is not None:
@@ -202,8 +247,10 @@ async def start_pipelines(
         settings.capacity_start_soc_min, settings.capacity_end_soc_max, settings.capacity_min_drop_pp
     )
     usage = UsagePipeline(
-        catalog, profile=profile, tz=tz, restored=restored, submit=submit, missing_fields=missing
+        catalog, profile=profile, tz=tz, restored=restored, submit=submit, missing_fields=missing,
+        counters_known=submit is not None, segment_coalesce_s=SEGMENT_COALESCE_S,
     )
+    usage.apply_high_water(marks)
     usage.attach()
     tracker = LiveTracker(catalog, missing_fields=missing)
     tracker.attach()
@@ -215,7 +262,7 @@ async def start_pipelines(
             catalog=catalog, writer=writer, publish=_unpublished, tz=tz,
             discovery_prefix=settings.discovery_prefix, on_runs=usage.add_runs,
         )
-    return Pipelines(usage=usage, tracker=tracker, imports=imports)
+    return Pipelines(usage=usage, tracker=tracker, imports=imports, high_water=marks)
 
 
 async def _unpublished(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
@@ -230,7 +277,33 @@ def start_statistics_export(
     if writer is None or not token:
         logger.info("statistics: export to Home Assistant off (no store or no SUPERVISOR_TOKEN)")
         return None
-    return asyncio.create_task(export_loop(writer, token=token))
+    return asyncio.create_task(keep_running("statistics export", lambda: export_loop(writer, token=token)))
+
+
+async def keep_running(
+    name: str,
+    body: Callable[[], Awaitable[None]],
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    initial_s: float = TASK_INITIAL_BACKOFF_S,
+    max_s: float = TASK_MAX_BACKOFF_S,
+) -> None:
+    """Run a process-wide background task for good: an unexpected error (or an
+    unexpected return) is logged and the task starts again after a back-off.
+    Nothing supervises these tasks, so without this one error would end them
+    silently for the rest of the process."""
+    backoff = initial_s
+    while True:
+        try:
+            await body()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("%s: unexpected error; restarting in %.0f s", name, backoff)
+        else:
+            logger.warning("%s: ended unexpectedly; restarting in %.0f s", name, backoff)
+        await sleep(backoff)
+        backoff = min(backoff * 2, max_s)
 
 
 @dataclass
@@ -285,25 +358,45 @@ def session_outputs(
         ),
         usage=UsagePublisher(
             pipeline=pipelines.usage, catalog=catalog, publish=publish,
-            discovery_prefix=settings.discovery_prefix,
+            discovery_prefix=settings.discovery_prefix, high_water=pipelines.high_water,
         ),
         imports=pipelines.imports,
     )
 
 
-async def _store_loop(  # pragma: no cover - top-level glue
-    catalog: Catalog, writer: StoreWriter
+async def store_loop(
+    catalog: Catalog,
+    writer: StoreWriter,
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    utc: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> None:
-    """Periodic catalog save (last-seen, T) and the daily /config snapshot."""
+    """Periodic catalog save (last-seen, T) and the daily /config snapshot.
+
+    A failing store call (disk full, a locked or damaged file) is logged and the
+    loop goes on after a back-off (doubling, at most ``TASK_MAX_BACKOFF_S``): one
+    error must not stop every later save for the rest of the process.
+    """
     since_snapshot = SNAPSHOT_CHECK_S
+    backoff = TASK_INITIAL_BACKOFF_S
     while True:
-        if since_snapshot >= SNAPSHOT_CHECK_S:
-            since_snapshot = 0.0
-            await writer.run(lambda store: store.maybe_daily_snapshot(datetime.now(UTC)))
-        await asyncio.sleep(CATALOG_SAVE_S)
-        since_snapshot += CATALOG_SAVE_S
-        state = catalog.state()
-        await writer.run(save_job(state))
+        try:
+            if since_snapshot >= SNAPSHOT_CHECK_S:
+                since_snapshot = 0.0
+                await writer.run(lambda store: store.maybe_daily_snapshot(utc()))
+            await sleep(CATALOG_SAVE_S)
+            since_snapshot += CATALOG_SAVE_S
+            state = catalog.state()
+            await writer.run(save_job(state))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("store: periodic save failed (%s: %s); retrying in %.0f s",
+                         type(exc).__name__, exc, backoff)
+            await sleep(backoff)
+            backoff = min(backoff * 2, TASK_MAX_BACKOFF_S)
+        else:
+            backoff = TASK_INITIAL_BACKOFF_S
 
 
 async def _catalog_loop(  # pragma: no cover - top-level glue
@@ -391,6 +484,36 @@ async def _clean_orphaned_discovery(  # pragma: no cover - MQTT glue
         # Let Home Assistant drop those entities before new discovery may claim
         # their ids (moving a pack to a new address relies on this).
         await asyncio.sleep(DISCOVERY_SETTLE_S)
+
+
+async def _learn_retained_counters(  # pragma: no cover - MQTT glue
+    mqtt: MqttClient, pipelines: Pipelines
+) -> None:
+    """Read the retained lifetime counters back into the high-water marks.
+
+    Like ``_clean_orphaned_discovery``: before any command subscription, so
+    draining the shared message queue cannot swallow a command. What a topic
+    means is decided by ``HighWater.learn`` (pure, unit-tested).
+    """
+    topics = (f"{PACK_TOPIC_PREFIX}+/+", f"{BANK_TOPIC_PREFIX}+")
+    for topic in topics:
+        await mqtt.subscribe(topic, qos=0)
+    learned = 0
+    messages = aiter(mqtt.messages)
+    try:
+        while True:
+            message = await asyncio.wait_for(anext(messages), DISCOVERY_SETTLE_S)
+            if message.retain and message.payload:
+                payload = bytes(message.payload).decode(errors="replace")
+                learned += pipelines.high_water.learn(str(message.topic), payload)
+    except TimeoutError:
+        pass
+    finally:
+        for topic in topics:
+            await mqtt.unsubscribe(topic)
+    logger.info("high-water: %d retained counter state(s) read back", learned)
+    pipelines.usage.apply_high_water(pipelines.high_water)
+    await asyncio.to_thread(pipelines.high_water.save)
 
 
 # A dropped broker connection ends the session; aiomqtt does not reconnect on
@@ -526,6 +649,8 @@ async def _run_session(  # pragma: no cover - top-level glue
                     "packs in bms_ids to remove the entities of others"
                 )
 
+        await _learn_retained_counters(mqtt, pipelines)
+
         # Always subscribe to every /set topic. The write executor enforces tier
         # gating and publishes a structured error to <bms>/error if a user posts
         # to a parameter whose tier is disabled by config — so the user gets
@@ -658,6 +783,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
                     "orphaned-discovery cleanup skipped: no pack known yet. It runs "
                     "on the next start, or list the packs in bms_ids"
                 )
+        await _learn_retained_counters(mqtt, pipelines)
         await listener.start()
 
         # Every /set topic of every pack, so a write attempt is answered with a
@@ -760,18 +886,24 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     loop.add_signal_handler(signal.SIGTERM, shutdown_event.set)
     loop.add_signal_handler(signal.SIGINT, shutdown_event.set)
 
+    high_water = HighWater.load()
     catalog, writer = open_catalog(
         settings,
         open_store=lambda: Store.open(now=datetime.now(UTC)),
         known=load_known_packs(),
+        high_water=high_water,
     )
     # The one time-zone resolution: live day / month totals and the history import.
     tz = await asyncio.to_thread(default_time_zone)
-    pipelines = await start_pipelines(settings, catalog, writer, tz=tz, now=datetime.now(UTC))
-    store_task = None if writer is None else asyncio.create_task(_store_loop(catalog, writer))
+    pipelines = await start_pipelines(
+        settings, catalog, writer, tz=tz, now=datetime.now(UTC), high_water=high_water
+    )
+    store_task = None if writer is None else asyncio.create_task(store_loop(catalog, writer))
     stats_task = start_statistics_export(writer, os.environ.get("SUPERVISOR_TOKEN"))
     bbc_task = (
-        asyncio.create_task(_battery_bank_compact(settings, catalog))
+        asyncio.create_task(
+            keep_running("battery bank compact", lambda: _battery_bank_compact(settings, catalog))
+        )
         if settings.install_dashboard else None
     )
     try:

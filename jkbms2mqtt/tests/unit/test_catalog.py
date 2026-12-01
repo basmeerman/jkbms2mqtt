@@ -196,7 +196,8 @@ class TestCommands:
         apply_command(cat, {"action": "migrate", "pack_id": "p002", "bus_address": 9})
         apply_command(cat, {"action": "register_replacement", "bus_address": 1})
         assert [(p.pack_id, p.name, p.bus_address, p.archived) for p in cat.packs()] == [
-            ("p001", "A", 1, True), ("p002", "BMS 2", 9, False), ("p003", "BMS 1", 1, False),
+            # Display order: address at creation (p003 replaced p001 at 1; p002 came from 2).
+            ("p001", "A", 1, True), ("p003", "BMS 1", 1, False), ("p002", "BMS 2", 9, False),
         ]
 
     @pytest.mark.parametrize(
