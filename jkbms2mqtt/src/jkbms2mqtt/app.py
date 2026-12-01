@@ -799,6 +799,11 @@ def _sync_bbc(sync: DashboardSync, *, force: bool = False) -> None:  # pragma: n
     except OSError as exc:
         logger.warning("battery bank compact: could not write the dashboard: %s", exc)
         return
+    except Exception:
+        # Never let an unexpected generator error end the background task: the
+        # next catalog change retries.
+        logger.exception("battery bank compact: dashboard generation failed")
+        return
     if written:
         logger.info(
             "battery bank compact: dashboard %s is up to date with the pack catalog",
