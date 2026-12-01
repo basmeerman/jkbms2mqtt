@@ -136,14 +136,22 @@ class Settings(BaseModel):
 
     # On startup, clear retained discovery configs of packs that are no longer
     # in bms_ids (a decommissioned pack, or a changed bms_name_prefix), which
-    # HA would otherwise keep forever as dead entities. Off by default: two
-    # bridges can share one broker, and a pack this instance does not poll may
-    # legitimately belong to the other one. See DOCS.md.
+    # HA would otherwise keep forever as dead entities. Off by default: a pack
+    # only temporarily left out of bms_ids would lose its device, area and
+    # names. (One add-on instance per broker is supported.) See DOCS.md.
     clean_orphaned_discovery: bool = False
 
     # Bank totals on the generated dashboard when a pack has no current value:
     # "strict" makes them unavailable, "partial" totals the packs that report.
     bank_completeness: BankCompleteness = BankCompleteness.STRICT
+
+    # Capacity estimate profile (spec §10 step 2): a run starts at SoC >=
+    # start, ends at SoC <= end and drops at least min_drop percentage points.
+    # Non-default values give a distinct profile id, so results of different
+    # parameters are never mixed (capacity.profile_for).
+    capacity_start_soc_min: Annotated[int, Field(ge=50, le=100)] = 95
+    capacity_end_soc_max: Annotated[int, Field(ge=0, le=50)] = 15
+    capacity_min_drop_pp: Annotated[int, Field(ge=10, le=100)] = 80
 
     @property
     def auto_discover(self) -> bool:
@@ -198,6 +206,16 @@ class Settings(BaseModel):
             )
         if not self.bms_name_prefix:
             raise ValueError("bms_name_prefix must not be empty")
+        start, end = self.capacity_start_soc_min, self.capacity_end_soc_max
+        if end >= start:
+            raise ValueError(
+                f"capacity_profile: end_soc_max ({end}) must be below start_soc_min ({start})"
+            )
+        if self.capacity_min_drop_pp > start - end:
+            raise ValueError(
+                f"capacity_profile: min_drop_pp ({self.capacity_min_drop_pp}) cannot exceed "
+                f"start_soc_min - end_soc_max ({start - end}); no run could ever qualify"
+            )
         return self
 
 
@@ -268,6 +286,11 @@ OPTION_GROUPS: dict[str, dict[str, str]] = {
         "dashboard_cells": "dashboard_cells",
         "clean_orphaned_discovery": "clean_orphaned_discovery",
         "bank_completeness": "bank_completeness",
+    },
+    "capacity_profile": {
+        "start_soc_min": "capacity_start_soc_min",
+        "end_soc_max": "capacity_end_soc_max",
+        "min_drop_pp": "capacity_min_drop_pp",
     },
     "diagnostics": {
         "log_level": "log_level",

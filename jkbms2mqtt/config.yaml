@@ -1,6 +1,6 @@
 ---
 name: jkbms2mqtt
-version: "2.6.1"
+version: "3.0.0"
 slug: jkbms2mqtt
 description: JK-BMS to MQTT bridge using the standard RS485 Modbus V1.0 / V1.1 protocol
 url: https://github.com/basmeerman/jkbms2mqtt
@@ -14,6 +14,9 @@ boot: auto
 init: false
 homeassistant: 2025.10.1
 hassio_api: true
+# Home Assistant Core API via the Supervisor proxy: Lovelace resource
+# registration (frontend_install.py), statistics and history import.
+homeassistant_api: true
 host_network: false
 uart: true  # required when the USB serial transport is selected
 services:
@@ -23,6 +26,17 @@ map:
   # Write access to the HA config dir (/homeassistant) so the add-on can
   # auto-install the Lovelace dashboard + package (install_dashboard option).
   - homeassistant_config:rw
+  # The add-on's own folder (/config here, /addon_configs/<slug> on the
+  # host): a daily database snapshot that survives an uninstall.
+  - addon_config:rw
+# A backup holds one consistent copy of the SQLite store, made by the online
+# backup API while the add-on keeps running, never the live files (DOCS.md,
+# "Data storage, backup and restore").
+backup_pre: python3 -m jkbms2mqtt.store snapshot
+backup_exclude:
+  - "*/bbc.sqlite3"
+  - "*/bbc.sqlite3-wal"
+  - "*/bbc.sqlite3-shm"
 
 # Every option below has a default. None are nullable / optional — that's
 # what suppresses the "Show unused optional configuration options" toggle in
@@ -59,6 +73,10 @@ options:
     dashboard_cells: 16
     clean_orphaned_discovery: false
     bank_completeness: strict
+  capacity_profile:
+    start_soc_min: 95
+    end_soc_max: 15
+    min_drop_pp: 80
   diagnostics:
     log_level: info
     debug_unverified_fields: false
@@ -101,6 +119,12 @@ schema:
     dashboard_cells: int(1,32)
     clean_orphaned_discovery: bool
     bank_completeness: list(strict|partial)
+  # Capacity estimate run criteria; end < start and min_drop <= start - end
+  # are checked at startup.
+  capacity_profile:
+    start_soc_min: int(50,100)
+    end_soc_max: int(0,50)
+    min_drop_pp: int(10,100)
   diagnostics:
     log_level: list(debug|info|warning|error)
     debug_unverified_fields: bool

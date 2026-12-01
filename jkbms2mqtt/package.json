@@ -1,0 +1,17 @@
+{
+  "name": "jkbms2mqtt-frontend-dev",
+  "private": true,
+  "description": "Dev-only tooling for the Battery Bank Compact frontend module (src/jkbms2mqtt/frontend). The add-on image never needs Node.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"tests/frontend/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
+    "happy-dom": "21.0.4"
+  }
+}

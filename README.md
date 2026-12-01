@@ -17,6 +17,14 @@ from Home Assistant.
 - **A ready-made multi-pack dashboard** the add-on writes for you and keeps in
   sync: a bank summary (total power/current, hottest pack, lowest SoC, alarms)
   plus a detail page per pack with cells, temperatures, and history.
+- **Battery Bank Compact** (new in 3.0) — a second, compact dashboard (Bank,
+  Overview, Capacity and one page per pack) whose cards ship inside the add-on:
+  no HACS cards, no CDN. It follows the add-on's pack catalog, so a new pack
+  gets its page without any YAML.
+- **Bank figures, measured usage and capacity estimate** — the add-on computes
+  bank SoC, current and spreads itself, integrates charged / discharged energy
+  per pack, and estimates each pack's capacity from natural discharges, stored
+  in its own database (included in Home Assistant backups).
 - **Safe by default** — every BMS setting is *visible*; you opt in (per tier) to
   make basic or safety-critical settings *editable*.
 - **Multi-pack** — up to 15 packs on one bus, over a TCP gateway or USB-RS485.
@@ -84,7 +92,7 @@ homeassistant:
   packages: !include_dir_named jkbms2mqtt/packages
 lovelace:
   dashboards:
-    jkbms2mqtt:
+    jk-bms:  # Home Assistant requires a hyphen in a dashboard url path
       mode: yaml
       title: JK-BMS
       icon: mdi:battery

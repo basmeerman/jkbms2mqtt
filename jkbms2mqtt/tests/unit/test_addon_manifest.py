@@ -9,7 +9,7 @@ the bridge silently ignores.
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
@@ -23,6 +23,7 @@ from jkbms2mqtt.config import (
     Transport,
     flatten_options,
 )
+from jkbms2mqtt.store import StorePaths
 
 ADDON = Path(__file__).resolve().parents[2]
 MANIFEST = yaml.safe_load((ADDON / "config.yaml").read_text())
@@ -75,3 +76,39 @@ def test_bms_ids_pattern(value: str, ok: bool) -> None:
     pattern = re.fullmatch(r"match\((.*)\)", MANIFEST["schema"]["bus"]["bms_ids"])
     assert pattern
     assert bool(re.match(pattern[1], value)) is ok
+
+
+# Where the Supervisor keeps this add-on's /data on the host. Its backup code
+# tests each file as `Path(path_data, <relative>).match(pattern)` (supervisor
+# apps/app.py `_is_excluded_by_filter`), which is what these tests replay.
+HOST_DATA = PurePosixPath("/data/apps/data/local_jkbms2mqtt")
+
+
+def _excluded(name: str) -> bool:
+    return any((HOST_DATA / name).match(p) for p in MANIFEST["backup_exclude"])
+
+
+def test_backup_holds_the_snapshot_not_the_live_database() -> None:
+    """PLAN §8 / OPS-02: backup_pre makes a consistent copy; the live files are excluded."""
+    assert MANIFEST["backup_pre"] == "python3 -m jkbms2mqtt.store snapshot"
+    assert MANIFEST.get("backup", "hot") == "hot"  # the add-on keeps running
+    live = StorePaths().live
+    for name in (live.name, f"{live.name}-wal", f"{live.name}-shm"):
+        assert _excluded(name), name
+    for kept in (StorePaths().data_snapshot.name, "bbc.pre-v2.sqlite3", "known_packs.json", "options.json"):
+        assert not _excluded(kept), kept
+
+
+def test_store_paths_match_the_mapped_folders() -> None:
+    """/data is always mapped; /config is addon_config, which survives an uninstall."""
+    assert "addon_config:rw" in MANIFEST["map"]
+    assert "homeassistant_config:rw" in MANIFEST["map"]
+    paths = StorePaths()
+    assert paths.live.parent == paths.data_snapshot.parent == PurePosixPath("/data")
+    assert paths.config_snapshot.parent == PurePosixPath("/config")
+
+
+def test_home_assistant_api_is_enabled() -> None:
+    """Decision B3 / OPS-02: resource registration (frontend_install), statistics
+    and history import need the Core API via the Supervisor proxy."""
+    assert MANIFEST["homeassistant_api"] is True

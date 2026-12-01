@@ -48,6 +48,22 @@ jobs:
       - name: Run tests with 100% branch coverage gate
         run: pytest --cov --cov-branch --cov-report=term --cov-fail-under=100
 
+  frontend:
+    # Battery Bank Compact frontend module (plain ES modules, no build step):
+    # node --test + happy-dom. Node is dev-only; the add-on image never needs it.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: jkbms2mqtt/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   dashboards:
     # Lint the dashboard generator, assert the committed artifacts are in sync
     # with it, and assert the dashboard references exactly the entities the
@@ -71,10 +87,15 @@ jobs:
       - run: pip install -e ./jkbms2mqtt[dev] pyyaml
       - name: Lint generator + checker
         run: ruff check --config jkbms2mqtt/pyproject.toml dashboards/generate.py dashboards/check_entities.py
+      # Writes the legacy dashboard + package and the Battery Bank Compact
+      # dashboard (dashboards/out/battery_bank_compact.yaml).
       - name: Assert committed dashboard artifacts are in sync with the generator
         run: |
           python dashboards/generate.py --bms-ids 1,2,3,4,5,6 --cells 16
           git diff --exit-code dashboards/out dashboards/packages
+          # git diff ignores untracked files: a generated artefact that was
+          # never committed must fail too.
+          test -z "$(git status --porcelain dashboards/out dashboards/packages)"
       - name: Assert dashboard entities match the bridge's entity table
         run: |
           python dashboards/check_entities.py

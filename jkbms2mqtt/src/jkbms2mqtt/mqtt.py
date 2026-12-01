@@ -116,7 +116,7 @@ def _device_info(bms_name: str) -> dict[str, Any]:
     }
 
 
-def _bridge_device_info() -> dict[str, Any]:
+def bridge_device_info() -> dict[str, Any]:
     """The HA ``device`` block for the bridge itself."""
     return {
         "identifiers": [BRIDGE_DEVICE_ID],
@@ -167,7 +167,8 @@ def orphan_removals(
     unmistakably ours — our discovery prefix, a known component, and a device
     id shaped ``<bms_name_prefix>_<slave id>_device_<object_id>`` — and its
     slave id is **not** in ``bms_ids``. Everything else is left alone: other
-    integrations, another jkbms2mqtt instance with a different prefix, and the
+    integrations, topics under another prefix (one add-on instance per broker
+    is supported; this is only defensive), and the
     packs we still poll (whose own removals ``build_discovery_messages``
     already handles).
 
@@ -304,9 +305,7 @@ def discovery_for_writable(
     if entity.register.unit:
         payload["unit_of_measurement"] = entity.register.unit
         # Match the precision the BMS encoding stores — see jk_settings.Encoding.
-        decimals = _decimals_for_encoding(entity.register.encoding)
-        if decimals is not None:
-            payload["suggested_display_precision"] = decimals
+        payload["suggested_display_precision"] = _decimals_for_encoding(entity.register.encoding)
     if component is Component.BINARY_SENSOR:
         payload["payload_on"] = "ON"
         payload["payload_off"] = "OFF"
@@ -359,9 +358,7 @@ def discovery_for_control(
     _gate_on_tier(payload, entity.register.tier)
     if entity.register.unit:
         payload["unit_of_measurement"] = entity.register.unit
-        decimals = _decimals_for_encoding(entity.register.encoding)
-        if decimals is not None:
-            payload["suggested_display_precision"] = decimals
+        payload["suggested_display_precision"] = _decimals_for_encoding(entity.register.encoding)
     if component is Component.NUMBER:
         payload["min"] = entity.register.min_value
         payload["max"] = entity.register.max_value
@@ -434,7 +431,7 @@ def discovery_for_bridge_tier(
         "name": sensor.name,
         "state_topic": tier_topic(sensor.tier),
         "unique_id": unique_id,
-        "device": _bridge_device_info(),
+        "device": bridge_device_info(),
         "availability_topic": BRIDGE_AVAILABILITY_TOPIC,
         "entity_category": "diagnostic",
         "payload_on": "online",
@@ -456,7 +453,7 @@ def discovery_for_bridge_mode(*, discovery_prefix: str) -> DiscoveryMessage:
         "name": BRIDGE_MODE_NAME,
         "state_topic": BRIDGE_MODE_TOPIC,
         "unique_id": unique_id,
-        "device": _bridge_device_info(),
+        "device": bridge_device_info(),
         "availability_topic": BRIDGE_AVAILABILITY_TOPIC,
         "entity_category": "diagnostic",
         "icon": "mdi:swap-horizontal",
@@ -493,13 +490,18 @@ def tier_state_messages(settings: Settings) -> list[tuple[str, str]]:
     ]
 
 
-def _decimals_for_encoding(encoding: Encoding) -> int | None:
-    """Decimals matching the BMS's native scale for the encoding."""
+def _decimals_for_encoding(encoding: Encoding) -> int:
+    """Decimals matching the BMS's native scale for the encoding.
+
+    ``U32_MILLI`` stores thousandths (3), ``U32_DECI`` / ``I32_DECI`` tenths (1).
+    ``U32_RAW`` holds whole units (seconds, µs, a cell count): 0 decimals, so
+    ``"3"`` and ``"16"``, never ``"3.000"``. ``BOOL32`` is published as ON/OFF.
+    """
     if encoding is Encoding.U32_MILLI:
         return 3
     if encoding is Encoding.U32_DECI or encoding is Encoding.I32_DECI:
         return 1
-    return None
+    return 0
 
 
 def build_discovery_messages(

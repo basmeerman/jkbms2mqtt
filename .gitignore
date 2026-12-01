@@ -27,3 +27,6 @@ recordings/
 # Curated evidence lives in scripts/captures/hw_evidence/ instead.
 jkbms2mqtt/scripts/captures/hw_snapshots/
 jkbms2mqtt/scripts/captures/passive/
+
+# Dev-only Node tooling for the frontend tests (jkbms2mqtt/package.json).
+node_modules/

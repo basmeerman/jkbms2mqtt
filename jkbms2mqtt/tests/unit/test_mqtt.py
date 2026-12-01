@@ -608,7 +608,8 @@ class TestOrphanRemovals:
         assert orphan_removals(topics, settings=s) == []
 
     def test_ignores_another_bridge_under_a_different_prefix(self) -> None:
-        """A second jkbms2mqtt with its own discovery prefix owns its topics."""
+        """A topic under another discovery prefix is never ours (defensive only:
+        one add-on instance per broker is supported)."""
         s = _settings(bms_ids=[1])
         topics = [self._topic("sensor", "BMS_7", "total_voltage", prefix="ha-other")]
         assert orphan_removals(topics, settings=s) == []
@@ -617,7 +618,7 @@ class TestOrphanRemovals:
         s = _settings(bms_ids=[1], bms_name_prefix="PACK")
         topics = [
             self._topic("sensor", "PACK_9", "total_voltage"),
-            self._topic("sensor", "BMS_9", "total_voltage"),  # another instance
+            self._topic("sensor", "BMS_9", "total_voltage"),  # another name prefix
         ]
         assert [m.topic for m in orphan_removals(topics, settings=s)] == [topics[0]]
 

@@ -12,6 +12,11 @@ One ``BmsRunner`` per slave address. Every cycle:
 Blocks A/B/C are stitched into a single 0x110-word buffer (zero-fill on
 failure) and decoded via ``jk_modbus.decode_realtime``.
 
+Availability follows freshness (decision B2): a pack is ``online`` while its
+data is current in the ``Catalog`` (a good block-A read within
+``Catalog.stale_after_s``) and ``offline`` otherwise, so its controls go
+unavailable with it. Every good block-A read is a catalog sample.
+
 All runners share a single pymodbus client. ``pymodbus`` serialises requests
 internally on a single asyncio task — no BusArbiter / asyncio.Lock needed at
 this layer.
@@ -22,11 +27,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from jkbms2mqtt.catalog import Catalog, Freshness
 from jkbms2mqtt.entities import PACKED_BIT_ENTITIES, WRITABLE_ENTITIES
 from jkbms2mqtt.mqtt import (
     build_discovery_messages,
@@ -100,6 +106,11 @@ class BmsRunner:
     # Shared with the WriteExecutor; when set, a settings capture that a write
     # has superseded is dropped rather than published over the echo (#34).
     ledger: WriteLedger | None = None
+    # The lasting pack catalog; a private in-memory one when not given.
+    catalog: Catalog | None = None
+    monotonic: Callable[[], float] = time.monotonic
+    # Every settings read, by bus address (the bank's balance switch).
+    on_settings: Callable[[int, Mapping[RegisterDef, float | bool]], None] | None = None
 
     _cell_count: int = field(default=16, init=False)
     _discovery_announced: bool = field(default=False, init=False)
@@ -108,6 +119,13 @@ class BmsRunner:
     # Last payload sent per topic, for the retained groups only. See
     # ``_publish_retained`` for why live telemetry is deliberately excluded.
     _published: dict[str, str] = field(default_factory=dict, init=False)
+    _online: bool | None = field(default=None, init=False)
+    _catalog: Catalog = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._catalog = self.catalog or Catalog.for_settings(
+            self.settings, monotonic=self.monotonic, utc=self.clock
+        )
 
     def force_full_republish(self) -> None:
         """Forget what has been published, so the next cycle re-sends everything.
@@ -161,10 +179,27 @@ class BmsRunner:
         ):
             topic, payload = render(msg)
             await self.publish(topic, payload.decode(), 1, True)
-        # Active polling keeps every configured pack available; a failing
-        # poll shows as an ageing ``last_seen`` instead, as before 2.6.
-        await self.publish(pack_availability_topic(self.bms_name), "online", 1, True)
+        # Availability as it stands: offline until the first good read.
+        await self._set_online(self._online is True, force=True)
         self._discovery_announced = True
+
+    async def check_freshness(self) -> None:
+        """Publish ``online`` while the pack's data is current, else ``offline``."""
+        pack = self._catalog.pack_at(self.slave_addr)
+        current = pack is not None and (
+            self._catalog.freshness(pack.pack_id, self.monotonic()) is Freshness.CURRENT
+        )
+        await self._set_online(current)
+
+    async def _set_online(self, online: bool, *, force: bool = False) -> None:
+        if self._online is online and not force:
+            return
+        await self.publish(
+            pack_availability_topic(self.bms_name), "online" if online else "offline", 1, True
+        )
+        if self._online is True and not online:
+            logger.warning("BMS %d: no good read for a while; marked unavailable", self.slave_addr)
+        self._online = online
 
     async def poll_loop(self) -> None:
         """Forever: poll, decode, publish.
@@ -176,13 +211,19 @@ class BmsRunner:
         await self.announce_discovery()
         while True:
             await self._poll_once()
+            await self.check_freshness()
             await asyncio.sleep(self.settings.poll_interval_s)
 
     async def _poll_once(self) -> None:
         regs = await self._read_realtime_blocks()
         if regs is None:
+            # T is measured between consecutive good reads only (catalog.read_failed).
+            self._catalog.read_failed(self.slave_addr)
             return
         live = decode_realtime(regs)
+        now, utc = self.monotonic(), self.clock()
+        self._catalog.confirm(self.slave_addr)
+        self._catalog.on_sample(self.slave_addr, now, utc, live)
         # Re-publish discovery if the BMS-reported cell count changes
         # (e.g. first poll updates from default 16 to actual N).
         if live.cell_count and live.cell_count != self._cell_count:
@@ -196,8 +237,9 @@ class BmsRunner:
             await self.publish(topic, payload, 0, False)
         # Retained so HA shows the true age of the data even after a bridge or
         # HA restart; only reached when block A succeeded.
-        topic, payload = state_message_last_seen(self.bms_name, self.clock())
+        topic, payload = state_message_last_seen(self.bms_name, utc)
         await self.publish(topic, payload, 1, True)
+        await self.check_freshness()
         await self._poll_static_info_if_needed()
         await self._poll_settings()
 
@@ -296,6 +338,7 @@ class BmsRunner:
             self.slave_addr,
             info.model, info.hw_version, info.sw_version, info.serial_number,
         )
+        self._catalog.observe_serial(self.slave_addr, info.serial_number)
         for topic, payload in state_messages_from_static(info, self.bms_name):
             await self.publish(topic, payload, 0, True)
         self._static_info_published = True
@@ -410,6 +453,8 @@ class BmsRunner:
                 )
             }
 
+        if self.on_settings is not None and register_values:
+            self.on_settings(self.slave_addr, register_values)
         for topic, payload in state_messages_from_settings(
             register_values=register_values,
             packed_values=packed_values,

@@ -17,6 +17,12 @@ packs to MQTT with Home Assistant auto-discovery. It runs in one of two modes:
 
 ## Before you start
 
+**One add-on instance per Home Assistant and MQTT broker.** Run a single
+jkbms2mqtt that serves the whole bank. Two instances on one broker are not
+supported: the bridge's own topics and entities (`jkbms2mqtt/…`, bank totals,
+per-pack usage and capacity, the pack catalog and its `p001`-style pack ids) are
+fixed names, so a second instance would overwrite the first one's.
+
 Active polling:
 
 - **Firmware**: every BMS must run firmware ≥ 19 (any recent JK-BMS).
@@ -75,7 +81,7 @@ the groups automatically on the first start (logged as `options migration`).
 |---|---|---|
 | `topology` | `active_polling` | `active_polling` or `passive_listening` (see above). 2.5.x's `master_poll` becomes `active_polling`. |
 | `bms_ids` | `auto` | `auto` finds the packs: active polling scans addresses 1..15 at startup, passive listening adds every pack it hears (after two valid frames). Or a comma-separated list of bus addresses, e.g. `1,2,3` or `0,2,3,4,5,6`; then only those are served. Address 0 is only valid in passive listening. A pack missed by the active scan is found at the next start — list the packs for a bank that must always be complete. |
-| `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. |
+| `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. A changed prefix is applied to the existing packs at the next start; their pack ids and history stay. |
 
 **Active polling** (ignored in passive listening)
 
@@ -110,6 +116,16 @@ the groups automatically on the first start (logged as `options migration`).
 | `dashboard_cells` | `16` | Cells per pack on that dashboard. |
 | `clean_orphaned_discovery` | `false` | On startup, clear retained discovery configs of packs this add-on no longer serves. See [Removing a pack](#removing-a-pack). |
 | `bank_completeness` | `strict` | `strict`: the bank totals (power, current, minimum SoC, maximum temperature) become unavailable while any pack has no current value, and the bank alarm is unavailable rather than "off" when it cannot see every pack — a reported alarm always shows. `partial`: total whichever packs report. |
+
+**Capacity estimate** (`capacity_profile`)
+
+| Option | Default | Notes |
+|---|---|---|
+| `start_soc_min` | `95` | A capacity run starts at a state of charge of at least this value. |
+| `end_soc_max` | `15` | A run must reach a state of charge of at most this value. Must be below `start_soc_min`. |
+| `min_drop_pp` | `80` | Smallest start-to-end drop, in percentage points, that counts. At most `start_soc_min - end_soc_max`. |
+
+See [Measured usage and capacity estimate](#measured-usage-and-capacity-estimate).
 
 **Diagnostics**
 
@@ -175,7 +191,7 @@ homeassistant:
   packages: !include_dir_named jkbms2mqtt/packages
 lovelace:
   dashboards:
-    jkbms2mqtt:
+    jk-bms:  # Home Assistant requires a hyphen in a dashboard url path
       mode: yaml
       title: JK-BMS
       icon: mdi:battery
@@ -196,6 +212,107 @@ as editable controls for a tier that is on, as read-only rows otherwise.
 > [MIGRATION.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/MIGRATION.md#entity-ids).
 
 To opt out entirely, set `install_dashboard: false`; nothing is written.
+
+## Battery Bank Compact dashboard
+
+Battery Bank Compact is a second, compact dashboard (Bank, Overview, Capacity
+and one page per pack). Its cards are a small JavaScript module that ships
+inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
+
+### What the add-on does automatically, on every start
+
+- Copies the module to
+  `<config>/www/jkbms2mqtt/bbc-<version>-<hash>/battery-bank-compact.js`.
+  The folder name changes whenever the module's content changes, so browsers
+  never keep running an old copy (Home Assistant serves `/local` files with a
+  one-month cache). The previous folder is kept for rollback; older ones are
+  removed. Nothing else in `<config>/www` is touched.
+- Registers that file as a Lovelace resource (**Settings → Dashboards → ⋮ →
+  Resources**), or points the existing `/local/jkbms2mqtt/…` entry at the new
+  folder. Other resources are never changed. This uses the Home Assistant API
+  access the add-on asks for (`homeassistant_api`).
+- Writes `<config>/jkbms2mqtt/battery_bank_compact.yaml`, the dashboard
+  itself, and rewrites it about five seconds after the pack catalog changes
+  (a pack added, renamed, archived, replaced or moved; its cell count or
+  nominal capacity first read). An unchanged dashboard is not rewritten; the
+  file it replaces is kept as `battery_bank_compact.yaml.prev`. Refresh the
+  browser to see a change.
+
+All of this follows `install_dashboard`; with `install_dashboard: false` the
+add-on writes neither dashboard nor the module.
+
+### One-time steps
+
+**1. Add the dashboard to `configuration.yaml`** (next to the JK-BMS one if
+you have it), then restart Home Assistant:
+
+```yaml
+lovelace:
+  dashboards:
+    battery-bank-compact:
+      mode: yaml
+      title: Battery Bank Compact
+      icon: mdi:home-battery
+      show_in_sidebar: true
+      filename: jkbms2mqtt/battery_bank_compact.yaml
+```
+
+**2. Restart Home Assistant once if the add-on created `<config>/www`.**
+Home Assistant only serves `/local` when that folder existed when it started.
+The add-on log says so (`created /homeassistant/www — restart Home Assistant
+once`) on the start that created it. Without the restart the cards show
+"Custom element doesn't exist".
+
+**3. Only if the log asks for it: add one resource by hand.** When the add-on
+cannot register the resource — your resources are defined in YAML
+(`lovelace: resource_mode: yaml`), or Home Assistant refused — the log shows
+`the dashboard resource could not be registered automatically` with the
+reason. Add this one resource once; it never needs to change again, because
+it always loads the module version the add-on installed last:
+
+- UI: **Settings → Dashboards → ⋮ → Resources → Add resource**, URL
+  `/local/jkbms2mqtt/loader.js`, type **JavaScript module**.
+- YAML resource mode, in `configuration.yaml`:
+
+  ```yaml
+  lovelace:
+    resource_mode: yaml
+    resources:
+      - url: /local/jkbms2mqtt/loader.js
+        type: module
+  ```
+
+The message stops once the resource is present. After an add-on update with
+this loader, refresh the browser twice (the first load may come from the
+browser's offline cache).
+
+### Keeping both dashboards
+
+The JK-BMS dashboard (`dashboard.yaml`) and Battery Bank Compact are separate
+files with separate sidebar entries; keep both blocks under
+`lovelace: dashboards:` as long as you like. Battery Bank Compact does not use
+Mushroom, stack-in-card or entity-progress-card; those are only needed by the
+JK-BMS dashboard. To drop either one, remove its block and restart Home
+Assistant.
+
+### Rollback
+
+The previous module version stays in `<config>/www/jkbms2mqtt/`. To go back
+to it by hand:
+
+1. Look up the older `bbc-<version>-<hash>` folder name in
+   `<config>/www/jkbms2mqtt/` (with the File editor or Samba add-on).
+2. **Settings → Dashboards → ⋮ → Resources**, open the
+   `/local/jkbms2mqtt/bbc-…/battery-bank-compact.js` entry and change the
+   folder part to the older name. With the manual `loader.js` resource,
+   edit `<config>/www/jkbms2mqtt/current.json` instead:
+   `{"entry": "bbc-<version>-<hash>/battery-bank-compact.js"}`.
+3. Refresh the browser.
+
+This lasts until the add-on restarts, which installs its own version again.
+To stay on an older version, restore the add-on backup Home Assistant made
+before the update (**Settings → System → Backups**); that version then
+installs its own module on start.
 
 ## Passive listening
 
@@ -254,7 +371,8 @@ stays silent for an hour while the other packs keep reporting is forgotten —
 dropped from the dashboard and the
 bank totals — and comes back by itself when it is heard again. Its entities
 stay (unavailable) until `clean_orphaned_discovery` removes them. A pack listed
-in `bms_ids` is never forgotten.
+in `bms_ids` is never forgotten. The pack catalog keeps a forgotten pack (see
+*Pack catalog*).
 
 ## Moving a pack to another address
 
@@ -295,17 +413,316 @@ skipped altogether (one startup scan is no proof that a pack is gone), and in
 passive listening it waits until packs have been found once. List the packs in
 `bms_ids` to make it run.
 
-> **Why it is off by default.** Two bridges can share one broker. A pack this
-> instance does not poll may legitimately belong to the other one, and clearing
-> its configs would delete that instance's entities from Home Assistant. Turn
-> the option on deliberately, check the log, and turn it off again if you like —
-> the cleanup only needs to run once.
+> **Why it is off by default.** Clearing a config deletes that pack's entities —
+> with their device, area and names — from Home Assistant. A pack that is only
+> temporarily left out of `bms_ids` would lose them. Turn the option on
+> deliberately, check the log, and turn it off again if you like — the cleanup
+> only needs to run once.
 
 Prefer to do it by hand? Publish an empty retained message to each stale topic:
 
 ```sh
 mosquitto_pub -r -n -t 'homeassistant/sensor/BMS_7_device_total_voltage/config'
 ```
+
+## Pack catalog
+
+Next to the packs it currently serves, the add-on keeps a lasting **catalog**
+of every pack it has ever known. Each pack gets a fixed id (`p001`, `p002`, …)
+when it is first confirmed — after two good frames in passive listening, after
+the first good read in active polling — and keeps it for life. On the first
+start of this version, every pack in `bms_ids` and every remembered pack
+becomes a catalog entry, in address order. A new installation that finds its
+packs by listening (`bms_ids: auto`, nothing remembered) waits about ten
+seconds (two bus cycles) and then creates every pack heard so far at once, in
+address order, so `p001` is the master and the order never depends on which
+pack happened to send first. Packs are shown by bus address (the master
+first); a pack added later takes its place by address.
+
+With an explicit `bms_ids` in active polling, a pack whose address is no
+longer listed is *not expected*: it stays in the catalog with its history,
+is left out of the bank totals, and its sensors are not announced again.
+Listing the address again makes it expected again.
+
+The catalog **never forgets** a pack. A pack that goes silent stays, marked as
+*stale* (no data for `stale_after_s`) and later *not seen for a long time*
+(after 5 minutes, or 10 cycles if that is longer). Forgetting a silent pack
+after an hour (see *Remembered packs*) only affects which packs get their
+discovery republished; the catalog keeps the pack.
+
+**Availability.** In both modes a pack is *available* while its data is
+current, and *unavailable* otherwise. Its controls follow it, so a setting
+cannot be changed on a pack whose data is not current. In active polling a
+pack is unavailable until its first good read after a start, and goes
+unavailable after `stale_after_s` or three poll cycles without a good read,
+whichever is longer. (Before 3.0, active polling always showed every pack as
+available.) When the add-on stops, it marks the bridge and every pack
+unavailable before it disconnects. Should the bridge still disappear without
+doing so, the Battery Bank Compact cards show a pack whose last data is older
+than the *not seen* limit as *Not seen for a long time*, even while its
+entities still read available.
+
+**In Home Assistant.** The bridge device shows `sensor.jkbms2mqtt_catalog`:
+its state is the number of packs that count in the bank, and its attributes
+hold the whole catalog (the retained JSON on `jkbms2mqtt/catalog`). Per pack
+there are **Archive** and **Unarchive** buttons.
+
+**Actions.** A bus address alone does not prove which physical pack answers
+there, so the catalog never decides by itself that a pack was replaced or
+moved. You tell it, with a button or a JSON message on
+`jkbms2mqtt/catalog/set`. These commands never touch the BMS bus and work in
+both modes:
+
+| Action | Message | Effect |
+|---|---|---|
+| Rename | `{"action": "rename", "pack_id": "p001", "name": "Rack top"}` | Display name only; ids stay |
+| Archive | `{"action": "archive", "pack_id": "p003"}` | Leaves the bank totals; history kept |
+| Unarchive | `{"action": "unarchive", "pack_id": "p003"}` | Back in the bank |
+| Replacement | `{"action": "register_replacement", "bus_address": 3}` | The pack at address 3 is archived; a new pack id starts there |
+| Address change | `{"action": "migrate", "pack_id": "p002", "bus_address": 7}` | Same pack id, now at address 7 |
+
+When a pack has moved, the bridge has usually already created a new catalog
+entry for the address where it now answers. Archive that entry first, then
+migrate the original pack to the new address. The catalog refuses to migrate
+onto an address that belongs to a pack that is not archived. Moving the Home
+Assistant entities and their history is a separate step (*Moving a pack to
+another address*).
+
+In active polling the serial number is read once per start. If it differs
+from the serial stored for that address, the catalog marks an *identity
+conflict*: it logs a warning, shows `identity_conflict: true` in the catalog,
+and stops counting energy for that pack until you register the replacement or
+migrate the pack. Passive listening never receives serial numbers.
+
+Invalid messages are logged and ignored.
+
+## Measured usage and capacity estimate
+
+From every real-time reading the add-on integrates, per pack, the DC current
+and the product voltage × current (trapezoid rule; charge and discharge are
+split at the zero crossing, so they never cancel). It does this itself, in
+both operating modes, whether or not a browser is open; the BMS's own
+counters are not used, so a BMS counter reset changes nothing.
+
+An interval longer than three cycles of that pack (3·T, ≈ 15 s on a JK master
+bus), a reconnect of MQTT or of the bus, and every add-on restart are **gaps**:
+nothing is filled in, and the gap is recorded with its reason and counted as
+missing coverage. Energy is saved once a minute per pack; a crash loses at most
+the open minute, which the restart then counts as part of the gap — never
+twice. Calendar days and months follow Home Assistant's time zone (read from
+Home Assistant at start; if that fails, the add-on's `TZ`; otherwise UTC), so a
+daylight-saving day has 23 or 25 hours.
+
+These sensors belong to the **pack**, not to its bus address: each pack in
+the catalog is a Home Assistant device of its own, named after the pack
+(`BMS 0` until you rename it), with entity ids built from its pack id
+(`p001`, `p002`, …). A pack moved to another address (*migrate*) keeps its
+counters; a replacement on the same address starts its own. Renaming a pack
+renames the device, never the entity ids.
+
+| Entity | Meaning |
+|---|---|
+| `sensor.jkbms2mqtt_<pack_id>_charged_energy` / `_discharged_energy` | Lifetime recorded DC energy in / out (kWh, `total_increasing`), updated once a minute |
+| `sensor.jkbms2mqtt_<pack_id>_charged_capacity` / `_discharged_capacity` | The same in Ah |
+| `sensor.jkbms2mqtt_<pack_id>_usage_24h` | Discharged kWh over the last 24 h up to the last complete minute; attributes: charged/discharged kWh and Ah, `coverage` (0–1), `gap_s`, window |
+| `sensor.jkbms2mqtt_<pack_id>_capacity_estimate` | Estimated full capacity (kWh) or unknown; attributes: status, runs, range, nominal, lifetime change, EFC, yearly development |
+
+The catalog (`sensor.jkbms2mqtt_catalog`, attribute `packs`) lists which pack
+id is at which address. In the first 24 hours of monitoring the usage window
+starts at the monitoring start: `window_start_utc` says so, and `coverage` is
+the share of that shorter window that was recorded. A lifetime counter never
+goes down: see *Data storage, backup and restore*. If the stored usage cannot
+be read at start, the lifetime counters are not published at all (rather than
+starting again from 0) until the next start that can read it.
+
+On the bridge device: `sensor.jkbms2mqtt_bank_charged_energy`,
+`_bank_discharged_energy`, `_bank_usage_24h` and `_bank_capacity_estimate`,
+plus the live bank sensors (`sensor.jkbms2mqtt_bank_state_of_charge`,
+`_bank_current`, `_bank_voltage`, …), which are computed by the add-on from
+the packs whose data is current: a missing pack makes a bank total unknown and
+shows the subtotal with `5/6`-style coverage. These replace the template
+sensors of the generated `jkbms_aggregates.yaml` package, which still works in
+3.0 but is deprecated and will be removed in a later release.
+
+**Recorder (optional).** The `capacity_estimate` sensors carry their run list
+and trend as attributes (bounded, under 12 kB; they change only when a result
+changes). The dashboard reads them from the current state, never from the
+recorder, and these sensors keep no long-term statistics. The add-on does not
+change your recorder settings: Home Assistant's `recorder: exclude:` can only
+leave out whole entities, not single attributes, and your recorder setup is
+yours. To keep these attributes out of the database, add this to the
+`recorder:` block of `configuration.yaml` yourself (merge it with an
+existing `exclude:`) and restart Home Assistant. Their state history is then
+not recorded either; the dashboard does not need it.
+
+```yaml
+recorder:
+  exclude:
+    entities:
+      - sensor.jkbms2mqtt_bank_capacity_estimate
+    entity_globs:
+      - sensor.jkbms2mqtt_p*_capacity_estimate
+```
+
+**Capacity estimate.** The add-on watches natural discharges; it never starts
+one. A run starts at a state of charge of at least `start_soc_min` (default
+95 %), ends at the lowest point before the bank charges again (at most
+`end_soc_max`, default 15 %), must drop at least `min_drop_pp` (default 80
+points) and may not contain a gap, a SoC jump or more than 0.5 % of nominal
+energy of recharging. The estimate is `net discharged kWh / (drop / 100)`; the
+value shown is the median of the last three accepted runs (`Provisional · 1/3`
+and `· 2/3` before that). Without a qualifying run the status is
+`No valid run yet` — never a made-up 100 %.
+
+*Choosing the run criteria.* If your bank never goes from 95 % to 15 % (an
+ESS that keeps a reserve, for example), no run ever qualifies. Lowering the
+criteria (say `end_soc_max: 40`, `min_drop_pp: 50`) makes runs possible, at a
+cost in accuracy: the BMS reports whole percent, so the measured drop is
+uncertain by about one point (±1 pp). Over an 80-point drop that is about
+±1.25 % of the estimate; over 50 points ±2 %, over 30 points more than ±3 %. A changed
+criterion starts a new result series (its profile id, e.g.
+`soc_dc_estimate_v1[s95,e40,d50]`, names the values): earlier results stay
+stored with their own profile and are not mixed into the new estimate.
+
+## Data storage, backup and restore
+
+The catalog, the measured energy (lifetime counters, minute totals of the last
+48 hours, daily and monthly totals) and the capacity runs are kept in a
+SQLite database in the add-on's own storage, `/data/bbc.sqlite3`.
+SQLite is part of Python, so nothing extra is installed and no database server
+runs.
+
+| Situation | What happens |
+|---|---|
+| Normal operation | One writer; the catalog is saved on every change and its last-seen times once a minute; energy once per completed minute per pack. |
+| Add-on update | `/data` stays. On start the database is migrated to the new schema if needed, in one transaction, after copying it to `/data/bbc.pre-v<N>.sqlite3`. |
+| Home Assistant backup | Before the backup, the add-on writes a consistent copy to `/data/bbc.snapshot.sqlite3` with SQLite's online backup API (`backup_pre`), without stopping. The live database files are excluded, so the backup holds exactly that one copy. |
+| Backup restored | The restored `/data` has the snapshot but no live database. On start the snapshot becomes the live database. The time between the snapshot and the restore is recorded as a gap, never filled in. |
+| Uninstall and reinstall | An uninstall deletes `/data`. Once a day the add-on also writes the snapshot to its own config folder, which Home Assistant keeps unless you choose to delete the add-on's data when uninstalling. On the host it is `bbc.snapshot.sqlite3` in the folder under `/addon_configs/` whose name ends in `jkbms2mqtt` (`/config` inside the add-on). If `/data` is empty, that copy is restored, and the log says so. |
+| Everything lost | The add-on starts with an empty catalog and rebuilds it from the packs it hears. Usage totals can be imported back from Home Assistant's statistics (*Importing existing Home Assistant history*); capacity runs cannot. |
+
+**Counters never go backwards.** A restored snapshot is older than what Home
+Assistant has already seen. So the add-on also remembers the highest lifetime
+counters it has published, and the highest pack id it has handed out, in
+`bbc_highwater.json` in the same config folder (`/config` inside the add-on;
+rewritten atomically when a value grows), and reads the counters back from
+the broker's retained states at every connect. After a restore a counter that
+fell short continues from the published value; the difference is logged and
+recorded as a `restore_shortfall` gap. A pack id is never handed out twice,
+even after restoring a snapshot made before it existed.
+
+At start the add-on uses the first usable database in this order: the live
+database, the `/data` snapshot, the config-folder snapshot, and finally a new
+empty one. A live database that cannot be opened is renamed to
+`bbc.unusable-<time>.sqlite3` and kept for inspection. If the database cannot
+be opened at all, the add-on logs an error and keeps working without saving
+the catalog.
+
+**Rolling back to an older add-on version.** An older version refuses a
+database with a newer schema and runs without it. Its log names the file to
+restore. To go back, stop the add-on, replace `/data/bbc.sqlite3` with
+`/data/bbc.pre-v<N>.sqlite3`, and delete `bbc.sqlite3-wal` and
+`bbc.sqlite3-shm`. Changes made since the upgrade are lost.
+
+**A snapshot by hand** (for example before experimenting), from the add-on's
+container:
+
+```sh
+python3 -m jkbms2mqtt.store snapshot --out /config/bbc.manual.sqlite3
+```
+
+### Usage totals in Home Assistant statistics
+
+Every complete hour of measured usage is also written to Home Assistant's
+long-term statistics, which Home Assistant keeps indefinitely (a Recorder
+purge does not remove them):
+
+| Statistic id | Unit |
+|---|---|
+| `jkbms2mqtt:<pack_id>_charged_energy`, `…_discharged_energy` | kWh |
+| `jkbms2mqtt:<pack_id>_charged_capacity`, `…_discharged_capacity` | Ah |
+| `jkbms2mqtt:bank_charged_energy`, `…_discharged_energy` | kWh |
+
+Each value is a running total: the change over a day, month or year is that
+period's usage (the Capacity tab reads them this way). An hour is written
+about three minutes after it ends, and never again; after a restart the
+add-on continues after the last hour Home Assistant already has. An hour
+without measurements (the add-on was stopped, a pack was silent) is written
+with an unchanged total — a gap is never shown as measured zero use. If Home
+Assistant was unreachable for more than 48 hours, those older hours are not
+written; their usage is still in the add-on's own daily totals. The bank
+totals add up the packs that belonged to the bank in each hour, including
+packs archived later.
+
+Because these statistics survive an uninstall, they are also the way back
+when the add-on's own data is gone: see the next section.
+
+## Importing existing Home Assistant history
+
+Optionally, usage and capacity history from before this add-on version (or
+after its data was lost) can be imported from what Home Assistant already
+recorded. It is a two-step action: a **dry run** shows what would be
+imported; nothing is stored until you **confirm** it. It never changes a BMS
+setting and does not interrupt monitoring.
+
+**Start a dry run** by publishing to `jkbms2mqtt/import/set` (Developer tools →
+Actions → `mqtt.publish`), with times in ISO 8601 including the UTC offset:
+
+```json
+{"action": "dry_run", "pack_id": "p001",
+ "start": "2026-10-01T00:00:00+02:00", "end": "2026-12-01T00:00:00+01:00"}
+```
+
+The window is rounded inward to whole days in Home Assistant's time zone and
+never includes today. By default the import reads the pack's current entities
+(`sensor.bms_0_total_voltage`, `sensor.bms_0_total_current`,
+`sensor.bms_0_state_of_charge` for a pack at address 0) and the add-on's own
+statistics of that pack. Other entities or statistics can be named with
+`"entities": {"voltage": …, "current": …, "soc": …}` and
+`"statistics": {"charged_kwh": …, "discharged_kwh": …, "charged_ah": …,
+"discharged_ah": …}`; `"cycle_s"` sets the sample interval the history was
+recorded with (default: the pack's current one).
+
+**Read the report** in the attributes of `sensor.jkbms2mqtt_history_import`
+on the jkbms2mqtt device (also retained on `jkbms2mqtt/import/report`). Its
+state is `idle`, `dry_run_ready`, `importing`, `done` or `failed`. The report
+lists, per interval, which source would be used, the coverage, the overlap
+with data the add-on already has, the usage that would be added, the
+capacity runs that would be accepted or rejected (with reasons), and every
+excluded interval with its reason.
+
+**Confirm** with the *History import confirm* button
+(`button.jkbms2mqtt_history_import_confirm`), or `{"action": "confirm"}`.
+Cancel with `{"action": "cancel"}`. The *History import dry run* button
+(`button.jkbms2mqtt_history_import_dry_run`) repeats the last requested dry
+run. These entities are on the jkbms2mqtt device only, not on the dashboard.
+
+What gets imported, and what not:
+
+- **Recorded states** of voltage, current and state of charge are treated
+  exactly like live data: the same integration, the same gap limit (three
+  sample intervals) and the same capacity rules. Only states recorded often
+  enough can produce capacity runs; coarser history gives no capacity result
+  and no usage for its gaps — nothing is filled in.
+- **Hourly statistics** with running totals (the add-on's own statistics
+  above) are imported as usage only. An hour of totals is not a measurement
+  series, so it never produces a capacity result. Hourly averages of voltage
+  or current are never used. Usage from statistics is used only when charged
+  and discharged energy and capacity are all available for that hour.
+- **Live data wins.** Days on or after the day this pack's live monitoring
+  started, and days that already hold data, are left out and reported as
+  excluded. Importing the same period again adds nothing.
+- **Identity.** History behind an address only belongs to a pack while that
+  pack was bound to it. Periods when another pack was at that address are
+  excluded; history from before the add-on knew the address is imported
+  under the pack you chose, and the report says so.
+- Everything is stored in one transaction, with the source, import time,
+  original period, entities, statistics, profile and coverage recorded.
+  Lifetime counters and the monitoring start are not changed.
+
+What it cannot bring back: capacity runs whose history Home Assistant no
+longer has (states are kept for the Recorder's `purge_keep_days`, 10 days by
+default), and anything Home Assistant never recorded.
 
 ## Writes
 
@@ -322,7 +739,9 @@ those entities are *writable*:
   leave off unless you know exactly what you're changing.
 
 Any write to a parameter whose tier is *off* is rejected by the bridge with a
-structured JSON error on `<bms_name>/error`. This is the default safe state:
+structured JSON error on `<bms_name>/error`. So is a write to a pack whose data
+is not current (no good read within its stale limit): the bridge never writes
+to a pack it is not hearing from. This is the default safe state:
 HA users can see what every setting is, but cannot accidentally change a
 safety-critical threshold.
 

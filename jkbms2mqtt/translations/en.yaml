@@ -107,6 +107,26 @@ configuration:
         description: >-
           strict = bank totals become unavailable while any pack is missing;
           partial = total the packs that report.
+  capacity_profile:
+    name: Capacity estimate
+    description: >-
+      Which natural discharges count as a capacity run. Changing a value starts a
+      new result series; earlier results keep their own profile.
+    fields:
+      start_soc_min:
+        name: Run start SoC at least (%)
+        description: A run starts at a state of charge of at least this value (default 95).
+      end_soc_max:
+        name: Run end SoC at most (%)
+        description: >-
+          A run must reach a state of charge of at most this value (default 15).
+          Must be below the start value.
+      min_drop_pp:
+        name: Minimum SoC drop (percentage points)
+        description: >-
+          Smallest start-to-end drop that counts (default 80). A smaller drop
+          triggers more often but is less accurate: the BMS reports whole
+          percent, so ±1 point weighs more over a short drop.
   diagnostics:
     name: Diagnostics
     description: Logging and troubleshooting.
