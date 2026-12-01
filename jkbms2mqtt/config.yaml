@@ -72,6 +72,10 @@ options:
     dashboard_cells: 16
     clean_orphaned_discovery: false
     bank_completeness: strict
+  capacity_profile:
+    start_soc_min: 95
+    end_soc_max: 15
+    min_drop_pp: 80
   diagnostics:
     log_level: info
     debug_unverified_fields: false
@@ -114,6 +118,12 @@ schema:
     dashboard_cells: int(1,32)
     clean_orphaned_discovery: bool
     bank_completeness: list(strict|partial)
+  # Capacity estimate run criteria; end < start and min_drop <= start - end
+  # are checked at startup.
+  capacity_profile:
+    start_soc_min: int(50,100)
+    end_soc_max: int(0,50)
+    min_drop_pp: int(10,100)
   diagnostics:
     log_level: list(debug|info|warning|error)
     debug_unverified_fields: bool

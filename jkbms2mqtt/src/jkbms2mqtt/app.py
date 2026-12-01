@@ -11,7 +11,11 @@ rejection and never reach a bus.
 
 Both modes share one ``Catalog`` for the life of the process, persisted in
 the SQLite ``Store`` and published on MQTT by a ``CatalogPublisher`` per
-session.
+session. Two more process-wide catalog sample sinks feed Battery Bank Compact:
+a ``LiveTracker`` (bank sensors, published by a ``BankPublisher`` per session)
+and the ``UsagePipeline`` (energy, capacity runs; published by a
+``UsagePublisher`` per session). Every session is a new energy source, so the
+integration never bridges a reconnect.
 """
 
 from __future__ import annotations
@@ -23,14 +27,18 @@ import signal
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aiomqtt import Client as MqttClient
 from aiomqtt import Will
 
 from jkbms2mqtt import dashboard
+from jkbms2mqtt.bank_mqtt import BankPublisher, LiveTracker
 from jkbms2mqtt.bms_runner import BmsRunner
+from jkbms2mqtt.capacity import profile_for
 from jkbms2mqtt.catalog import Catalog, CatalogEvent
 from jkbms2mqtt.catalog_mqtt import CATALOG_SET_TOPIC, CatalogPublisher
 from jkbms2mqtt.config import Settings, load_settings
@@ -47,8 +55,11 @@ from jkbms2mqtt.options_migration import OptionsUnavailable, migrate
 from jkbms2mqtt.packs import load_known_packs, save_known_packs, scan_bus
 from jkbms2mqtt.passive_listener import PassiveListener, pump
 from jkbms2mqtt.passive_source import chunks_for
+from jkbms2mqtt.protocol.jk_modbus import RT_FIELDS_BEYOND_NATIVE_FRAME
 from jkbms2mqtt.store import Store, StoreError, StoreWriter, save_job
 from jkbms2mqtt.transport import ModbusClient, build_client, connect_with_backoff
+from jkbms2mqtt.usage import RestoredUsage, UsagePipeline, default_time_zone, load_restored
+from jkbms2mqtt.usage_mqtt import UsagePublisher
 from jkbms2mqtt.write_executor import WriteExecutor, WriteRequest
 from jkbms2mqtt.write_ledger import WriteLedger
 
@@ -133,6 +144,94 @@ def attach_store(catalog: Catalog, writer: StoreWriter) -> None:
     save()
 
 
+@dataclass
+class Pipelines:
+    """The process-wide sample sinks behind the bank and usage sensors."""
+
+    usage: UsagePipeline
+    tracker: LiveTracker
+
+    def close(self) -> None:
+        """Clean stop: checkpoint every open minute."""
+        self.usage.close()
+        self.usage.detach()
+
+
+async def start_pipelines(
+    settings: Settings,
+    catalog: Catalog,
+    writer: StoreWriter | None,
+    *,
+    tz: ZoneInfo,
+    now: datetime,
+) -> Pipelines:
+    """Restore the usage state and attach the sinks to the catalog.
+
+    When the stored usage cannot be read the pipeline runs without the store:
+    writing fresh counters over unread ones would lose the lifetime totals.
+    """
+    restored: RestoredUsage | None = None
+    submit = None if writer is None else writer.submit
+    if writer is not None:
+        try:
+            restored = await writer.run(load_restored(now))
+        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+            logger.error(
+                "usage: cannot read the stored usage (%s: %s); energy and capacity are not "
+                "saved this run", type(exc).__name__, exc,
+            )
+            submit = None
+    missing = RT_FIELDS_BEYOND_NATIVE_FRAME if settings.passive else frozenset()
+    profile = profile_for(
+        settings.capacity_start_soc_min, settings.capacity_end_soc_max, settings.capacity_min_drop_pp
+    )
+    usage = UsagePipeline(
+        catalog, profile=profile, tz=tz, restored=restored, submit=submit, missing_fields=missing
+    )
+    usage.attach()
+    tracker = LiveTracker(catalog, missing_fields=missing)
+    tracker.attach()
+    return Pipelines(usage=usage, tracker=tracker)
+
+
+@dataclass
+class SessionOutputs:
+    """Bank and usage sensors of one MQTT session."""
+
+    bank: BankPublisher
+    usage: UsagePublisher
+
+    async def flush(self) -> None:
+        await self.bank.flush()
+        await self.usage.flush()
+
+    def resend_all(self) -> None:
+        self.bank.resend_all()
+        self.usage.resend_all()
+
+
+def session_outputs(
+    settings: Settings,
+    catalog: Catalog,
+    pipelines: Pipelines,
+    publish: Callable[[str, str, int, bool], Awaitable[None]],
+    *,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> SessionOutputs:
+    """A new session: a new energy source, and the sensors announced afresh."""
+    pipelines.usage.new_source()
+    return SessionOutputs(
+        bank=BankPublisher(
+            tracker=pipelines.tracker, publish=publish,
+            discovery_prefix=settings.discovery_prefix, monotonic=monotonic,
+        ),
+        usage=UsagePublisher(
+            pipeline=pipelines.usage, catalog=catalog, publish=publish,
+            discovery_prefix=settings.discovery_prefix,
+        ),
+    )
+
+
 async def _store_loop(  # pragma: no cover - top-level glue
     catalog: Catalog, writer: StoreWriter
 ) -> None:
@@ -152,10 +251,13 @@ async def _catalog_loop(  # pragma: no cover - top-level glue
     catalog: Catalog,
     publisher: CatalogPublisher,
     check: Callable[[], Awaitable[None]],
+    outputs: SessionOutputs,
 ) -> None:
-    """Every second: availability checks, freshness transitions, manifest."""
+    """Every second: availability checks, freshness transitions, manifest,
+    bank sensors (rate-limited) and usage / capacity sensors (per minute)."""
     while True:
         await publisher.flush()
+        await outputs.flush()
         await asyncio.sleep(STALE_CHECK_S)
         await check()
         catalog.tick(time.monotonic())
@@ -300,6 +402,7 @@ async def _run_session(  # pragma: no cover - top-level glue
     ids: list[int],
     *,
     catalog: Catalog,
+    pipelines: Pipelines,
 ) -> None:
     """One MQTT connection's lifetime: publish, subscribe, poll until it ends.
 
@@ -330,6 +433,7 @@ async def _run_session(  # pragma: no cover - top-level glue
                 publish=publish,
                 ledger=ledger,
                 catalog=catalog,
+                on_settings=pipelines.tracker.on_settings,
             )
             for sid in ids
         ]
@@ -346,7 +450,7 @@ async def _run_session(  # pragma: no cover - top-level glue
         write_queue: asyncio.Queue[WriteRequest] = asyncio.Queue()
         executor = WriteExecutor(
             client=client, settings=settings, publish=publish_write_output,
-            ledger=ledger,
+            ledger=ledger, catalog=catalog,
         )
 
         # Opt-in: clear retained discovery configs of packs that are no longer
@@ -380,6 +484,7 @@ async def _run_session(  # pragma: no cover - top-level glue
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
         await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
         publisher = _catalog_publisher(settings, catalog, publish)
+        outputs = session_outputs(settings, catalog, pipelines, publish)
 
         async def check_runners() -> None:
             for r in runners:
@@ -389,7 +494,7 @@ async def _run_session(  # pragma: no cover - top-level glue
             asyncio.create_task(r.poll_loop()) for r in runners
         ]
         tasks.append(asyncio.create_task(executor.run(write_queue)))
-        tasks.append(asyncio.create_task(_catalog_loop(catalog, publisher, check_runners)))
+        tasks.append(asyncio.create_task(_catalog_loop(catalog, publisher, check_runners, outputs)))
 
         async def dispatch() -> None:
             lookup = writable_by_command_topic_suffix()
@@ -404,6 +509,7 @@ async def _run_session(  # pragma: no cover - top-level glue
                     for r in runners:
                         await r.resend_all()
                     publisher.resend_all()
+                    outputs.resend_all()
                     continue
                 if topic == CATALOG_SET_TOPIC:
                     publisher.handle_command(payload)
@@ -439,7 +545,12 @@ SCAN_TIMEOUT_S = 0.5
 
 
 async def _run_passive_session(  # pragma: no cover - top-level glue
-    settings: Settings, shutdown_event: asyncio.Event, catalog: Catalog, *, first: bool
+    settings: Settings,
+    shutdown_event: asyncio.Event,
+    catalog: Catalog,
+    pipelines: Pipelines,
+    *,
+    first: bool,
 ) -> None:
     """One MQTT connection's lifetime in passive listening.
 
@@ -469,6 +580,8 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             on_packs_changed=packs_changed,
             start_offline=first,
             catalog=catalog,
+            on_settings=pipelines.tracker.on_settings,
+            on_reconnect=pipelines.usage.new_source,
         )
 
         # Before any pack is announced: a pack that moved to a new address
@@ -490,6 +603,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
         await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
         publisher = _catalog_publisher(settings, catalog, publish)
+        outputs = session_outputs(settings, catalog, pipelines, publish)
 
         async def dispatch() -> None:
             async for message in mqtt.messages:
@@ -499,6 +613,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
                     logger.info("Home Assistant is online — re-announcing everything")
                     await listener.resend_all()
                     publisher.resend_all()
+                    outputs.resend_all()
                     continue
                 if topic == CATALOG_SET_TOPIC:
                     publisher.handle_command(payload)
@@ -509,7 +624,9 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
 
         tasks = [
             asyncio.create_task(pump(listener, lambda: chunks_for(settings))),
-            asyncio.create_task(_catalog_loop(catalog, publisher, listener.check_stale)),
+            asyncio.create_task(
+                _catalog_loop(catalog, publisher, listener.check_stale, outputs)
+            ),
             asyncio.create_task(dispatch()),
         ]
         try:
@@ -579,10 +696,13 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
         open_store=lambda: Store.open(now=datetime.now(UTC)),
         known=load_known_packs(),
     )
+    tz = await asyncio.to_thread(default_time_zone)
+    pipelines = await start_pipelines(settings, catalog, writer, tz=tz, now=datetime.now(UTC))
     store_task = None if writer is None else asyncio.create_task(_store_loop(catalog, writer))
     try:
-        await _run_mode(settings, shutdown_event, catalog)
+        await _run_mode(settings, shutdown_event, catalog, pipelines)
     finally:
+        pipelines.close()
         if store_task is not None and writer is not None:
             store_task.cancel()
             state = catalog.state()
@@ -591,7 +711,7 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
 
 
 async def _run_mode(  # pragma: no cover - top-level glue
-    settings: Settings, shutdown_event: asyncio.Event, catalog: Catalog
+    settings: Settings, shutdown_event: asyncio.Event, catalog: Catalog, pipelines: Pipelines
 ) -> None:
     if settings.passive:
         logger.info("mode: passive_listening — receive only, nothing is ever transmitted")
@@ -603,7 +723,9 @@ async def _run_mode(  # pragma: no cover - top-level glue
         async def session() -> None:
             nonlocal sessions
             sessions += 1
-            await _run_passive_session(settings, shutdown_event, catalog, first=sessions == 1)
+            await _run_passive_session(
+                settings, shutdown_event, catalog, pipelines, first=sessions == 1
+            )
 
         await _run_with_backoff(session, shutdown_event)
         return
@@ -623,7 +745,9 @@ async def _run_mode(  # pragma: no cover - top-level glue
     ledger = WriteLedger()
     try:
         await _run_with_backoff(
-            lambda: _run_session(settings, client, ledger, shutdown_event, ids, catalog=catalog),
+            lambda: _run_session(
+                settings, client, ledger, shutdown_event, ids, catalog=catalog, pipelines=pipelines
+            ),
             shutdown_event,
         )
     finally:

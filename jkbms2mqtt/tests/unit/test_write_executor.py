@@ -574,3 +574,98 @@ async def test_bool32_register_write_round_trip() -> None:
     assert client.last_write_address == 0x1120
     assert client.last_write_values == [0, 1]
     assert ("BMS_1/control/synthetic_bool", "ON") in pub.log
+
+
+# -- Spec §11 condition 4: only a current pack is written (SET-04) --------------------
+
+
+def _catalog(clock: list[float]) -> Any:
+    from datetime import UTC, datetime
+
+    from jkbms2mqtt.catalog import Catalog
+
+    catalog = Catalog(source="active", stale_after_s=15.0, seed_cycle_s=5.0,
+                      monotonic=lambda: clock[0], utc=lambda: datetime(2026, 12, 1, tzinfo=UTC))
+    catalog.confirm(1)
+    return catalog
+
+
+def _seen(catalog: Any, clock: list[float]) -> None:
+    from datetime import UTC, datetime
+
+    catalog.seen(1, clock[0], datetime(2026, 12, 1, tzinfo=UTC))
+
+
+@pytest.mark.parametrize(
+    ("object_id", "payload"), [("smart_sleep_voltage", "3.5"), ("smart_sleep_switch", "ON")]
+)
+async def test_write_to_a_stale_pack_is_refused(object_id: str, payload: str) -> None:
+    """SET-04 / B9: a pack whose data is not current is never written to; the refusal goes
+    to <bms>/error like every other refusal, and nothing reaches the bus."""
+    clock = [1000.0]
+    catalog = _catalog(clock)
+    _seen(catalog, clock)
+    clock[0] += 16.0  # past stale_after (max(15 s, 3 x 5 s))
+    client = FakeClient()
+    pub = PublishLog()
+    exec_ = WriteExecutor(client=client, settings=_settings(), publish=pub,  # type: ignore[arg-type]
+                          catalog=catalog, monotonic=lambda: clock[0])
+    await exec_._handle_one(
+        WriteRequest(bms_name="BMS_1", slave_addr=1, object_id=object_id, raw_payload=payload)
+    )
+    assert client.last_write_address is None and client.last_read_address is None
+    ((topic, body),) = pub.log
+    assert topic == "BMS_1/error"
+    reason = json.loads(body)
+    assert reason["param"] == object_id
+    assert "not current (stale)" in reason["reason"]
+
+
+async def test_write_to_a_never_seen_pack_is_refused() -> None:
+    clock = [1000.0]
+    pub = PublishLog()
+    client = FakeClient()
+    exec_ = WriteExecutor(client=client, settings=_settings(), publish=pub,  # type: ignore[arg-type]
+                          catalog=_catalog(clock), monotonic=lambda: clock[0])
+    await exec_._handle_one(WriteRequest(bms_name="BMS_1", slave_addr=1,
+                                         object_id="smart_sleep_voltage", raw_payload="3.5"))
+    assert client.last_write_address is None
+    assert "not current (never)" in json.loads(pub.log[0][1])["reason"]
+
+
+async def test_write_to_an_unknown_address_is_refused() -> None:
+    clock = [1000.0]
+    pub = PublishLog()
+    client = FakeClient()
+    exec_ = WriteExecutor(client=client, settings=_settings(), publish=pub,  # type: ignore[arg-type]
+                          catalog=_catalog(clock), monotonic=lambda: clock[0])
+    await exec_._handle_one(WriteRequest(bms_name="BMS_7", slave_addr=7,
+                                         object_id="smart_sleep_voltage", raw_payload="3.5"))
+    assert client.last_write_address is None
+    assert "not in the pack catalog" in json.loads(pub.log[0][1])["reason"]
+
+
+async def test_write_to_a_current_pack_goes_through() -> None:
+    clock = [1000.0]
+    catalog = _catalog(clock)
+    _seen(catalog, clock)
+    clock[0] += 5.0
+    client = FakeClient()
+    pub = PublishLog()
+    exec_ = WriteExecutor(client=client, settings=_settings(), publish=pub,  # type: ignore[arg-type]
+                          catalog=catalog, monotonic=lambda: clock[0])
+    await exec_._handle_one(WriteRequest(bms_name="BMS_1", slave_addr=1,
+                                         object_id="smart_sleep_voltage", raw_payload="3.5"))
+    assert client.last_write_address == 0x1000
+    assert ("BMS_1/control/smart_sleep_voltage", "3.500") in pub.log
+
+
+async def test_tier_refusal_comes_before_the_freshness_check() -> None:
+    """Condition 3 (tier) is reported before condition 4 (current data)."""
+    clock = [1000.0]
+    pub = PublishLog()
+    exec_ = WriteExecutor(client=FakeClient(), settings=_settings(basic=False),  # type: ignore[arg-type]
+                          publish=pub, catalog=_catalog(clock), monotonic=lambda: clock[0])
+    await exec_._handle_one(WriteRequest(bms_name="BMS_1", slave_addr=1,
+                                         object_id="smart_sleep_voltage", raw_payload="3.5"))
+    assert "enable_basic_writes is off" in json.loads(pub.log[0][1])["reason"]

@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -109,6 +109,8 @@ class BmsRunner:
     # The lasting pack catalog; a private in-memory one when not given.
     catalog: Catalog | None = None
     monotonic: Callable[[], float] = time.monotonic
+    # Every settings read, by bus address (the bank's balance switch).
+    on_settings: Callable[[int, Mapping[RegisterDef, float | bool]], None] | None = None
 
     _cell_count: int = field(default=16, init=False)
     _discovery_announced: bool = field(default=False, init=False)
@@ -449,6 +451,8 @@ class BmsRunner:
                 )
             }
 
+        if self.on_settings is not None and register_values:
+            self.on_settings(self.slave_addr, register_values)
         for topic, payload in state_messages_from_settings(
             register_values=register_values,
             packed_values=packed_values,

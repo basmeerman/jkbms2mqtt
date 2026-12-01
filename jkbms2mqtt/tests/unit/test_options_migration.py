@@ -69,7 +69,7 @@ class TestMigratedOptions:
         out = migrated_options(FIRST_START)
         assert out is not None
         assert set(out) == {"connection", "bus", "active_polling", "passive_listening",
-                            "mqtt", "home_assistant", "diagnostics"}
+                            "mqtt", "home_assistant", "capacity_profile", "diagnostics"}
 
     def test_migrated_options_give_the_same_settings(self) -> None:
         out = migrated_options(FIRST_START)

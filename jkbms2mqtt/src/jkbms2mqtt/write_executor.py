@@ -2,7 +2,9 @@
 
 For each enqueued write the executor:
 
-1. Verifies the write tier is enabled for the current settings.
+1. Verifies the write tier is enabled for the current settings, and that the
+   target pack's data is current in the catalog (spec §11 condition 4, SET-04):
+   a pack the bridge has not heard from recently is never written to.
 2. Calls the encoder for the parameter — out-of-range values are rejected here
    and never touch the bus.
 3. Calls ``client.write_registers`` (function 0x10) for a normal setting, at
@@ -19,10 +21,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from jkbms2mqtt.catalog import Freshness
 from jkbms2mqtt.entities import PACKED_BIT_ENTITIES, WRITABLE_ENTITIES, PackedBitEntity
 from jkbms2mqtt.protocol.jk_settings import (
     EncodeError,
@@ -34,6 +38,7 @@ from jkbms2mqtt.protocol.jk_settings import (
 )
 
 if TYPE_CHECKING:
+    from jkbms2mqtt.catalog import Catalog
     from jkbms2mqtt.config import Settings
     from jkbms2mqtt.entities import WritableEntity
     from jkbms2mqtt.transport import ModbusClient
@@ -85,6 +90,10 @@ class WriteExecutor:
     # Shared with the BmsRunners: lets a poll discard a capture that a write
     # has already superseded, instead of republishing it over the echo (#34).
     ledger: WriteLedger | None = None
+    # The pack catalog: a write needs the target pack's data to be current.
+    # Without one (unit tests of the encoding path) the check is skipped.
+    catalog: Catalog | None = None
+    monotonic: Callable[[], float] = time.monotonic
 
     async def run(self, queue: asyncio.Queue[WriteRequest]) -> None:
         """Main loop: consume queue until cancelled."""
@@ -118,6 +127,8 @@ class WriteExecutor:
                 f"write rejected: enable_{entity.register.tier.value}_writes is off; "
                 f"enable it in the add-on configuration to modify this parameter",
             )
+            return
+        if not await self._pack_current(req):
             return
 
         try:
@@ -161,6 +172,8 @@ class WriteExecutor:
                 f"write rejected: enable_{entity.bit.tier.value}_writes is off; "
                 f"enable it in the add-on configuration to modify this parameter",
             )
+            return
+        if not await self._pack_current(req):
             return
 
         try:
@@ -252,6 +265,26 @@ class WriteExecutor:
             await self._publish_error(req, f"BMS rejected RMW read: {response}")
             return None
         return int(response.registers[0])
+
+    async def _pack_current(self, req: WriteRequest) -> bool:
+        """Spec §11 condition 4: refuse a write to a pack whose data is not current."""
+        if self.catalog is None:
+            return True
+        pack = self.catalog.pack_at(req.slave_addr)
+        if pack is None:
+            await self._publish_error(
+                req, f"write rejected: bus address {req.slave_addr} is not in the pack catalog"
+            )
+            return False
+        freshness = self.catalog.freshness(pack.pack_id, self.monotonic())
+        if freshness is not Freshness.CURRENT:
+            await self._publish_error(
+                req,
+                f"write rejected: the data of {req.bms_name} is not current ({freshness.value}); "
+                f"a setting is only written to a pack that is reporting",
+            )
+            return False
+        return True
 
     def _tier_enabled(self, tier: WriteTier) -> bool:
         if tier is WriteTier.BASIC:

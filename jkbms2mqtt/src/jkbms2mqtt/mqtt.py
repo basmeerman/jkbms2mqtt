@@ -116,6 +116,11 @@ def _device_info(bms_name: str) -> dict[str, Any]:
     }
 
 
+def pack_device_info(bms_name: str) -> dict[str, Any]:
+    """The pack's HA ``device`` block, for entities built outside this module."""
+    return _device_info(bms_name)
+
+
 def bridge_device_info() -> dict[str, Any]:
     """The HA ``device`` block for the bridge itself."""
     return {

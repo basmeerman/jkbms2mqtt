@@ -418,3 +418,55 @@ class TestWriter:
         writer.submit(fail)
         writer.close()  # waits for queued jobs
         assert "store: write failed: OperationalError: disk full" in caplog.text
+
+
+class TestUsageTables:
+    def test_checkpoint_is_one_additive_transaction(self, paths: StorePaths) -> None:
+        """CAP-14: counters absolute, minute/day/month additive; a failed batch changes nothing."""
+        from jkbms2mqtt.energy import EnergyTotals
+        from jkbms2mqtt.store import AggRow, CounterRow, GapRow, UsageBatch
+
+        store = Store.open(paths, now=T0)
+        store.save_catalog(catalog_with([1]).state())
+        one = EnergyTotals(1.0, 2.0, 0.05, 0.1, 60.0, 0.0)
+        batch = UsageBatch(
+            tz="Europe/Amsterdam",
+            counters=(CounterRow("p001", T0, one, T0 + timedelta(minutes=1)),),
+            minutes=(AggRow("p001", T0.isoformat(), one),),
+            days=(AggRow("p001", "2026-12-01", one),),
+            months=(AggRow("p001", "2026-12", one),),
+            gaps=(GapRow("p001", T0, T0 + timedelta(seconds=30), "restart"),),
+            meta={"usage_pack:p001": "{}"},
+            purge_minutes_before=T0 - timedelta(hours=48),
+        )
+        store.save_usage(batch)
+        store.save_usage(batch)
+        assert store.load_counters()["p001"].totals == one
+        (minute,) = store.load_minutes(T0)
+        assert minute.totals == one + one
+        assert store.load_minutes(T0 + timedelta(minutes=1)) == []
+        assert list(store.conn.execute("SELECT discharged_ah, tz FROM day_agg")) == [
+            (4.0, "Europe/Amsterdam")]
+        assert store.meta_with_prefix("usage_pack:") == {"usage_pack:p001": "{}"}
+        store.save_usage(UsageBatch(tz="UTC"))       # nothing to write, nothing to purge
+        bad = UsageBatch(tz="UTC", counters=(CounterRow("p001", T0, one + one, None),),
+                         gaps=(GapRow("p999", None, T0, "x"),))
+        with pytest.raises(sqlite3.IntegrityError):
+            store.save_usage(bad)
+        assert store.load_counters()["p001"].totals == one
+        store.close()
+
+    def test_runs_and_segments(self, paths: StorePaths) -> None:
+        from jkbms2mqtt.store import RunRow, SegmentRow
+
+        store = Store.open(paths, now=T0)
+        store.save_catalog(catalog_with([1]).state())
+        seg = SegmentRow(1, T0, None, '["p001"]', "soc_dc_estimate_v1", "start", '{"members":[]}')
+        store.save_segment(seg)
+        store.save_segment(replace(seg, end_utc=T0 + timedelta(days=1)))
+        run = RunRow(1, "p001", "soc_dc_estimate_v1", True, None, T0, T0 + timedelta(hours=5),
+                     95, 15, 12.6, 0.0, 15.75, 1.0, 1, "{}", T0 + timedelta(hours=6))
+        store.insert_run(run)
+        assert store.load_runs() == [run]
+        assert store.load_segments() == [replace(seg, end_utc=T0 + timedelta(days=1))]
+        store.close()

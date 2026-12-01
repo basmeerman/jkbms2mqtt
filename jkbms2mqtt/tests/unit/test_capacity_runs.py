@@ -420,3 +420,24 @@ class TestStateAndHelpers:
         assert p.max_gap_s(4.84) == pytest.approx(14.52)
         with pytest.raises(AttributeError):
             p.min_drop_pp = 70  # type: ignore[misc]
+
+
+# -- Configurable run criteria (add-on option group capacity_profile) -----------------------
+
+
+def test_default_criteria_give_the_spec_profile() -> None:
+    from jkbms2mqtt.capacity import profile_for
+
+    assert profile_for(95, 15, 80) is SOC_DC_ESTIMATE_V1
+
+
+def test_other_criteria_get_their_own_profile_id() -> None:
+    """Results of different criteria are never mixed: the id names the parameters."""
+    from jkbms2mqtt.capacity import profile_for
+
+    p = profile_for(95, 40, 50)
+    assert p.profile_id == "soc_dc_estimate_v1[s95,e40,d50]"
+    assert (p.start_soc_min_pct, p.end_soc_max_pct, p.min_drop_pp) == (95, 40, 50)
+    # Every other tolerance stays the versioned v1 value.
+    assert p.recharge_tolerance_frac == SOC_DC_ESTIMATE_V1.recharge_tolerance_frac
+    assert profile_for(90, 15, 75).profile_id == "soc_dc_estimate_v1[s90,e15,d75]"

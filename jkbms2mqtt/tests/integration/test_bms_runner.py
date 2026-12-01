@@ -1140,3 +1140,39 @@ async def test_runner_without_catalog_uses_a_private_one() -> None:
     )
     await runner._poll_once()
     assert ("BMS_1/availability", "online", 1, True) in pub.log
+
+
+async def test_settings_reads_reach_the_settings_hook() -> None:
+    """The bank's balance switch is the setting (contract C3), read by active polling too."""
+    block = _settings_block_with()
+    off = 0x103C - SETTINGS_BLOCK_BASE  # balance_switch, BOOL32
+    block[off + 1] = 1
+    client = FakeClient(map={
+        (1, BASE_RT): FakeResponse(registers=_block_a_for_pack_at(voltage_v=53.0, soc=50)),
+        **_settings_chunk_map(1, block),
+    })
+    seen: list[tuple[int, dict[str, float | bool]]] = []
+    runner = BmsRunner(
+        client=client,  # type: ignore[arg-type]
+        settings=_settings(), slave_addr=1, bms_name="BMS_1", publish=PublishCapture(),
+        on_settings=lambda address, values: seen.append(
+            (address, {r.name: v for r, v in values.items()})),
+    )
+    await runner._poll_once()
+    ((address, values),) = seen
+    assert address == 1
+    assert values["balance_switch"] is True
+
+
+async def test_no_settings_read_no_settings_hook() -> None:
+    client = FakeClient(map={
+        (1, BASE_RT): FakeResponse(registers=_block_a_for_pack_at(voltage_v=53.0, soc=50)),
+    })
+    seen: list[int] = []
+    runner = BmsRunner(
+        client=client,  # type: ignore[arg-type]
+        settings=_settings(), slave_addr=1, bms_name="BMS_1", publish=PublishCapture(),
+        on_settings=lambda address, _values: seen.append(address),
+    )
+    await runner._poll_once()
+    assert seen == []
