@@ -126,6 +126,12 @@ def _bridge_device_info() -> dict[str, Any]:
     }
 
 
+def bridge_device_info() -> dict[str, Any]:
+    """Public alias of the bridge's HA ``device`` block, for modules that add
+    entities to the bridge device (``bank``)."""
+    return _bridge_device_info()
+
+
 def _state_topic(bms_name: str, suffix: str) -> str:
     return f"{bms_name}/{suffix}"
 
