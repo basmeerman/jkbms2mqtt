@@ -8,6 +8,10 @@ all sharing one ``pymodbus`` client.
 **Passive listening** has no Modbus client at all. A ``PassiveListener`` is fed
 from a receive-only byte source; ``/set`` commands are answered with a
 rejection and never reach a bus.
+
+Both modes share one ``Catalog`` for the life of the process, persisted in
+the SQLite ``Store`` and published on MQTT by a ``CatalogPublisher`` per
+session.
 """
 
 from __future__ import annotations
@@ -16,8 +20,10 @@ import asyncio
 import logging
 import os
 import signal
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from aiomqtt import Client as MqttClient
@@ -25,6 +31,8 @@ from aiomqtt import Will
 
 from jkbms2mqtt import dashboard
 from jkbms2mqtt.bms_runner import BmsRunner
+from jkbms2mqtt.catalog import Catalog, CatalogEvent
+from jkbms2mqtt.catalog_mqtt import CATALOG_SET_TOPIC, CatalogPublisher
 from jkbms2mqtt.config import Settings, load_settings
 from jkbms2mqtt.entities import writable_by_command_topic_suffix
 from jkbms2mqtt.mqtt import (
@@ -39,6 +47,7 @@ from jkbms2mqtt.options_migration import OptionsUnavailable, migrate
 from jkbms2mqtt.packs import load_known_packs, save_known_packs, scan_bus
 from jkbms2mqtt.passive_listener import PassiveListener, pump
 from jkbms2mqtt.passive_source import chunks_for
+from jkbms2mqtt.store import Store, StoreError, StoreWriter, save_job
 from jkbms2mqtt.transport import ModbusClient, build_client, connect_with_backoff
 from jkbms2mqtt.write_executor import WriteExecutor, WriteRequest
 from jkbms2mqtt.write_ledger import WriteLedger
@@ -75,6 +84,95 @@ def configure_logging(settings: Settings) -> None:
 # end-of-retained marker, so this is a settle window: collection stops once
 # nothing new has arrived for this long.
 DISCOVERY_SETTLE_S = 2.0
+
+
+# The catalog is written on every change, and with its last-seen times this often.
+CATALOG_SAVE_S = 60.0
+# How often to check whether the daily snapshot to /config is due.
+SNAPSHOT_CHECK_S = 3600.0
+
+
+def open_catalog(
+    settings: Settings,
+    *,
+    open_store: Callable[[], Store],
+    known: list[int],
+    monotonic: Callable[[], float] = time.monotonic,
+    utc: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> tuple[Catalog, StoreWriter | None]:
+    """The process's catalog, loaded from the store, seeded on first start.
+
+    A store that cannot be opened is logged and the bridge runs on with an
+    in-memory catalog: monitoring matters more than the history.
+    """
+    writer: StoreWriter | None = None
+    state = None
+    try:
+        store = open_store()
+    except (StoreError, OSError, sqlite3.Error) as exc:
+        logger.error("store: cannot open the database (%s); the pack catalog is not saved", exc)
+    else:
+        writer = StoreWriter(store)
+        state = store.load_catalog()
+    catalog = Catalog.for_settings(settings, state, monotonic=monotonic, utc=utc)
+    catalog.seed([*known, *settings.bms_ids])
+    if writer is not None:
+        attach_store(catalog, writer)
+    return catalog, writer
+
+
+def attach_store(catalog: Catalog, writer: StoreWriter) -> None:
+    """Save the catalog on every structural change, and once now."""
+
+    def save(event: CatalogEvent = CatalogEvent.STRUCTURE) -> None:
+        if event is CatalogEvent.STRUCTURE:
+            state = catalog.state()
+            writer.submit(save_job(state))
+
+    catalog.subscribe(save)
+    save()
+
+
+async def _store_loop(  # pragma: no cover - top-level glue
+    catalog: Catalog, writer: StoreWriter
+) -> None:
+    """Periodic catalog save (last-seen, T) and the daily /config snapshot."""
+    since_snapshot = SNAPSHOT_CHECK_S
+    while True:
+        if since_snapshot >= SNAPSHOT_CHECK_S:
+            since_snapshot = 0.0
+            await writer.run(lambda store: store.maybe_daily_snapshot(datetime.now(UTC)))
+        await asyncio.sleep(CATALOG_SAVE_S)
+        since_snapshot += CATALOG_SAVE_S
+        state = catalog.state()
+        await writer.run(save_job(state))
+
+
+async def _catalog_loop(  # pragma: no cover - top-level glue
+    catalog: Catalog,
+    publisher: CatalogPublisher,
+    check: Callable[[], Awaitable[None]],
+) -> None:
+    """Every second: availability checks, freshness transitions, manifest."""
+    while True:
+        await publisher.flush()
+        await asyncio.sleep(STALE_CHECK_S)
+        await check()
+        catalog.tick(time.monotonic())
+
+
+def _catalog_publisher(  # pragma: no cover - MQTT glue
+    settings: Settings, catalog: Catalog, publish: Callable[[str, str, int, bool], Awaitable[None]]
+) -> CatalogPublisher:
+    publisher = CatalogPublisher(
+        catalog=catalog,
+        publish=publish,
+        discovery_prefix=settings.discovery_prefix,
+        topology=settings.topology.value,
+        monotonic=time.monotonic,
+    )
+    publisher.attach()
+    return publisher
 
 
 def is_ha_birth(topic: str, payload: str, status_topic: str) -> bool:
@@ -200,6 +298,8 @@ async def _run_session(  # pragma: no cover - top-level glue
     ledger: WriteLedger,
     shutdown_event: asyncio.Event,
     ids: list[int],
+    *,
+    catalog: Catalog,
 ) -> None:
     """One MQTT connection's lifetime: publish, subscribe, poll until it ends.
 
@@ -229,6 +329,7 @@ async def _run_session(  # pragma: no cover - top-level glue
                 bms_name=f"{settings.bms_name_prefix}_{sid}",
                 publish=publish,
                 ledger=ledger,
+                catalog=catalog,
             )
             for sid in ids
         ]
@@ -277,11 +378,18 @@ async def _run_session(  # pragma: no cover - top-level glue
         # is back.
         if settings.ha_status_topic:
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
+        await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
+        publisher = _catalog_publisher(settings, catalog, publish)
+
+        async def check_runners() -> None:
+            for r in runners:
+                await r.check_freshness()
 
         tasks: list[asyncio.Task[None]] = [
             asyncio.create_task(r.poll_loop()) for r in runners
         ]
         tasks.append(asyncio.create_task(executor.run(write_queue)))
+        tasks.append(asyncio.create_task(_catalog_loop(catalog, publisher, check_runners)))
 
         async def dispatch() -> None:
             lookup = writable_by_command_topic_suffix()
@@ -295,6 +403,10 @@ async def _run_session(  # pragma: no cover - top-level glue
                     )
                     for r in runners:
                         await r.resend_all()
+                    publisher.resend_all()
+                    continue
+                if topic == CATALOG_SET_TOPIC:
+                    publisher.handle_command(payload)
                     continue
                 bms_name, _, suffix = topic.partition("/")
                 runner = bms_by_name.get(bms_name)
@@ -313,7 +425,10 @@ async def _run_session(  # pragma: no cover - top-level glue
                 )
 
         tasks.append(asyncio.create_task(dispatch()))
-        await _supervise(tasks, shutdown_event)
+        try:
+            await _supervise(tasks, shutdown_event)
+        finally:
+            publisher.detach()
 
 
 # Passive listening: how often packs are checked for staleness.
@@ -324,7 +439,7 @@ SCAN_TIMEOUT_S = 0.5
 
 
 async def _run_passive_session(  # pragma: no cover - top-level glue
-    settings: Settings, shutdown_event: asyncio.Event, *, first: bool
+    settings: Settings, shutdown_event: asyncio.Event, catalog: Catalog, *, first: bool
 ) -> None:
     """One MQTT connection's lifetime in passive listening.
 
@@ -353,6 +468,7 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             known=[] if settings.bms_ids else load_known_packs(),
             on_packs_changed=packs_changed,
             start_offline=first,
+            catalog=catalog,
         )
 
         # Before any pack is announced: a pack that moved to a new address
@@ -372,11 +488,8 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
         await mqtt.subscribe("+/control/+/set", qos=1)
         if settings.ha_status_topic:
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
-
-        async def stale_loop() -> None:
-            while True:
-                await asyncio.sleep(STALE_CHECK_S)
-                await listener.check_stale()
+        await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
+        publisher = _catalog_publisher(settings, catalog, publish)
 
         async def dispatch() -> None:
             async for message in mqtt.messages:
@@ -385,6 +498,10 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
                 if is_ha_birth(topic, payload, settings.ha_status_topic):
                     logger.info("Home Assistant is online — re-announcing everything")
                     await listener.resend_all()
+                    publisher.resend_all()
+                    continue
+                if topic == CATALOG_SET_TOPIC:
+                    publisher.handle_command(payload)
                     continue
                 bms_name, _, suffix = topic.partition("/")
                 if listener.address_of(bms_name) is not None:
@@ -392,10 +509,13 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
 
         tasks = [
             asyncio.create_task(pump(listener, lambda: chunks_for(settings))),
-            asyncio.create_task(stale_loop()),
+            asyncio.create_task(_catalog_loop(catalog, publisher, listener.check_stale)),
             asyncio.create_task(dispatch()),
         ]
-        await _supervise(tasks, shutdown_event)
+        try:
+            await _supervise(tasks, shutdown_event)
+        finally:
+            publisher.detach()
 
 
 async def _resolve_active_ids(  # pragma: no cover - top-level glue
@@ -454,6 +574,25 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     loop.add_signal_handler(signal.SIGTERM, shutdown_event.set)
     loop.add_signal_handler(signal.SIGINT, shutdown_event.set)
 
+    catalog, writer = open_catalog(
+        settings,
+        open_store=lambda: Store.open(now=datetime.now(UTC)),
+        known=load_known_packs(),
+    )
+    store_task = None if writer is None else asyncio.create_task(_store_loop(catalog, writer))
+    try:
+        await _run_mode(settings, shutdown_event, catalog)
+    finally:
+        if store_task is not None and writer is not None:
+            store_task.cancel()
+            state = catalog.state()
+            writer.submit(save_job(state))
+            await asyncio.to_thread(writer.close)
+
+
+async def _run_mode(  # pragma: no cover - top-level glue
+    settings: Settings, shutdown_event: asyncio.Event, catalog: Catalog
+) -> None:
     if settings.passive:
         logger.info("mode: passive_listening — receive only, nothing is ever transmitted")
         initial = settings.bms_ids or load_known_packs()
@@ -464,7 +603,7 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
         async def session() -> None:
             nonlocal sessions
             sessions += 1
-            await _run_passive_session(settings, shutdown_event, first=sessions == 1)
+            await _run_passive_session(settings, shutdown_event, catalog, first=sessions == 1)
 
         await _run_with_backoff(session, shutdown_event)
         return
@@ -484,7 +623,7 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     ledger = WriteLedger()
     try:
         await _run_with_backoff(
-            lambda: _run_session(settings, client, ledger, shutdown_event, ids),
+            lambda: _run_session(settings, client, ledger, shutdown_event, ids, catalog=catalog),
             shutdown_event,
         )
     finally:

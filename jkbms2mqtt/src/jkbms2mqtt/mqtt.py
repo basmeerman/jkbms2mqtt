@@ -116,7 +116,7 @@ def _device_info(bms_name: str) -> dict[str, Any]:
     }
 
 
-def _bridge_device_info() -> dict[str, Any]:
+def bridge_device_info() -> dict[str, Any]:
     """The HA ``device`` block for the bridge itself."""
     return {
         "identifiers": [BRIDGE_DEVICE_ID],
@@ -440,7 +440,7 @@ def discovery_for_bridge_tier(
         "name": sensor.name,
         "state_topic": tier_topic(sensor.tier),
         "unique_id": unique_id,
-        "device": _bridge_device_info(),
+        "device": bridge_device_info(),
         "availability_topic": BRIDGE_AVAILABILITY_TOPIC,
         "entity_category": "diagnostic",
         "payload_on": "online",
@@ -462,7 +462,7 @@ def discovery_for_bridge_mode(*, discovery_prefix: str) -> DiscoveryMessage:
         "name": BRIDGE_MODE_NAME,
         "state_topic": BRIDGE_MODE_TOPIC,
         "unique_id": unique_id,
-        "device": _bridge_device_info(),
+        "device": bridge_device_info(),
         "availability_topic": BRIDGE_AVAILABILITY_TOPIC,
         "entity_category": "diagnostic",
         "icon": "mdi:swap-horizontal",

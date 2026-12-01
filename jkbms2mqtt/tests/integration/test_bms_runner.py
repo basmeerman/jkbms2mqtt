@@ -24,6 +24,7 @@ from jkbms2mqtt.bms_runner import (
     BLOCK_C_OFFSET,
     BmsRunner,
 )
+from jkbms2mqtt.catalog import Catalog, Freshness, PackSample
 from jkbms2mqtt.config import Settings, Transport
 from jkbms2mqtt.protocol.jk_modbus import BASE_RT, INFO_BLOCK_WORDS
 from jkbms2mqtt.protocol.jk_settings import (
@@ -1023,3 +1024,119 @@ async def test_poll_loop_keeps_running_on_block_a_error(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+# -- Catalog and availability from freshness (decision B2) ------------------------------
+
+
+@dataclass
+class Mono:
+    now: float = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _good_client(addr: int = 1) -> FakeClient:
+    return FakeClient(
+        map={
+            (addr, BASE_RT): FakeResponse(registers=_block_a_for_pack_at(voltage_v=53.0, soc=60)),
+            (addr, BASE_INFO): FakeResponse(registers=_info_block()),
+        }
+    )
+
+
+def _catalog_runner(
+    client: FakeClient, mono: Mono, **settings: Any
+) -> tuple[BmsRunner, Catalog, PublishCapture]:
+    s = _settings(**settings)
+    catalog = Catalog.for_settings(s, monotonic=mono, utc=lambda: datetime(2026, 12, 1, tzinfo=UTC))
+    pub = PublishCapture()
+    runner = BmsRunner(
+        client=client,  # type: ignore[arg-type]
+        settings=s, slave_addr=1, bms_name="BMS_1", publish=pub, catalog=catalog, monotonic=mono,
+    )
+    return runner, catalog, pub
+
+
+def _availability(pub: PublishCapture) -> list[str]:
+    return [p for t, p, _, _ in pub.log if t == "BMS_1/availability"]
+
+
+async def test_active_availability_follows_freshness() -> None:
+    """B2 / DATA-01: offline until a good read, online while current, offline when stale
+    (which also makes the pack's controls unavailable: they list this topic)."""
+    mono = Mono()
+    runner, catalog, pub = _catalog_runner(_good_client(), mono, stale_after_s=15.0)
+    await runner.announce_discovery()
+    assert _availability(pub) == ["offline"]
+    await runner._poll_once()
+    assert _availability(pub) == ["offline", "online"]
+    (pack,) = catalog.packs()
+    assert catalog.freshness(pack.pack_id, mono.now) is Freshness.CURRENT
+    mono.now += 15.0
+    await runner.check_freshness()
+    assert _availability(pub)[-1] == "online"
+    mono.now += 0.1
+    await runner.check_freshness()
+    await runner.check_freshness()
+    assert _availability(pub) == ["offline", "online", "offline"]
+    await runner._poll_once()
+    assert _availability(pub)[-1] == "online"
+
+
+async def test_failed_reads_keep_a_pack_offline() -> None:
+    mono = Mono()
+    runner, catalog, pub = _catalog_runner(FakeClient(miss=TimeoutError("no answer")), mono)
+    await runner.announce_discovery()
+    await runner._poll_once()
+    await runner.check_freshness()
+    assert _availability(pub) == ["offline"]
+    assert catalog.packs() == ()  # a pack is created by its first good block-A read
+
+
+async def test_resend_all_repeats_the_current_availability() -> None:
+    mono = Mono()
+    runner, _, pub = _catalog_runner(_good_client(), mono)
+    await runner.announce_discovery()
+    await runner._poll_once()
+    pub.log.clear()
+    await runner.resend_all()
+    assert _availability(pub) == ["online"]
+
+
+async def test_active_stale_limit_covers_a_long_poll_interval() -> None:
+    """A 60 s poll would never be current against a 15 s limit: active uses >= 3 cycles."""
+    mono = Mono()
+    runner, catalog, pub = _catalog_runner(_good_client(), mono, poll_interval_s=60.0)
+    await runner._poll_once()
+    mono.now += 59.0
+    await runner.check_freshness()
+    assert _availability(pub) == ["online"]
+    (pack,) = catalog.packs()
+    assert catalog.stale_after_s(pack.pack_id) == 180.0
+
+
+async def test_reads_feed_the_catalog() -> None:
+    """Serial (identity evidence), samples with source 'active', measured cycle."""
+    mono = Mono()
+    runner, catalog, _ = _catalog_runner(_good_client(), mono)
+    samples: list[PackSample] = []
+    catalog.add_sample_sink(samples.append)
+    for _ in range(7):
+        await runner._poll_once()
+        mono.now += 6.0
+    (pack,) = catalog.packs()
+    assert (pack.bus_address, pack.bms_name, pack.serial) == (1, "BMS_1", "JK202401012345")
+    assert len(samples) == 7 and {s.source for s in samples} == {"active"}
+    assert catalog.cycle_s(pack.pack_id) == 6.0
+
+
+async def test_runner_without_catalog_uses_a_private_one() -> None:
+    pub = PublishCapture()
+    runner = BmsRunner(
+        client=_good_client(),  # type: ignore[arg-type]
+        settings=_settings(), slave_addr=1, bms_name="BMS_1", publish=pub,
+    )
+    await runner._poll_once()
+    assert ("BMS_1/availability", "online", 1, True) in pub.log

@@ -8,6 +8,7 @@ publishing, exactly as the add-on would do it live.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -16,6 +17,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from jkbms2mqtt.catalog import Catalog, Freshness, PackSample
 from jkbms2mqtt.config import Settings, Topology
 from jkbms2mqtt.passive_listener import (
     CONFIRM_FRAMES,
@@ -27,7 +29,7 @@ from jkbms2mqtt.passive_listener import (
     pump,
 )
 from jkbms2mqtt.protocol.jk_native import TYPE_DEVICE_INFO, TYPE_SETTINGS, TYPE_STATUS
-from tests.passive_replay import BANK_ADDRESSES, SMOKE, load_chunks, make_ack, make_frame
+from tests.passive_replay import BANK_ADDRESSES, SMOKE, STEADY, load_chunks, make_ack, make_frame
 
 
 @dataclass
@@ -339,6 +341,109 @@ class TestHomeAssistant:
         await listener.feed(frame[:100])
         listener.reset_stream()
         assert listener.framer._buf == bytearray()
+
+
+class TestCatalog:
+    """The listener feeds the lasting pack catalog (contract C1)."""
+
+    @staticmethod
+    def _timed(
+        clock: Clock, seed_cycle_s: float = 99.0, **kw: object
+    ) -> tuple[PassiveListener, Catalog, Recorder]:
+        def utc() -> datetime:
+            return datetime.fromtimestamp(clock.now, UTC)
+
+        settings = kw.pop("settings", None) or _settings()
+        catalog = Catalog.for_settings(settings, monotonic=clock, utc=utc)  # type: ignore[arg-type]
+        catalog.seed_cycle_s = seed_cycle_s  # a seed the recording cannot produce
+        rec = Recorder()
+        listener = PassiveListener(
+            settings=settings, publish=rec, monotonic=clock, clock=utc,  # type: ignore[arg-type]
+            catalog=catalog, **kw,  # type: ignore[arg-type]
+        )
+        return listener, catalog, rec
+
+    async def test_replay_fills_the_catalog_with_the_six_packs(self) -> None:
+        """DISC-01 / DISC-02 / DATA-01: the recorded bank becomes exactly the packs at
+        0, 2, 3, 4, 5 and 6; BMS_0 keeps address 0 and its name; T is measured from
+        the frames as ≈ 4.84 s; nominal from the BMS; every pack current."""
+        clock = Clock()
+        listener, catalog, _ = self._timed(clock)
+        await listener.start()
+        for t, chunk in load_chunks(STEADY):
+            clock.now = t
+            await listener.feed(chunk)
+        packs = catalog.packs()
+        assert sorted(p.bus_address for p in packs) == list(BANK_ADDRESSES)
+        assert len({p.pack_id for p in packs}) == len(BANK_ADDRESSES)
+        assert all(p.bms_name == f"BMS_{p.bus_address}" for p in packs)
+        master = catalog.pack_at(0)
+        assert master is not None
+        assert (master.bms_name, master.name, master.role) == ("BMS_0", "BMS 0", "master")
+        assert {p.role for p in packs if p.bus_address != 0} == {"slave"}
+        for p in packs:
+            assert catalog.cycle_s(p.pack_id) == pytest.approx(4.84, abs=0.05)
+            assert catalog.freshness(p.pack_id, clock.now) is Freshness.CURRENT
+            nominal = catalog.nominal(p.pack_id)
+            assert nominal is not None and nominal.energy_kwh == 16.077
+
+    async def test_replay_samples_reach_the_energy_hook(self) -> None:
+        clock = Clock()
+        listener, catalog, _ = self._timed(clock)
+        samples: list[PackSample] = []
+        catalog.add_sample_sink(samples.append)
+        await listener.start()
+        for t, chunk in load_chunks(SMOKE):
+            clock.now = t
+            await listener.feed(chunk)
+        assert {s.address for s in samples} == set(BANK_ADDRESSES)
+        assert all(s.source == "passive" for s in samples)
+        # Two status frames confirm a pack; samples start with the second.
+        per_pack = [s for s in samples if s.address == 0]
+        assert all(b.t_mono > a.t_mono for a, b in itertools.pairwise(per_pack))
+
+    async def test_listed_and_known_packs_are_in_the_catalog_before_traffic(self) -> None:
+        listener, catalog, _ = self._timed(Clock(), known=[5, 3])
+        await listener.start()
+        assert [p.bus_address for p in catalog.packs()] == [3, 5]
+        assert {catalog.freshness(p.pack_id, 0.0) for p in catalog.packs()} == {Freshness.NEVER}
+
+    async def test_settings_frames_refresh_last_seen(self) -> None:
+        clock = Clock()
+        listener, catalog, _ = self._timed(clock, known=[2])
+        await listener.start()
+        await listener.feed(_settings_frame(2))
+        assert catalog.freshness("p001", clock.now) is Freshness.CURRENT
+        assert catalog.cycle_s("p001") == 99.0  # no status frame: no interval
+
+    async def test_a_forgotten_pack_stays_in_the_catalog(self) -> None:
+        """DISC-03 / PLAN A9: FORGET_AFTER_S shrinks the transport set only."""
+        clock = Clock()
+        listener, catalog, _ = self._timed(clock, known=[1, 2])
+        await listener.start()
+        await listener.feed(_status(1) + _status(2))
+        clock.now += FORGET_AFTER_S + 1
+        await listener.feed(_status(2))
+        await listener.check_stale()
+        assert listener.packs == [2]  # forgotten by the transport set ...
+        pack = catalog.pack_at(1)  # ... never by the catalog
+        assert pack is not None
+        assert (pack.pack_id, pack.expected, pack.archived) == ("p001", True, False)
+        assert catalog.freshness(pack.pack_id, clock.now) is Freshness.NOT_SEEN
+        await listener.feed(_status(1) + _status(1))
+        assert catalog.pack_at(1) == pack  # heard again: the same identity
+
+    async def test_availability_and_catalog_freshness_agree(self) -> None:
+        """One freshness policy: offline exactly when the catalog says not current."""
+        clock = Clock()
+        listener, catalog, rec = self._timed(clock, known=[4])
+        await listener.start()
+        await listener.feed(_status(4))
+        for step in (14.0, 1.0, 0.5):
+            clock.now += step
+            await listener.check_stale()
+            current = catalog.freshness("p001", clock.now) is Freshness.CURRENT
+            assert rec.last("BMS_4/availability") == ("online" if current else "offline")
 
 
 class TestPump:

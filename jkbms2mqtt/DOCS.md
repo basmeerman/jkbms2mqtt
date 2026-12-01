@@ -254,7 +254,8 @@ stays silent for an hour while the other packs keep reporting is forgotten —
 dropped from the dashboard and the
 bank totals — and comes back by itself when it is heard again. Its entities
 stay (unavailable) until `clean_orphaned_discovery` removes them. A pack listed
-in `bms_ids` is never forgotten.
+in `bms_ids` is never forgotten. The pack catalog keeps a forgotten pack (see
+*Pack catalog*).
 
 ## Moving a pack to another address
 
@@ -305,6 +306,99 @@ Prefer to do it by hand? Publish an empty retained message to each stale topic:
 
 ```sh
 mosquitto_pub -r -n -t 'homeassistant/sensor/BMS_7_device_total_voltage/config'
+```
+
+## Pack catalog
+
+Next to the packs it currently serves, the add-on keeps a lasting **catalog**
+of every pack it has ever known. Each pack gets a fixed id (`p001`, `p002`, …)
+when it is first confirmed — after two good frames in passive listening, after
+the first good read in active polling — and keeps it for life. On the first
+start of this version, every pack in `bms_ids` and every remembered pack
+becomes a catalog entry, in address order.
+
+The catalog **never forgets** a pack. A pack that goes silent stays, marked as
+*stale* (no data for `stale_after_s`) and later *not seen for a long time*
+(after 5 minutes, or 10 cycles if that is longer). Forgetting a silent pack
+after an hour (see *Remembered packs*) only affects which packs get their
+discovery republished; the catalog keeps the pack.
+
+**Availability.** In both modes a pack is *available* while its data is
+current, and *unavailable* otherwise. Its controls follow it, so a setting
+cannot be changed on a pack whose data is not current. In active polling a
+pack is unavailable until its first good read after a start, and goes
+unavailable after `stale_after_s` or three poll cycles without a good read,
+whichever is longer. (Before 3.0, active polling always showed every pack as
+available.)
+
+**In Home Assistant.** The bridge device shows `sensor.jkbms2mqtt_catalog`:
+its state is the number of packs that count in the bank, and its attributes
+hold the whole catalog (the retained JSON on `jkbms2mqtt/catalog`). Per pack
+there are **Archive** and **Unarchive** buttons.
+
+**Actions.** A bus address alone does not prove which physical pack answers
+there, so the catalog never decides by itself that a pack was replaced or
+moved. You tell it, with a button or a JSON message on
+`jkbms2mqtt/catalog/set`. These commands never touch the BMS bus and work in
+both modes:
+
+| Action | Message | Effect |
+|---|---|---|
+| Rename | `{"action": "rename", "pack_id": "p001", "name": "Rack top"}` | Display name only; ids stay |
+| Archive | `{"action": "archive", "pack_id": "p003"}` | Leaves the bank totals; history kept |
+| Unarchive | `{"action": "unarchive", "pack_id": "p003"}` | Back in the bank |
+| Replacement | `{"action": "register_replacement", "bus_address": 3}` | The pack at address 3 is archived; a new pack id starts there |
+| Address change | `{"action": "migrate", "pack_id": "p002", "bus_address": 7}` | Same pack id, now at address 7 |
+
+When a pack has moved, the bridge has usually already created a new catalog
+entry for the address where it now answers. Archive that entry first, then
+migrate the original pack to the new address. The catalog refuses to migrate
+onto an address that belongs to a pack that is not archived. Moving the Home
+Assistant entities and their history is a separate step (*Moving a pack to
+another address*).
+
+In active polling the serial number is read once per start. If it differs
+from the serial stored for that address, the catalog marks an *identity
+conflict*: it logs a warning, shows `identity_conflict: true` in the catalog,
+and stops counting energy for that pack until you register the replacement or
+migrate the pack. Passive listening never receives serial numbers.
+
+Invalid messages are logged and ignored.
+
+## Data storage, backup and restore
+
+The catalog (and, in later versions, measured energy and capacity history) is
+kept in a SQLite database in the add-on's own storage, `/data/bbc.sqlite3`.
+SQLite is part of Python, so nothing extra is installed and no database server
+runs.
+
+| Situation | What happens |
+|---|---|
+| Normal operation | One writer; the catalog is saved on every change and its last-seen times once a minute. |
+| Add-on update | `/data` stays. On start the database is migrated to the new schema if needed, in one transaction, after copying it to `/data/bbc.pre-v<N>.sqlite3`. |
+| Home Assistant backup | Before the backup, the add-on writes a consistent copy to `/data/bbc.snapshot.sqlite3` with SQLite's online backup API (`backup_pre`), without stopping. The live database files are excluded, so the backup holds exactly that one copy. |
+| Backup restored | The restored `/data` has the snapshot but no live database. On start the snapshot becomes the live database. The time between the snapshot and the restore is recorded as a gap, never filled in. |
+| Uninstall and reinstall | An uninstall deletes `/data`. Once a day the add-on also writes the snapshot to its own config folder, which Home Assistant keeps unless you choose to delete the add-on's data when uninstalling. On the host it is `bbc.snapshot.sqlite3` in the folder under `/addon_configs/` whose name ends in `jkbms2mqtt` (`/config` inside the add-on). If `/data` is empty, that copy is restored, and the log says so. |
+| Everything lost | The add-on starts with an empty catalog and rebuilds it from the packs it hears. |
+
+At start the add-on uses the first usable database in this order: the live
+database, the `/data` snapshot, the config-folder snapshot, and finally a new
+empty one. A live database that cannot be opened is renamed to
+`bbc.unusable-<time>.sqlite3` and kept for inspection. If the database cannot
+be opened at all, the add-on logs an error and keeps working without saving
+the catalog.
+
+**Rolling back to an older add-on version.** An older version refuses a
+database with a newer schema and runs without it. Its log names the file to
+restore. To go back, stop the add-on, replace `/data/bbc.sqlite3` with
+`/data/bbc.pre-v<N>.sqlite3`, and delete `bbc.sqlite3-wal` and
+`bbc.sqlite3-shm`. Changes made since the upgrade are lost.
+
+**A snapshot by hand** (for example before experimenting), from the add-on's
+container:
+
+```sh
+python3 -m jkbms2mqtt.store snapshot --out /config/bbc.manual.sqlite3
 ```
 
 ## Writes
