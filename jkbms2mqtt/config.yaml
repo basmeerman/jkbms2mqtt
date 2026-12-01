@@ -14,7 +14,8 @@ boot: auto
 init: false
 homeassistant: 2025.10.1
 hassio_api: true
-# Home Assistant Core API (dashboard resources, statistics, history import).
+# Home Assistant Core API via the Supervisor proxy: Lovelace resource
+# registration (frontend_install.py), statistics and history import.
 homeassistant_api: true
 host_network: false
 uart: true  # required when the USB serial transport is selected

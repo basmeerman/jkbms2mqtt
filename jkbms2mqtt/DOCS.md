@@ -197,6 +197,100 @@ as editable controls for a tier that is on, as read-only rows otherwise.
 
 To opt out entirely, set `install_dashboard: false`; nothing is written.
 
+## Battery Bank Compact dashboard
+
+Battery Bank Compact is a second, compact dashboard (Bank, Overview, Capacity
+and one page per pack). Its cards are a small JavaScript module that ships
+inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
+
+### What the add-on does automatically, on every start
+
+- Copies the module to
+  `<config>/www/jkbms2mqtt/bbc-<version>-<hash>/battery-bank-compact.js`.
+  The folder name changes whenever the module's content changes, so browsers
+  never keep running an old copy (Home Assistant serves `/local` files with a
+  one-month cache). The previous folder is kept for rollback; older ones are
+  removed. Nothing else in `<config>/www` is touched.
+- Registers that file as a Lovelace resource (**Settings → Dashboards → ⋮ →
+  Resources**), or points the existing `/local/jkbms2mqtt/…` entry at the new
+  folder. Other resources are never changed. This uses the Home Assistant API
+  access the add-on asks for (`homeassistant_api`).
+- Writes `<config>/jkbms2mqtt/battery_bank_compact.yaml`, the dashboard
+  itself, and rewrites it when a pack is added or archived.
+
+### One-time steps
+
+**1. Add the dashboard to `configuration.yaml`** (next to the JK-BMS one if
+you have it), then restart Home Assistant:
+
+```yaml
+lovelace:
+  dashboards:
+    battery-bank-compact:
+      mode: yaml
+      title: Battery Bank Compact
+      icon: mdi:home-battery
+      show_in_sidebar: true
+      filename: jkbms2mqtt/battery_bank_compact.yaml
+```
+
+**2. Restart Home Assistant once if the add-on created `<config>/www`.**
+Home Assistant only serves `/local` when that folder existed when it started.
+The add-on log says so (`created /homeassistant/www — restart Home Assistant
+once`) on the start that created it. Without the restart the cards show
+"Custom element doesn't exist".
+
+**3. Only if the log asks for it: add one resource by hand.** When the add-on
+cannot register the resource — your resources are defined in YAML
+(`lovelace: resource_mode: yaml`), or Home Assistant refused — the log shows
+`the dashboard resource could not be registered automatically` with the
+reason. Add this one resource once; it never needs to change again, because
+it always loads the module version the add-on installed last:
+
+- UI: **Settings → Dashboards → ⋮ → Resources → Add resource**, URL
+  `/local/jkbms2mqtt/loader.js`, type **JavaScript module**.
+- YAML resource mode, in `configuration.yaml`:
+
+  ```yaml
+  lovelace:
+    resource_mode: yaml
+    resources:
+      - url: /local/jkbms2mqtt/loader.js
+        type: module
+  ```
+
+The message stops once the resource is present. After an add-on update with
+this loader, refresh the browser twice (the first load may come from the
+browser's offline cache).
+
+### Keeping both dashboards
+
+The JK-BMS dashboard (`dashboard.yaml`) and Battery Bank Compact are separate
+files with separate sidebar entries; keep both blocks under
+`lovelace: dashboards:` as long as you like. Battery Bank Compact does not use
+Mushroom, stack-in-card or entity-progress-card; those are only needed by the
+JK-BMS dashboard. To drop either one, remove its block and restart Home
+Assistant.
+
+### Rollback
+
+The previous module version stays in `<config>/www/jkbms2mqtt/`. To go back
+to it by hand:
+
+1. Look up the older `bbc-<version>-<hash>` folder name in
+   `<config>/www/jkbms2mqtt/` (with the File editor or Samba add-on).
+2. **Settings → Dashboards → ⋮ → Resources**, open the
+   `/local/jkbms2mqtt/bbc-…/battery-bank-compact.js` entry and change the
+   folder part to the older name. With the manual `loader.js` resource,
+   edit `<config>/www/jkbms2mqtt/current.json` instead:
+   `{"entry": "bbc-<version>-<hash>/battery-bank-compact.js"}`.
+3. Refresh the browser.
+
+This lasts until the add-on restarts, which installs its own version again.
+To stay on an older version, restore the add-on backup Home Assistant made
+before the update (**Settings → System → Backups**); that version then
+installs its own module on start.
+
 ## Passive listening
 
 Use this when a JK master pack (address 0) already polls the other packs on

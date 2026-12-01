@@ -109,5 +109,6 @@ def test_store_paths_match_the_mapped_folders() -> None:
 
 
 def test_home_assistant_api_is_enabled() -> None:
-    """Decision B3: dashboard resources, statistics and history import need it."""
+    """Decision B3 / OPS-02: resource registration (frontend_install), statistics
+    and history import need the Core API via the Supervisor proxy."""
     assert MANIFEST["homeassistant_api"] is True
