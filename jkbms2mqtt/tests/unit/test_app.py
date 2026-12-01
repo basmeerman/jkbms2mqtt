@@ -7,11 +7,15 @@ The ``run()`` coroutine is excluded from coverage (top-level glue); we test
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
-from jkbms2mqtt.app import configure_logging, is_ha_birth
-from jkbms2mqtt.config import LogLevel, Settings, Transport
+from jkbms2mqtt.app import configure_logging, is_ha_birth, open_catalog
+from jkbms2mqtt.catalog import Catalog
+from jkbms2mqtt.config import LogLevel, Settings, Topology, Transport
+from jkbms2mqtt.store import Store, StoreError, StorePaths, StoreWriter
 
 
 class TestIsHaBirth:
@@ -112,3 +116,55 @@ def test_configure_logging_uses_force_true() -> None:
     finally:
         if dummy in root.handlers:
             root.removeHandler(dummy)
+
+
+class TestOpenCatalog:
+    """The process's catalog: loaded from the store, seeded once, saved on change."""
+
+    T0 = datetime(2026, 12, 1, 12, tzinfo=UTC)
+
+    def _paths(self, tmp_path: Path) -> StorePaths:
+        return StorePaths(
+            live=tmp_path / "bbc.sqlite3",
+            data_snapshot=tmp_path / "bbc.snapshot.sqlite3",
+            config_snapshot=tmp_path / "config" / "bbc.snapshot.sqlite3",
+        )
+
+    def _open(self, tmp_path: Path, settings: Settings, known: list[int]) -> tuple[Catalog, StoreWriter | None]:
+        return open_catalog(
+            settings,
+            open_store=lambda: Store.open(self._paths(tmp_path), now=self.T0),
+            known=known,
+            monotonic=lambda: 0.0,
+            utc=lambda: self.T0,
+        )
+
+    def test_restart_keeps_identity_and_user_actions(self, tmp_path: Path) -> None:
+        """CAP-06 / DISC-03: seeded once from known_packs + bms_ids; survives a restart."""
+        settings = Settings(topology=Topology.PASSIVE_LISTENING, bms_ids=[0, 6])
+        catalog, writer = self._open(tmp_path, settings, known=[3])
+        assert writer is not None
+        assert [(p.pack_id, p.bus_address) for p in catalog.packs()] == [
+            ("p001", 0), ("p002", 3), ("p003", 6),
+        ]
+        catalog.rename("p002", "Middle")
+        catalog.archive("p003")
+        catalog.tick(0.0)  # freshness only: not a save
+        writer.close()
+
+        again, writer2 = self._open(tmp_path, settings, known=[3, 9])  # 9: no reseeding
+        assert writer2 is not None
+        assert again.packs() == catalog.packs()
+        writer2.close()
+
+    def test_store_failure_falls_back_to_memory(self, caplog: pytest.LogCaptureFixture) -> None:
+        def broken() -> Store:
+            raise StoreError("schema v7, newer")
+
+        catalog, writer = open_catalog(
+            Settings(), open_store=broken, known=[], monotonic=lambda: 0.0
+        )
+        assert writer is None
+        assert catalog.packs() == ()
+        catalog.confirm(1)  # still works, in memory
+        assert "cannot open the database (schema v7, newer)" in caplog.text

@@ -16,6 +16,10 @@ Per pack (bus address):
   leaving the other packs untouched.
 - **Fields the bus does not carry** stay unknown: device info (the master
   never requests it) and temperature probes 3-5 (beyond the frame).
+- **Catalog.** Every confirmed pack is also confirmed in the ``Catalog``,
+  every frame refreshes its last-seen time there and every status frame is a
+  sample (cycle time T, nominal reference, energy hook). Forgetting a pack
+  (``FORGET_AFTER_S``) only shrinks the transport set; the catalog keeps it.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from jkbms2mqtt.catalog import Catalog
 from jkbms2mqtt.mqtt import (
     build_discovery_messages,
     pack_availability_topic,
@@ -66,6 +71,7 @@ CONFIRM_FRAMES = 2
 # With bms_ids auto, a found pack that stays silent this long is forgotten:
 # dropped from the remembered set and the dashboard, so a removed pack does
 # not hold the bank totals unavailable forever. Heard again, it comes back.
+# The catalog never forgets: this affects the transport set only.
 FORGET_AFTER_S = 3600.0
 
 REJECTION = (
@@ -100,10 +106,18 @@ class PassiveListener:
     # session after the add-on starts; a reconnect within a run keeps the
     # packs as they were rather than blinking every pack unavailable.
     start_offline: bool = True
+    # The lasting pack catalog; a private in-memory one when not given.
+    catalog: Catalog | None = None
 
     _packs: dict[int, _Pack] = field(default_factory=dict, init=False)
     _ignored: set[int] = field(default_factory=set, init=False)
     _started_at: float = field(default=0.0, init=False)
+    _catalog: Catalog = field(init=False)
+
+    def __post_init__(self) -> None:
+        self._catalog = self.catalog or Catalog.for_settings(
+            self.settings, monotonic=self.monotonic, utc=self.clock
+        )
 
     # -- lifecycle -------------------------------------------------------------
 
@@ -122,6 +136,7 @@ class PassiveListener:
         for address in self.expected:
             pack = self._pack(address)
             pack.confirmed = True
+            self._catalog.confirm(address)
             await self._announce(pack)
             if self.start_offline:
                 await self.publish(pack_availability_topic(pack.bms_name), "offline", 1, True)
@@ -159,26 +174,33 @@ class PassiveListener:
                 logger.info("passive: ignoring address %d, not in bms_ids", address)
             return
         pack = self._pack(address)
-        pack.last_frame = self.monotonic()
+        now = pack.last_frame = self.monotonic()
         if frame.frame_type == TYPE_STATUS:
             pack.status_frames += 1
         if not pack.confirmed:
             if pack.status_frames < CONFIRM_FRAMES:
                 return
             pack.confirmed = True
+            self._catalog.confirm(address)
             logger.info("passive: found pack at bus address %d (%s)", address, pack.bms_name)
             await self._announce(pack)
             if self.on_packs_changed is not None:
                 self.on_packs_changed(self.packs)
+        utc = self.clock()
         if frame.frame_type == TYPE_STATUS:
-            await self._publish_status(pack, frame)
-        elif frame.frame_type == TYPE_SETTINGS:
-            await self._publish_settings(pack, frame)
+            await self._publish_status(pack, frame, now, utc)
+        else:
+            self._catalog.seen(address, now, utc)
+            if frame.frame_type == TYPE_SETTINGS:
+                await self._publish_settings(pack, frame)
         # Device-info frames (0x03) are never requested by a real master; their
         # layout is unverified, so they are not decoded.
 
-    async def _publish_status(self, pack: _Pack, frame: NativeFrame) -> None:
+    async def _publish_status(
+        self, pack: _Pack, frame: NativeFrame, now: float, utc: datetime
+    ) -> None:
         live = decode_realtime(status_registers(frame.data))
+        self._catalog.on_sample(pack.address, now, utc, live)
         if live.cell_count and live.cell_count != pack.cell_count:
             pack.cell_count = live.cell_count
             await self._announce(pack)
@@ -189,7 +211,7 @@ class PassiveListener:
             skip_fields=RT_FIELDS_BEYOND_NATIVE_FRAME,
         ):
             await self.publish(topic, payload, 0, False)
-        topic, payload = state_message_last_seen(pack.bms_name, self.clock())
+        topic, payload = state_message_last_seen(pack.bms_name, utc)
         await self.publish(topic, payload, 1, True)
         await self._set_online(pack, True)
 

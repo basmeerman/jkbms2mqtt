@@ -14,6 +14,8 @@ boot: auto
 init: false
 homeassistant: 2025.10.1
 hassio_api: true
+# Home Assistant Core API (dashboard resources, statistics, history import).
+homeassistant_api: true
 host_network: false
 uart: true  # required when the USB serial transport is selected
 services:
@@ -23,6 +25,17 @@ map:
   # Write access to the HA config dir (/homeassistant) so the add-on can
   # auto-install the Lovelace dashboard + package (install_dashboard option).
   - homeassistant_config:rw
+  # The add-on's own folder (/config here, /addon_configs/<slug> on the
+  # host): a daily database snapshot that survives an uninstall.
+  - addon_config:rw
+# A backup holds one consistent copy of the SQLite store, made by the online
+# backup API while the add-on keeps running, never the live files (DOCS.md,
+# "Data storage, backup and restore").
+backup_pre: python3 -m jkbms2mqtt.store snapshot
+backup_exclude:
+  - "*/bbc.sqlite3"
+  - "*/bbc.sqlite3-wal"
+  - "*/bbc.sqlite3-shm"
 
 # Every option below has a default. None are nullable / optional — that's
 # what suppresses the "Show unused optional configuration options" toggle in
