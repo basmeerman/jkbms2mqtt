@@ -16,7 +16,8 @@ Rules (spec §9, acceptance DATA-02 / DATA-03):
   still contributes its current.
 - Bank SoC = ``sum(SoC_i * E_i) / sum(E_i)`` with ``E_i`` the nominal energy;
   a pack without a nominal energy makes the weighted SoC unknown (never an
-  equal weighting by stealth).
+  equal weighting by stealth). The nominal energy and the freshness come from
+  the catalog (``Catalog.nominal``, ``catalog.Freshness``; contract C1).
 - Current sign: + = charging, - = discharging. The current is a plain sum; the
   idle threshold only decides the ``direction`` text.
 - The nominal bank energy is configuration metadata, so it counts every
@@ -30,10 +31,10 @@ import statistics
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from enum import Enum, unique
 from typing import Any, Final, Literal
 
 from jkbms2mqtt.bank_entities import BANK_ENTITIES, DIRECTIONS, Direction
+from jkbms2mqtt.catalog import Freshness
 from jkbms2mqtt.entities import BRIDGE_DEVICE_ID
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
@@ -43,26 +44,9 @@ from jkbms2mqtt.mqtt import (
 )
 from jkbms2mqtt.protocol.jk_modbus import JkRealtime
 
-
-@unique
-class PackFreshness(str, Enum):
-    """Freshness of a pack's data.
-
-    Same values as ``catalog.Freshness`` (contract C1), which is built in
-    parallel; to be unified with it once both land.
-    """
-
-    CURRENT = "current"
-    STALE = "stale"
-    NOT_SEEN = "not_seen"
-    NEVER = "never"
-
-
 VoltageSource = Literal["bus_sensor", "median_of_packs"]
 
 DEFAULT_IDLE_THRESHOLD_A: Final = 0.5
-# Nominal LFP cell voltage (decision B1).
-LFP_NOMINAL_CELL_V: Final = 3.2
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +56,7 @@ class PackSnapshot:
     pack_id: str
     name: str
     expected: bool
-    freshness: PackFreshness
+    freshness: Freshness
     soc_pct: float | None
     current_a: float | None
     voltage_v: float | None
@@ -141,17 +125,6 @@ _PROBE_FIELDS: Final = (
 )
 
 
-def nominal_energy_kwh(nominal_ah: float | None, cell_count: int | None) -> float | None:
-    """``nominal Ah x cell_count x 3.2 V / 1000`` (decision B1), ``None`` if unknown.
-
-    Catalog (C1) owns the persisted nominal; this helper is the same formula
-    for callers that only hold a live block.
-    """
-    if not nominal_ah or not cell_count or nominal_ah <= 0 or cell_count <= 0:
-        return None
-    return nominal_ah * cell_count * LFP_NOMINAL_CELL_V / 1000.0
-
-
 def max_probe_temp(live: JkRealtime, missing_fields: frozenset[str] = frozenset()) -> float | None:
     """Highest external probe temperature, or ``None`` if no probe has a value.
 
@@ -174,7 +147,7 @@ def snapshot_from_live(
     pack_id: str,
     name: str,
     expected: bool,
-    freshness: PackFreshness,
+    freshness: Freshness,
     live: JkRealtime | None,
     nominal_kwh: float | None,
     balance_switch: bool | None,
@@ -261,7 +234,7 @@ def aggregate(
     """Bank figures per spec §9 (see the module docstring for the rules)."""
     expected = [p for p in packs if p.expected]
     m = len(expected)
-    contributing = [p for p in expected if p.freshness is PackFreshness.CURRENT]
+    contributing = [p for p in expected if p.freshness is Freshness.CURRENT]
 
     def complete(n: int) -> bool:
         return m > 0 and n == m

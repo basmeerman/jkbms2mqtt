@@ -92,6 +92,26 @@ class SocDcEstimateV1:
 SOC_DC_ESTIMATE_V1: Final = SocDcEstimateV1()
 
 
+def profile_for(start_soc_min_pct: int, end_soc_max_pct: int, min_drop_pp: int) -> SocDcEstimateV1:
+    """The ``soc_dc_estimate_v1`` profile with the add-on's run criteria (``capacity_profile``).
+
+    The defaults give ``SOC_DC_ESTIMATE_V1`` itself. Any other combination gets a profile id
+    that names it, e.g. ``soc_dc_estimate_v1[s95,e40,d50]``: results of different criteria are
+    never mixed in one estimate, and the change starts a new configuration segment.
+    """
+    base = SOC_DC_ESTIMATE_V1
+    params = (start_soc_min_pct, end_soc_max_pct, min_drop_pp)
+    if params == (base.start_soc_min_pct, base.end_soc_max_pct, base.min_drop_pp):
+        return base
+    return replace(
+        base,
+        profile_id=f"{base.profile_id}[s{start_soc_min_pct},e{end_soc_max_pct},d{min_drop_pp}]",
+        start_soc_min_pct=start_soc_min_pct,
+        end_soc_max_pct=end_soc_max_pct,
+        min_drop_pp=min_drop_pp,
+    )
+
+
 class RejectReason(str, Enum):
     MEASUREMENT_GAP = "measurement_gap"
     TIME_JUMP = "time_jump"

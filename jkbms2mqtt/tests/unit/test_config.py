@@ -340,3 +340,36 @@ class TestExtraFieldsRejected:
     def test_unknown_field_rejected(self) -> None:
         with pytest.raises(ValueError):
             Settings(unknown_field=42)  # type: ignore[call-arg]
+
+
+class TestCapacityProfile:
+    def test_defaults_are_the_spec_profile(self) -> None:
+        s = Settings()
+        assert (s.capacity_start_soc_min, s.capacity_end_soc_max, s.capacity_min_drop_pp) == (
+            95, 15, 80)
+
+    def test_grouped_option(self) -> None:
+        s = Settings.model_validate(flatten_options(
+            {"capacity_profile": {"start_soc_min": 95, "end_soc_max": 40, "min_drop_pp": 50}}))
+        assert (s.capacity_start_soc_min, s.capacity_end_soc_max, s.capacity_min_drop_pp) == (
+            95, 40, 50)
+
+    @pytest.mark.parametrize(("start", "end"), [(50, 50)])
+    def test_end_must_be_below_start(self, start: int, end: int) -> None:
+        with pytest.raises(ValueError, match="must be below start_soc_min"):
+            Settings(capacity_start_soc_min=start, capacity_end_soc_max=end, capacity_min_drop_pp=10)
+
+    def test_drop_cannot_exceed_the_span(self) -> None:
+        with pytest.raises(ValueError, match="cannot exceed"):
+            Settings(capacity_start_soc_min=95, capacity_end_soc_max=40, capacity_min_drop_pp=56)
+        assert Settings(capacity_start_soc_min=95, capacity_end_soc_max=40,
+                        capacity_min_drop_pp=55).capacity_min_drop_pp == 55
+
+    @pytest.mark.parametrize(("field", "value"), [
+        ("capacity_start_soc_min", 49), ("capacity_start_soc_min", 101),
+        ("capacity_end_soc_max", -1), ("capacity_end_soc_max", 51),
+        ("capacity_min_drop_pp", 9), ("capacity_min_drop_pp", 101),
+    ])
+    def test_ranges(self, field: str, value: int) -> None:
+        with pytest.raises(ValueError):
+            Settings.model_validate({field: value})

@@ -1,4 +1,4 @@
-"""SQLite store for the pack catalog and, later, energy and capacity (contract C2).
+"""SQLite store for the pack catalog, measured energy and capacity runs (contract C2).
 
 One file, ``/data/bbc.sqlite3``, in WAL mode, written by one thread
 (``StoreWriter``). The schema version is ``PRAGMA user_version``; migrations
@@ -29,13 +29,14 @@ import sqlite3
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum, unique
 from pathlib import Path
 from typing import Final
 
 from jkbms2mqtt.catalog import Binding, CatalogState, PackRecord
+from jkbms2mqtt.energy import EnergyTotals
 
 logger = logging.getLogger(__name__)
 
@@ -297,6 +298,86 @@ def migrate(
     return start
 
 
+@dataclass(frozen=True)
+class CounterRow:
+    """Lasting integrals of one pack, as of ``checkpoint_utc``."""
+
+    pack_id: str
+    monitoring_start_utc: datetime
+    totals: EnergyTotals
+    checkpoint_utc: datetime | None
+
+
+@dataclass(frozen=True)
+class AggRow:
+    """Energy of one pack in one bucket: a UTC minute, a local day or month (ISO text key)."""
+
+    pack_id: str
+    key: str
+    totals: EnergyTotals
+
+
+@dataclass(frozen=True)
+class GapRow:
+    pack_id: str | None
+    start_utc: datetime | None
+    end_utc: datetime
+    reason: str
+
+
+@dataclass(frozen=True)
+class UsageBatch:
+    """Everything one checkpoint writes (``Store.save_usage``)."""
+
+    tz: str
+    counters: tuple[CounterRow, ...] = ()
+    minutes: tuple[AggRow, ...] = ()
+    days: tuple[AggRow, ...] = ()
+    months: tuple[AggRow, ...] = ()
+    gaps: tuple[GapRow, ...] = ()
+    meta: Mapping[str, str] = field(default_factory=dict)
+    purge_minutes_before: datetime | None = None
+
+
+@dataclass(frozen=True)
+class RunRow:
+    """A capacity run (accepted or rejected); ``details`` is the full result as JSON."""
+
+    run_id: int
+    pack_id: str
+    profile: str
+    accepted: bool
+    reason: str | None
+    start_utc: datetime
+    end_utc: datetime
+    soc_start_pct: float
+    soc_end_pct: float
+    energy_kwh: float           # net discharged
+    charge_ah: float            # charged within the run
+    estimate_kwh: float | None
+    coverage: float | None
+    segment_id: int | None
+    details: str
+    created_utc: datetime
+
+
+@dataclass(frozen=True)
+class SegmentRow:
+    """A configuration segment; ``pack_ids`` and ``details`` are JSON."""
+
+    segment_id: int
+    start_utc: datetime
+    end_utc: datetime | None
+    pack_ids: str
+    profile: str
+    reason: str
+    details: str
+
+
+def _energy(t: EnergyTotals) -> tuple[float, float, float, float]:
+    return (t.charged_ah, t.discharged_ah, t.charged_kwh, t.discharged_kwh)
+
+
 class Store:
     """The open database. Not thread-safe: use it from one thread (``StoreWriter``)."""
 
@@ -446,6 +527,146 @@ class Store:
             self.conn.execute("ROLLBACK")
             raise
         self.conn.execute("COMMIT")
+
+    # -- usage and capacity (usage.py) ----------------------------------------------
+
+    def save_usage(self, batch: UsageBatch) -> None:
+        """One closed-minute checkpoint, in one transaction (PLAN §8).
+
+        Counters are written as absolute values; minute / day / month rows are
+        *added* to what is stored, so a partial minute written at shutdown and
+        the rest of it after the restart never count anything twice.
+        """
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.executemany(
+                "INSERT INTO counters (pack_id, monitoring_start_utc, charged_ah, discharged_ah, "
+                "charged_kwh, discharged_kwh, covered_s, gap_s, checkpoint_utc) "
+                "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(pack_id) DO UPDATE SET "
+                "charged_ah=excluded.charged_ah, discharged_ah=excluded.discharged_ah, "
+                "charged_kwh=excluded.charged_kwh, discharged_kwh=excluded.discharged_kwh, "
+                "covered_s=excluded.covered_s, gap_s=excluded.gap_s, "
+                "checkpoint_utc=excluded.checkpoint_utc",
+                [
+                    (c.pack_id, _iso(c.monitoring_start_utc), *_energy(c.totals), c.totals.covered_s,
+                     c.totals.gap_s, _iso(c.checkpoint_utc))
+                    for c in batch.counters
+                ],
+            )
+            add = (
+                "charged_ah=charged_ah+excluded.charged_ah, "
+                "discharged_ah=discharged_ah+excluded.discharged_ah, "
+                "charged_kwh=charged_kwh+excluded.charged_kwh, "
+                "discharged_kwh=discharged_kwh+excluded.discharged_kwh, "
+                "covered_s=covered_s+excluded.covered_s"
+            )
+            self.conn.executemany(
+                "INSERT INTO minute_agg (pack_id, minute_utc, charged_ah, discharged_ah, charged_kwh, "
+                f"discharged_kwh, covered_s) VALUES (?,?,?,?,?,?,?) "
+                f"ON CONFLICT(pack_id, minute_utc) DO UPDATE SET {add}",
+                [(r.pack_id, r.key, *_energy(r.totals), r.totals.covered_s) for r in batch.minutes],
+            )
+            for table, column, rows in (("day_agg", "day", batch.days),
+                                        ("month_agg", "month", batch.months)):
+                self.conn.executemany(
+                    f"INSERT INTO {table} (pack_id, {column}, tz, charged_ah, discharged_ah, "
+                    f"charged_kwh, discharged_kwh, covered_s) VALUES (?,?,?,?,?,?,?,?) "
+                    f"ON CONFLICT(pack_id, {column}) DO UPDATE SET {add}",
+                    [(r.pack_id, r.key, batch.tz, *_energy(r.totals), r.totals.covered_s)
+                     for r in rows],
+                )
+            self.conn.executemany(
+                "INSERT INTO gaps (pack_id, start_utc, end_utc, reason) VALUES (?,?,?,?)",
+                [(g.pack_id, _iso(g.start_utc), _iso(g.end_utc), g.reason) for g in batch.gaps],
+            )
+            for key, value in batch.meta.items():
+                self.set_meta(key, value)
+            if batch.purge_minutes_before is not None:
+                self.conn.execute(
+                    "DELETE FROM minute_agg WHERE minute_utc < ?", (_iso(batch.purge_minutes_before),)
+                )
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+
+    def load_counters(self) -> dict[str, CounterRow]:
+        return {
+            r[0]: CounterRow(
+                pack_id=r[0], monitoring_start_utc=datetime.fromisoformat(r[1]),
+                totals=EnergyTotals(r[2], r[3], r[4], r[5], r[6], r[7]), checkpoint_utc=_dt(r[8]),
+            )
+            for r in self.conn.execute(
+                "SELECT pack_id, monitoring_start_utc, charged_ah, discharged_ah, charged_kwh, "
+                "discharged_kwh, covered_s, gap_s, checkpoint_utc FROM counters"
+            )
+        }
+
+    def load_minutes(self, since_utc: datetime) -> list[AggRow]:
+        """Minute rows from ``since_utc`` on, oldest first."""
+        return [
+            AggRow(r[0], r[1], EnergyTotals(r[2], r[3], r[4], r[5], r[6]))
+            for r in self.conn.execute(
+                "SELECT pack_id, minute_utc, charged_ah, discharged_ah, charged_kwh, discharged_kwh, "
+                "covered_s FROM minute_agg WHERE minute_utc >= ? ORDER BY minute_utc, pack_id",
+                (_iso(since_utc),),
+            )
+        ]
+
+    def insert_run(self, run: RunRow) -> None:
+        self.conn.execute(
+            "INSERT INTO runs (run_id, pack_id, profile, status, reason, direction, start_utc, "
+            "end_utc, soc_start_pct, soc_end_pct, energy_kwh, charge_ah, estimate_kwh, coverage, "
+            "segment_id, details, created_utc) VALUES (?,?,?,?,?,'discharge',?,?,?,?,?,?,?,?,?,?,?)",
+            (run.run_id, run.pack_id, run.profile, "accepted" if run.accepted else "rejected",
+             run.reason, _iso(run.start_utc), _iso(run.end_utc), run.soc_start_pct, run.soc_end_pct,
+             run.energy_kwh, run.charge_ah, run.estimate_kwh, run.coverage, run.segment_id,
+             run.details, _iso(run.created_utc)),
+        )
+
+    def load_runs(self) -> list[RunRow]:
+        """Every capacity run, oldest first; the full result is in ``details``."""
+        return [
+            RunRow(
+                run_id=r[0], pack_id=r[1], profile=r[2], accepted=r[3] == "accepted", reason=r[4],
+                start_utc=datetime.fromisoformat(r[5]), end_utc=datetime.fromisoformat(r[6]),
+                soc_start_pct=r[7], soc_end_pct=r[8], energy_kwh=r[9], charge_ah=r[10],
+                estimate_kwh=r[11], coverage=r[12], segment_id=r[13], details=r[14],
+                created_utc=datetime.fromisoformat(r[15]),
+            )
+            for r in self.conn.execute(
+                "SELECT run_id, pack_id, profile, status, reason, start_utc, end_utc, soc_start_pct, "
+                "soc_end_pct, energy_kwh, charge_ah, estimate_kwh, coverage, segment_id, details, "
+                "created_utc FROM runs ORDER BY run_id"
+            )
+        ]
+
+    def save_segment(self, segment: SegmentRow) -> None:
+        """Insert a configuration segment, or update it (its end, refined members)."""
+        self.conn.execute(
+            "INSERT INTO config_segments (segment_id, start_utc, end_utc, pack_ids, profile, reason, "
+            "details) VALUES (?,?,?,?,?,?,?) ON CONFLICT(segment_id) DO UPDATE SET "
+            "end_utc=excluded.end_utc, pack_ids=excluded.pack_ids, details=excluded.details",
+            (segment.segment_id, _iso(segment.start_utc), _iso(segment.end_utc), segment.pack_ids,
+             segment.profile, segment.reason, segment.details),
+        )
+
+    def load_segments(self) -> list[SegmentRow]:
+        return [
+            SegmentRow(r[0], datetime.fromisoformat(r[1]), _dt(r[2]), r[3], r[4], r[5], r[6])
+            for r in self.conn.execute(
+                "SELECT segment_id, start_utc, end_utc, pack_ids, profile, reason, details "
+                "FROM config_segments ORDER BY segment_id"
+            )
+        ]
+
+    def meta_with_prefix(self, prefix: str) -> dict[str, str]:
+        return {
+            str(k): str(v)
+            for k, v in self.conn.execute(
+                "SELECT key, value FROM meta WHERE substr(key, 1, ?) = ?", (len(prefix), prefix)
+            )
+        }
 
     # -- snapshots ------------------------------------------------------------------
 

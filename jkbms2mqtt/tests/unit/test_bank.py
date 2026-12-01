@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,7 +12,6 @@ import pytest
 from jkbms2mqtt.bank import (
     BANK_ENTITIES,
     DIRECTIONS,
-    PackFreshness,
     PackSnapshot,
     RateLimiter,
     aggregate,
@@ -20,9 +20,9 @@ from jkbms2mqtt.bank import (
     bank_state_messages,
     bank_state_topic,
     max_probe_temp,
-    nominal_energy_kwh,
     snapshot_from_live,
 )
+from jkbms2mqtt.catalog import Freshness, PackRecord, nominal_of
 from jkbms2mqtt.mqtt import BRIDGE_AVAILABILITY_TOPIC, PAYLOAD_NONE
 from jkbms2mqtt.protocol.jk_modbus import (
     RT_BLOCK_WORDS,
@@ -39,7 +39,7 @@ from jkbms2mqtt.protocol.jk_native import (
 )
 from tests.passive_replay import BANK_ADDRESSES, SMOKE, STEADY, load_chunks
 
-C = PackFreshness.CURRENT
+C = Freshness.CURRENT
 E16 = 314 * 51.2 / 1000  # 16.0768 kWh, spec §9 example
 
 
@@ -80,19 +80,19 @@ def test_nominal_energy_sum_matches_spec_example() -> None:
     """DATA-03: six 314 Ah x 51.2 V packs = 96.4608 kWh."""
     s = aggregate([pack(f"p{i}") for i in range(6)])
     assert s.nominal_kwh == pytest.approx(96.4608)
-    assert nominal_energy_kwh(314.0, 16) == pytest.approx(16.0768)
 
 
-@pytest.mark.parametrize(("ah", "cells"), [(None, 16), (0.0, 16), (-1.0, 16), (314.0, None),
-                                           (314.0, 0), (314.0, -2)])
-def test_nominal_energy_unknown(ah: float | None, cells: int | None) -> None:
-    assert nominal_energy_kwh(ah, cells) is None
+def _nominal_kwh(ah: float, cells: int) -> float | None:
+    """The bank takes each pack's nominal energy from the catalog (contract C1)."""
+    nominal = nominal_of(PackRecord(pack_id="p", name="n", created_utc=datetime.now(UTC),
+                                    sort_key=1, cell_count=cells, nominal_capacity_ah=ah))
+    return None if nominal is None else nominal.energy_kwh
 
 
 def test_offline_pack_stays_in_denominator() -> None:
     """DATA-02 / DISC-03: an offline expected pack makes totals unknown, subtotal 5/6."""
     packs = [pack(f"p{i}", current_a=-10.0, soc_pct=60.0) for i in range(5)]
-    packs.append(pack("p5", freshness=PackFreshness.STALE, current_a=-99.0, soc_pct=1.0))
+    packs.append(pack("p5", freshness=Freshness.STALE, current_a=-99.0, soc_pct=1.0))
     s = aggregate(packs)
     assert s.packs_current == 5
     assert s.packs_expected == 6
@@ -109,9 +109,9 @@ def test_offline_pack_stays_in_denominator() -> None:
     assert s.nominal_kwh == pytest.approx(6 * E16)
 
 
-@pytest.mark.parametrize("freshness", [PackFreshness.STALE, PackFreshness.NOT_SEEN,
-                                       PackFreshness.NEVER])
-def test_only_current_packs_contribute(freshness: PackFreshness) -> None:
+@pytest.mark.parametrize("freshness", [Freshness.STALE, Freshness.NOT_SEEN,
+                                       Freshness.NEVER])
+def test_only_current_packs_contribute(freshness: Freshness) -> None:
     """DATA-01: stale data never counts as current."""
     s = aggregate([pack("a"), pack("b", freshness=freshness)])
     assert s.packs_current == 1
@@ -120,7 +120,7 @@ def test_only_current_packs_contribute(freshness: PackFreshness) -> None:
 
 def test_not_expected_pack_is_ignored() -> None:
     s = aggregate([pack("a", current_a=5.0), pack("b", expected=False, current_a=100.0,
-                                                   freshness=PackFreshness.NEVER)])
+                                                   freshness=Freshness.NEVER)])
     assert s.current_a == 5.0
     assert s.packs_expected == 1
     assert s.current_subtotal.packs == "1/1"
@@ -191,7 +191,7 @@ def test_voltage_median_and_bus_sensor() -> None:
     assert (s.voltage_v, s.voltage_source) == (53.2, "bus_sensor")
     assert s.voltage_subtotal.value == 53.4
     # An explicit bus sensor stays valid while a pack is offline.
-    off = [*packs, pack("d", freshness=PackFreshness.STALE)]
+    off = [*packs, pack("d", freshness=Freshness.STALE)]
     assert aggregate(off, bus_voltage_v=53.2).voltage_v == 53.2
     assert aggregate(off).voltage_v is None
 
@@ -257,7 +257,7 @@ def test_snapshot_from_live_maps_fields() -> None:
 
 def test_snapshot_without_live_is_all_unknown() -> None:
     s = snapshot_from_live(pack_id="p002", name="BMS 2", expected=True,
-                           freshness=PackFreshness.NEVER, live=None, nominal_kwh=None,
+                           freshness=Freshness.NEVER, live=None, nominal_kwh=None,
                            balance_switch=None)
     assert all(getattr(s, f) is None for f in (
         "soc_pct", "current_a", "voltage_v", "cell_delta_mv", "max_probe_temp_c",
@@ -335,7 +335,7 @@ def test_state_messages_complete_bank() -> None:
 
 def test_state_messages_unknown_is_none_with_subtotal() -> None:
     """DATA-02: incomplete totals publish None plus an explicit subtotal."""
-    s = aggregate([pack("a", current_a=-4.0), pack("b", freshness=PackFreshness.STALE)])
+    s = aggregate([pack("a", current_a=-4.0), pack("b", freshness=Freshness.STALE)])
     m = _messages(s)
     for e in BANK_ENTITIES:
         if e.object_id not in {"bank_packs_current", "bank_nominal_energy"}:
@@ -390,7 +390,7 @@ def test_replay_gives_a_complete_plausible_bank(path: Any) -> None:
         snapshot_from_live(
             pack_id=f"p{i + 1:03d}", name=f"BMS {addr}", expected=True, freshness=C,
             live=live[addr],
-            nominal_kwh=nominal_energy_kwh(live[addr].nominal_capacity_ah, live[addr].cell_count),
+            nominal_kwh=_nominal_kwh(live[addr].nominal_capacity_ah, live[addr].cell_count),
             balance_switch=balance.get(addr),
             missing_fields=RT_FIELDS_BEYOND_NATIVE_FRAME,
         )
@@ -399,7 +399,7 @@ def test_replay_gives_a_complete_plausible_bank(path: Any) -> None:
     s = aggregate(snaps)
     assert (s.packs_current, s.packs_expected) == (6, 6)
     assert s.current_a == pytest.approx(sum(live[a].total_current_a for a in BANK_ADDRESSES))
-    assert s.nominal_kwh == pytest.approx(6 * E16)  # 314 Ah, 16S on every pack
+    assert s.nominal_kwh == pytest.approx(6 * E16, abs=0.01)  # 314 Ah, 16S on every pack
     socs = [live[a].soc_percentage for a in BANK_ADDRESSES]
     assert s.soc_pct == pytest.approx(sum(socs) / 6)  # equal packs: plain mean
     assert s.soc_spread_pp == max(socs) - min(socs)

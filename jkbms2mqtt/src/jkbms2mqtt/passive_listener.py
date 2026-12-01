@@ -27,7 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -58,6 +58,7 @@ from jkbms2mqtt.protocol.jk_native import (
 
 if TYPE_CHECKING:
     from jkbms2mqtt.config import Settings
+    from jkbms2mqtt.protocol.jk_settings import RegisterDef
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +109,10 @@ class PassiveListener:
     start_offline: bool = True
     # The lasting pack catalog; a private in-memory one when not given.
     catalog: Catalog | None = None
+    # Every decoded settings frame, by bus address (the bank's balance switch).
+    on_settings: Callable[[int, Mapping[RegisterDef, float | bool]], None] | None = None
+    # The byte stream restarted: energy integration must not bridge it.
+    on_reconnect: Callable[[], None] | None = None
 
     _packs: dict[int, _Pack] = field(default_factory=dict, init=False)
     _ignored: set[int] = field(default_factory=set, init=False)
@@ -145,6 +150,8 @@ class PassiveListener:
     def reset_stream(self) -> None:
         """The byte stream restarted (reconnect): drop any partial frame."""
         self.framer.reset()
+        if self.on_reconnect is not None:
+            self.on_reconnect()
 
     @property
     def packs(self) -> list[int]:
@@ -216,8 +223,11 @@ class PassiveListener:
         await self._set_online(pack, True)
 
     async def _publish_settings(self, pack: _Pack, frame: NativeFrame) -> None:
+        values = settings_values(frame.data)
+        if self.on_settings is not None:
+            self.on_settings(pack.address, values)
         for topic, payload in state_messages_from_settings(
-            register_values=settings_values(frame.data),
+            register_values=values,
             packed_values={},
             bms_name=pack.bms_name,
             debug_unverified=self.settings.debug_unverified_fields,

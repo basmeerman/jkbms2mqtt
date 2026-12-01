@@ -111,6 +111,16 @@ the groups automatically on the first start (logged as `options migration`).
 | `clean_orphaned_discovery` | `false` | On startup, clear retained discovery configs of packs this add-on no longer serves. See [Removing a pack](#removing-a-pack). |
 | `bank_completeness` | `strict` | `strict`: the bank totals (power, current, minimum SoC, maximum temperature) become unavailable while any pack has no current value, and the bank alarm is unavailable rather than "off" when it cannot see every pack — a reported alarm always shows. `partial`: total whichever packs report. |
 
+**Capacity estimate** (`capacity_profile`)
+
+| Option | Default | Notes |
+|---|---|---|
+| `start_soc_min` | `95` | A capacity run starts at a state of charge of at least this value. |
+| `end_soc_max` | `15` | A run must reach a state of charge of at most this value. Must be below `start_soc_min`. |
+| `min_drop_pp` | `80` | Smallest start-to-end drop, in percentage points, that counts. At most `start_soc_min - end_soc_max`. |
+
+See [Measured usage and capacity estimate](#measured-usage-and-capacity-estimate).
+
 **Diagnostics**
 
 | Option | Default | Notes |
@@ -459,16 +469,72 @@ migrate the pack. Passive listening never receives serial numbers.
 
 Invalid messages are logged and ignored.
 
+## Measured usage and capacity estimate
+
+From every real-time reading the add-on integrates, per pack, the DC current
+and the product voltage × current (trapezoid rule; charge and discharge are
+split at the zero crossing, so they never cancel). It does this itself, in
+both operating modes, whether or not a browser is open; the BMS's own
+counters are not used, so a BMS counter reset changes nothing.
+
+An interval longer than three cycles of that pack (3·T, ≈ 15 s on a JK master
+bus), a reconnect of MQTT or of the bus, and every add-on restart are **gaps**:
+nothing is filled in, and the gap is recorded with its reason and counted as
+missing coverage. Energy is saved once a minute per pack; a crash loses at most
+the open minute, which the restart then counts as part of the gap — never
+twice. Calendar days and months follow Home Assistant's time zone (read from
+Home Assistant at start; if that fails, the add-on's `TZ`; otherwise UTC), so a
+daylight-saving day has 23 or 25 hours.
+
+Per pack, on its `BMS_<address>` device:
+
+| Entity | Meaning |
+|---|---|
+| `sensor.bms_<n>_charged_energy` / `_discharged_energy` | Lifetime recorded DC energy in / out (kWh, `total_increasing`), updated once a minute |
+| `sensor.bms_<n>_charged_capacity` / `_discharged_capacity` | The same in Ah |
+| `sensor.bms_<n>_usage_24h` | Discharged kWh over the last 24 h up to the last complete minute; attributes: charged/discharged kWh and Ah, `coverage` (0–1), `gap_s`, window |
+| `sensor.bms_<n>_capacity_estimate` | Estimated full capacity (kWh) or unknown; attributes: status, runs, range, nominal, lifetime change, EFC, yearly development |
+
+On the bridge device: `sensor.jkbms2mqtt_bank_charged_energy`,
+`_bank_discharged_energy`, `_bank_usage_24h` and `_bank_capacity_estimate`,
+plus the live bank sensors (`sensor.jkbms2mqtt_bank_state_of_charge`,
+`_bank_current`, `_bank_voltage`, …), which are computed by the add-on from
+the packs whose data is current: a missing pack makes a bank total unknown and
+shows the subtotal with `5/6`-style coverage. These replace the template
+sensors of the generated `jkbms_aggregates.yaml` package, which still works in
+3.0 but is deprecated and will be removed in a later release.
+
+**Capacity estimate.** The add-on watches natural discharges; it never starts
+one. A run starts at a state of charge of at least `start_soc_min` (default
+95 %), ends at the lowest point before the bank charges again (at most
+`end_soc_max`, default 15 %), must drop at least `min_drop_pp` (default 80
+points) and may not contain a gap, a SoC jump or more than 0.5 % of nominal
+energy of recharging. The estimate is `net discharged kWh / (drop / 100)`; the
+value shown is the median of the last three accepted runs (`Provisional · 1/3`
+and `· 2/3` before that). Without a qualifying run the status is
+`No valid run yet` — never a made-up 100 %.
+
+*Choosing the run criteria.* If your bank never goes from 95 % to 15 % (an
+ESS that keeps a reserve, for example), no run ever qualifies. Lowering the
+criteria (say `end_soc_max: 40`, `min_drop_pp: 50`) makes runs possible, at a
+cost in accuracy: the BMS reports whole percent, so the measured drop is
+uncertain by about one point (±1 pp). Over an 80-point drop that is about
+±1.25 % of the estimate; over 50 points ±2 %, over 30 points more than ±3 %. A changed
+criterion starts a new result series (its profile id, e.g.
+`soc_dc_estimate_v1[s95,e40,d50]`, names the values): earlier results stay
+stored with their own profile and are not mixed into the new estimate.
+
 ## Data storage, backup and restore
 
-The catalog (and, in later versions, measured energy and capacity history) is
-kept in a SQLite database in the add-on's own storage, `/data/bbc.sqlite3`.
+The catalog, the measured energy (lifetime counters, minute totals of the last
+48 hours, daily and monthly totals) and the capacity runs are kept in a
+SQLite database in the add-on's own storage, `/data/bbc.sqlite3`.
 SQLite is part of Python, so nothing extra is installed and no database server
 runs.
 
 | Situation | What happens |
 |---|---|
-| Normal operation | One writer; the catalog is saved on every change and its last-seen times once a minute. |
+| Normal operation | One writer; the catalog is saved on every change and its last-seen times once a minute; energy once per completed minute per pack. |
 | Add-on update | `/data` stays. On start the database is migrated to the new schema if needed, in one transaction, after copying it to `/data/bbc.pre-v<N>.sqlite3`. |
 | Home Assistant backup | Before the backup, the add-on writes a consistent copy to `/data/bbc.snapshot.sqlite3` with SQLite's online backup API (`backup_pre`), without stopping. The live database files are excluded, so the backup holds exactly that one copy. |
 | Backup restored | The restored `/data` has the snapshot but no live database. On start the snapshot becomes the live database. The time between the snapshot and the restore is recorded as a gap, never filled in. |
@@ -510,7 +576,9 @@ those entities are *writable*:
   leave off unless you know exactly what you're changing.
 
 Any write to a parameter whose tier is *off* is rejected by the bridge with a
-structured JSON error on `<bms_name>/error`. This is the default safe state:
+structured JSON error on `<bms_name>/error`. So is a write to a pack whose data
+is not current (no good read within its stale limit): the bridge never writes
+to a pack it is not hearing from. This is the default safe state:
 HA users can see what every setting is, but cannot accidentally change a
 safety-critical threshold.
 
