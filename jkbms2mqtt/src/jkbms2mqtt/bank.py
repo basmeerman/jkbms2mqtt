@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from enum import Enum, unique
 from typing import Any, Final, Literal
 
+from jkbms2mqtt.bank_entities import BANK_ENTITIES, DIRECTIONS, Direction
 from jkbms2mqtt.entities import BRIDGE_DEVICE_ID
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
@@ -57,7 +58,6 @@ class PackFreshness(str, Enum):
     NEVER = "never"
 
 
-Direction = Literal["charging", "discharging", "idle", "mixed"]
 VoltageSource = Literal["bus_sensor", "median_of_packs"]
 
 DEFAULT_IDLE_THRESHOLD_A: Final = 0.5
@@ -364,41 +364,6 @@ def aggregate(
 # -- Home Assistant entities on the bridge device ---------------------------------------
 
 BANK_TOPIC_PREFIX: Final = "jkbms2mqtt/bank"
-DIRECTIONS: Final[tuple[Direction, ...]] = ("charging", "discharging", "idle", "mixed")
-
-
-@dataclass(frozen=True, slots=True)
-class BankEntity:
-    """One bank sensor. ``name`` is chosen so HA derives the entity id
-    ``sensor.jkbms2mqtt_<object_id>`` from the bridge device name."""
-
-    object_id: str
-    name: str
-    unit: str | None
-    device_class: str | None
-    state_class: str | None
-    decimals: int | None
-    icon: str | None = None
-
-
-BANK_ENTITIES: Final[tuple[BankEntity, ...]] = (
-    BankEntity("bank_state_of_charge", "Bank state of charge", "%", "battery", "measurement", 1),
-    BankEntity("bank_current", "Bank current", "A", "current", "measurement", 2),
-    BankEntity("bank_voltage", "Bank voltage", "V", "voltage", "measurement", 2),
-    BankEntity("bank_soc_spread", "Bank SoC spread", "pp", None, "measurement", 0,
-               "mdi:arrow-expand-vertical"),
-    BankEntity("bank_max_cell_delta", "Bank max cell delta", "mV", "voltage", "measurement", 0),
-    BankEntity("bank_max_temperature", "Bank max temperature", "°C", "temperature",
-               "measurement", 1),
-    # Nominal reference, not a measurement: no state_class, so HA keeps no statistics.
-    BankEntity("bank_nominal_energy", "Bank nominal energy", "kWh", "energy_storage", None, 2),
-    BankEntity("bank_packs_current", "Bank packs current", None, None, "measurement", 0,
-               "mdi:battery-sync"),
-    BankEntity("bank_alarm_packs", "Bank alarm packs", None, None, "measurement", 0,
-               "mdi:battery-alert"),
-    BankEntity("bank_direction", "Bank direction", None, "enum", None, None,
-               "mdi:swap-vertical"),
-)
 
 
 def bank_state_topic(object_id: str) -> str:

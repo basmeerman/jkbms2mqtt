@@ -79,6 +79,19 @@ def test_dashboard_generator_imports_without_pydantic() -> None:
     assert "OK" in result.stdout
 
 
+def test_bbc_dashboard_generator_imports_without_pydantic() -> None:
+    """The Battery Bank Compact generator has the same dependency budget."""
+    result = _run(
+        blocked={"pydantic", "aiomqtt", "pymodbus"},
+        body=(
+            "from jkbms2mqtt import dashboard_bbc as b\n"
+            "assert b.build_bbc(b.packs_from_ids([0, 1]))['views']\n"
+        ),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
 def test_blocker_actually_blocks() -> None:
     """Control: the bridge itself still needs pydantic.
 
