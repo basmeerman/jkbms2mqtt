@@ -22,6 +22,7 @@ export const REASONS = {
   unknown: "Write permission unknown",
   packNotCurrent: "Pack not current",
   controlUnavailable: "Control unavailable",
+  notVerified: "Not verified",
 };
 
 const st = (hass, id) => (id ? hass?.states?.[id] : undefined);
@@ -29,6 +30,9 @@ const domainOf = (id) => (typeof id === "string" ? id.split(".")[0] : "");
 
 /** Pure write-permission decision (spec §11 conditions 2–4). */
 export function writeDecision(hass, cfg) {
+  // A setting whose decoding is not verified on hardware is never writable,
+  // whatever the mode or tier; its note is the read-only reason.
+  if (cfg.verified === false) return { editable: false, reason: cfg.note ? String(cfg.note) : REASONS.notVerified };
   const mode = st(hass, cfg.mode_entity);
   if (missingReason(mode) !== null) return { editable: false, reason: REASONS.unknown };
   if (mode.state === "passive_listening") return { editable: false, reason: REASONS.passive };

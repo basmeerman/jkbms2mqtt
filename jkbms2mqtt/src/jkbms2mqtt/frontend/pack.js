@@ -98,12 +98,28 @@ export function statusBadge(label, stateObj) {
   return `<span class="badge ${value.toLowerCase()}" data-status="${esc(label)}">${esc(label)} ${value}</span>`;
 }
 
+/**
+ * Alarm state ON / OFF / UNKNOWN. A configured `alarm` binary wins; when the
+ * generator passes `alarm: null` the state is derived from the `alarm_bits`
+ * sensor: 0 -> OFF, > 0 -> ON, unknown/unavailable/missing -> UNKNOWN (never a
+ * reassuring OFF on missing data, DATA-01).
+ */
+export function alarmState(hass, pack) {
+  const e = pack.entities;
+  if (typeof e.alarm === "string" && e.alarm) return binaryLabel(st(hass, e.alarm));
+  if (typeof e.alarm_bits === "string" && e.alarm_bits) {
+    const bits = numericValue(st(hass, e.alarm_bits));
+    if (bits === null) return "UNKNOWN";
+    return bits === 0 ? "OFF" : "ON";
+  }
+  return "UNKNOWN";
+}
+
 /** BMS alarm badge: explicit text + icon; never reassuring on missing data. */
 export function alarmBadge(hass, pack) {
   const e = pack.entities;
-  const alarm = st(hass, e.alarm);
   const text = st(hass, e.alarms_text);
-  const label = binaryLabel(alarm);
+  const label = alarmState(hass, pack);
   if (label === "ON") {
     const detail = missingReason(text) === null && !/^(ok|none|no alarms?)$/i.test(text.state) ? `: ${text.state}` : "";
     return `<span class="badge alarm" data-alarm="on"><span aria-hidden="true">⚠</span> BMS alarm${esc(detail)}</span>`;
@@ -124,13 +140,37 @@ export function batteryHtml(hass, pack, { size = "large" } = {}) {
   return `<div class="batt ${size}" role="img" aria-label="State of charge ${pct}%"><div class="fill" style="height:${fill}%"></div><span class="pct">${pct}%</span></div>`;
 }
 
+/**
+ * This BMS reports an unconnected temperature probe as exactly 0.0 °C and has
+ * no "probe present" flag, so an exact 0 is treated as "Not connected" —
+ * never shown as 0 °C (same rule as the backend's bank max_probe_temp).
+ */
+export const PROBE_NOT_CONNECTED = "Not connected";
+
+export function probeValue(stateObj) {
+  const v = numericValue(stateObj);
+  return v === 0 ? null : v;
+}
+
+export function probeModel(hass, id) {
+  const s = st(hass, id);
+  if (numericValue(s) === 0) return displayNumber(null, { unit: "°C", reason: PROBE_NOT_CONNECTED });
+  return displayState(s, { decimals: 1, unit: "°C", hass });
+}
+
 function maxProbe(hass, pack) {
   let best = null;
   for (const id of pack.entities.probes) {
-    const v = numericValue(st(hass, id));
+    const v = probeValue(st(hass, id));
     if (v !== null && (best === null || v > best)) best = v;
   }
   return best;
+}
+
+function maxProbeReason(hass, pack) {
+  const ids = pack.entities.probes;
+  if (!ids.length) return "No probe";
+  return ids.some((id) => numericValue(st(hass, id)) === 0) ? PROBE_NOT_CONNECTED : "Not received";
 }
 
 function cellDeltaModel(hass, pack) {
@@ -195,7 +235,7 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
 
   const temps = [
     ...e.probes.map((id, i) =>
-      tile(`Temperature ${i + 1}`, displayState(st(hass, id), { decimals: 1, unit: "°C", hass }), { entity: id, interactive, key: `probe_${i + 1}` }),
+      tile(`Temperature ${i + 1}`, probeModel(hass, id), { entity: id, interactive, key: `probe_${i + 1}` }),
     ),
     e.mos_temp ? tile("MOSFET", displayState(st(hass, e.mos_temp), { decimals: 1, unit: "°C", hass }), { entity: e.mos_temp, interactive, key: "mos_temp" }) : "",
   ].join("");
@@ -277,7 +317,7 @@ export function renderPackRow(hass, pack, { now } = {}) {
     ${tile("Voltage", displayState(st(hass, e.voltage), { decimals: 3, unit: "V", hass }), { accent: "amber", key: "voltage" })}
     ${tile("Current", current, { accent: "blue", extra: directionHtml(current), key: "current" })}
     ${tile("Cell delta", cellDeltaModel(hass, pack), { key: "cell_delta" })}
-    ${tile("Temperature", displayNumber(temp, { decimals: 1, unit: "°C", hass, reason: e.probes.length ? "Not received" : "No probe" }), { key: "temperature" })}
+    ${tile("Temperature", displayNumber(temp, { decimals: 1, unit: "°C", hass, reason: maxProbeReason(hass, pack) }), { key: "temperature" })}
   </div>
   <div class="badges">
     ${statusBadge("Charge", st(hass, e.charge))}
