@@ -15,6 +15,9 @@ dependencies = [
     "pydantic>=2.7.0",
     "pyyaml>=6.0",
     "pymodbus[serial]>=3.7.0",
+    # Lovelace resource registration over Home Assistant's WebSocket API
+    # (frontend_install.py); the standard library has no WebSocket client.
+    "websockets>=14.0",
 ]
 
 [project.optional-dependencies]

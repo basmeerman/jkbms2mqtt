@@ -75,3 +75,10 @@ def test_bms_ids_pattern(value: str, ok: bool) -> None:
     pattern = re.fullmatch(r"match\((.*)\)", MANIFEST["schema"]["bus"]["bms_ids"])
     assert pattern
     assert bool(re.match(pattern[1], value)) is ok
+
+
+def test_api_access_for_frontend_install() -> None:
+    """OPS-02: resource registration needs the Core WebSocket API via the Supervisor
+    (``homeassistant_api``) and write access to ``/homeassistant/www``."""
+    assert MANIFEST["homeassistant_api"] is True
+    assert "homeassistant_config:rw" in MANIFEST["map"]

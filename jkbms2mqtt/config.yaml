@@ -14,6 +14,9 @@ boot: auto
 init: false
 homeassistant: 2025.10.1
 hassio_api: true
+# Core WebSocket API via the Supervisor proxy: registers the Battery Bank
+# Compact module as a Lovelace resource (src/jkbms2mqtt/frontend_install.py).
+homeassistant_api: true
 host_network: false
 uart: true  # required when the USB serial transport is selected
 services:
