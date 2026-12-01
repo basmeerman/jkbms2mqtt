@@ -111,16 +111,19 @@ a.nav:focus-visible, button:focus-visible, input:focus-visible {
   outline: 2px solid var(--bbc-selection);
   outline-offset: 2px;
 }
+/* Badges wrap (VIS-04): a long alarm list may never push a phone-width card
+   wider than the screen. */
 .badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
   padding: 2px 8px;
   border: 1px solid var(--bbc-border);
   border-radius: 6px;
   font-size: 0.8em;
   line-height: 1.4;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--bbc-text);
   background: var(--bbc-inset);
 }
@@ -128,6 +131,8 @@ a.nav:focus-visible, button:focus-visible, input:focus-visible {
 .badge.off, .badge.unknown { color: var(--bbc-text-secondary); }
 .badge.unknown { border-style: dashed; }
 .badge.alarm { color: var(--bbc-red); border-color: var(--bbc-error); font-weight: 600; }
+/* A pack that is not current: the last value stays readable, grey and labelled "stale". */
+.badge.stale { color: var(--bbc-text-secondary); border-color: var(--bbc-border); border-style: dashed; font-weight: 400; }
 /* Old values stay visible but dimmed via the secondary colour (no opacity,
    which would break the 4.5:1 contrast floor). */
 .stale .v { color: var(--bbc-text-secondary); }

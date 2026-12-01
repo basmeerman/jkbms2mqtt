@@ -76,7 +76,8 @@ test("VIS-07: every variant shows the exact Color legend texts", () => {
     }
     assert.ok(t.includes("MIN and MAX identify relative cell voltages. Alarms have a separate labeled indicator."));
   }
-  assert.equal(legend.COLOR_LEGEND.length, 10);
+  // The ten spec §7 items plus the direction colours (Discharging · orange).
+  assert.equal(legend.COLOR_LEGEND.length, 11);
 });
 
 test("bank legend explains SoC weighting; capacity has the full Field legend; pack the status semantics", () => {

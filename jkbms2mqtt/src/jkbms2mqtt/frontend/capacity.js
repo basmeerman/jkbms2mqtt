@@ -34,6 +34,7 @@ import {
 import { navWrap } from "./nav.js";
 import { PACK_CSS, normalizePack } from "./pack.js";
 import {
+  DAY_MS,
   PERIOD_CSS,
   PeriodFollower,
   periodInfo,
@@ -50,6 +51,18 @@ import { TREND_CSS, filterSince, formatDate, formatMonth, formatRange, renderTre
 const SOURCE_TEXT = { bms: "BMS", installation_config: "installation config" };
 const NO_RUN = "No valid run yet";
 const NO_USAGE = "No recorded usage for this period";
+const STATS_ERROR = "Could not load statistics";
+/** Backoff after a failed statistics call: 30 s, 2 min, then every 10 min. */
+export const STATS_RETRY_MS = [30_000, 120_000, 600_000];
+/** Injectable timers (tests). */
+export const statsTimers = {
+  setTimeout: (fn, ms) => {
+    const id = globalThis.setTimeout(fn, ms);
+    id?.unref?.(); // Node test runs only; a browser returns a number
+    return id;
+  },
+  clearTimeout: (id) => globalThis.clearTimeout(id),
+};
 
 /** Backend RejectReason values (capacity.py) → English UI text. */
 export const REASON_TEXT = {
@@ -124,7 +137,11 @@ function pctHtml(pct, hass, reason) {
 // ---- shared blocks ----------------------------------------------------------
 
 /** Rolling 24 h usage from the `usage_24h` entity (contract C8). */
-function usage24Html(hass, stateObj) {
+// A window starting later than now − 24 h (plus this tolerance) means monitoring
+// began less than 24 hours ago: the block then says "Since <time>".
+const WINDOW_TOLERANCE_MS = 60_000;
+
+function usage24Html(hass, stateObj, now = clock.now()) {
   const a = attrsOf(stateObj);
   const reason = missingReason(stateObj) ?? NO_USAGE;
   const present = missingReason(stateObj) === null;
@@ -136,7 +153,7 @@ function usage24Html(hass, stateObj) {
     ? valueHtml(displayNumber(null, { reason }))
     : `<span class="v">${gap === 0 ? "None" : esc(durationLabel(gap))}</span>`;
   return `<div class="usage" data-usage="24h">
-  <h5>Last 24 hours</h5>
+  <h5 data-usage-title>${esc(ws !== null && ws > now - DAY_MS + WINDOW_TOLERANCE_MS ? `Since ${formatDate(ws, hass, { time: true })}` : "Last 24 hours")}</h5>
   <div class="ctiles">
     ${tile("Charged energy", valueHtml(kwh(present ? a.charged_kwh : null, hass, reason), { cls: "cyan" }), { key: "charged_24h" })}
     ${tile("Discharged energy", valueHtml(kwh(present ? a.discharged_kwh : null, hass, reason), { cls: "cyan" }), { key: "discharged_24h" })}
@@ -163,7 +180,7 @@ function periodUsageHtml(hass, period, usage, lifetime) {
   } else {
     // A successful call without any rows is still "no recorded usage".
     const ok = usage?.status === "ok" && (usage.charged_kwh !== null || usage.discharged_kwh !== null);
-    const reason = !usage || usage.status === "loading" ? "Loading" : NO_USAGE;
+    const reason = !usage || usage.status === "loading" ? "Loading" : usage.status === "error" ? STATS_ERROR : NO_USAGE;
     charged = kwh(ok ? usage.charged_kwh : null, hass, reason, 1);
     discharged = kwh(ok ? usage.discharged_kwh : null, hass, reason, 1);
     if (ok && usage.days_total) {
@@ -232,12 +249,19 @@ function annualHtml(hass, a) {
   const body = rows
     .map((r) => {
       const n = num(r.results);
-      const change = n !== null && n >= 2 ? signedPct(r.change_pct, hass) : null;
+      const enough = n !== null && n >= 2;
+      const change = enough ? signedPct(r.change_pct, hass) : null;
+      // Only too few results is "Insufficient results"; a missing change with
+      // enough results is a plain dash, so the table never repeats that text.
+      const changeHtml = change !== null ? esc(change) : enough ? `${DASH} <span class="reason">Not available</span>` : "Insufficient results";
+      const first = num(r.first_kwh);
+      const last = num(r.last_kwh);
+      const kwhs = first === null && last === null ? DASH : `${esc(kwh(first, hass).text)} → ${esc(kwh(last, hass).text)} kWh`;
       const range = formatRange(parseTimestamp(r.first_utc), parseTimestamp(r.last_utc), hass);
       const label = r.label ? ` · ${r.label}` : "";
       return `<tr><th scope="row">${esc(r.year)}${r.segment !== undefined && r.segment !== null ? ` · segment ${esc(r.segment)}` : ""}${esc(label)}</th>
-<td>${esc(kwh(r.first_kwh, hass).text)} → ${esc(kwh(r.last_kwh, hass).text)} kWh</td>
-<td>${change === null ? "Insufficient results" : esc(change)}</td><td>${n === null ? DASH : esc(n)}</td><td>${esc(range)}</td></tr>`;
+<td>${kwhs}</td>
+<td>${changeHtml}</td><td>${n === null ? DASH : esc(n)}</td><td>${esc(range)}</td></tr>`;
     })
     .join("");
   return `<section class="annual">${head}<div class="tablewrap"><table><thead><tr><th scope="col">Year</th><th scope="col">First → last estimate</th><th scope="col">Change</th><th scope="col">Results</th><th scope="col">Dates</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
@@ -339,6 +363,9 @@ function runsTableHtml(hass, a) {
 function monthlyHtml(hass, monthly) {
   const title = `<h4>Usage per month</h4>`;
   if (!monthly || monthly.status === "loading") return `<section class="monthly">${title}<p class="secondary">${DASH} Loading</p></section>`;
+  if (monthly.status === "error") {
+    return `<section class="monthly">${title}<p class="secondary" data-monthly="error">${DASH} ${STATS_ERROR}</p></section>`;
+  }
   if (monthly.status !== "ok" || !monthly.rows.length) {
     return `<section class="monthly">${title}<p class="secondary" data-monthly="none">${DASH} ${NO_USAGE}</p></section>`;
   }
@@ -380,7 +407,7 @@ export function renderPackCapacity(hass, pack, { navigate = true, detail = false
 <article class="card cap" data-pack-id="${esc(pack.pack_id)}" data-mode="pack"${detail ? ' data-detail="1"' : ""}>
   <header class="head"><h3 class="name">${esc(pack.name)}</h3><span class="status secondary" data-status="${esc(m.status)}">${esc(m.status)}</span></header>
   ${packHeadlineHtml(hass, m)}
-  <section class="usagesec"><h4>Usage</h4>${usage24Html(hass, st(e.usage_24h))}${periodUsageHtml(hass, period, usage, lifetime)}</section>
+  <section class="usagesec"><h4>Usage</h4>${usage24Html(hass, st(e.usage_24h), now)}${periodUsageHtml(hass, period, usage, lifetime)}</section>
   ${selector ? periodSelectorHtml(period) : ""}
   ${trendHtml(hass, points, nominal, period, now, { note: m.a.runs_truncated ? "The trend uses the latest listed runs." : "" })}
   ${lifetimeHtml(hass, m.a, lifetime)}
@@ -445,7 +472,7 @@ export function renderBankCapacity(hass, config, { period, usage, now, selector 
   ${subtotal}
   ${ratioBar(m.ratio, hass)}
   <p class="prov secondary">Sum of pack estimates based on DC energy and BMS SoC. Results come from different days; this is not a simultaneous bank test.</p>
-  <section class="usagesec"><h4>Usage</h4>${usage24Html(hass, st(b.usage_24h))}${periodUsageHtml(hass, period, usage, lifetime)}</section>
+  <section class="usagesec"><h4>Usage</h4>${usage24Html(hass, st(b.usage_24h), now)}${periodUsageHtml(hass, period, usage, lifetime)}</section>
   ${lifetimeHtml(hass, m.a, lifetime, { bank: true })}
   ${selector ? `<section class="histsel"><h3>Capacity history</h3>${periodSelectorHtml(period)}<p class="secondary small">Applies to every capacity trend and period usage on this page; the current estimates do not change.</p></section>` : ""}
   ${trendHtml(hass, points, nominal, period, now, { title: "Bank capacity development", note: "Each point sums the latest valid pack estimates when every expected pack had one; segments start at configuration changes and are not connected." })}
@@ -465,6 +492,7 @@ export class BbcCapacityCard extends PeriodFollower {
     this._monthly = null;
     this._monthlyKey = null;
     this._pending = new Set();
+    this._retry = { usage: { n: 0, timer: null }, monthly: { n: 0, timer: null } };
   }
 
   static get styles() {
@@ -552,6 +580,50 @@ thead th { color: var(--bbc-text-secondary); font-weight: 600; }
     super.periodChanged();
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    // Reattached after a failure whose retry timer was dropped: try again now.
+    for (const kind of ["usage", "monthly"]) {
+      if (this[`_${kind}`]?.status === "error" && this._retry[kind].timer === null) this._clearKey(kind);
+    }
+    this._maybeFetch();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    for (const r of Object.values(this._retry)) {
+      if (r.timer !== null) statsTimers.clearTimeout(r.timer);
+      r.timer = null;
+    }
+  }
+
+  _clearKey(kind) {
+    if (kind === "usage") this._usageKey = null;
+    else this._monthlyKey = null;
+  }
+
+  /**
+   * A failed statistics call is retried with backoff: the key is cleared after
+   * the delay so the next fetch pass requests the same window again.
+   */
+  _scheduleRetry(kind) {
+    const r = this._retry[kind];
+    if (r.timer !== null) return;
+    const delay = STATS_RETRY_MS[Math.min(r.n, STATS_RETRY_MS.length - 1)];
+    r.n += 1;
+    r.timer = statsTimers.setTimeout(() => {
+      r.timer = null;
+      this._clearKey(kind);
+      this._maybeFetch();
+      this._render();
+    }, delay);
+  }
+
+  _fetched(kind, ok) {
+    if (ok) this._retry[kind].n = 0;
+    else this._scheduleRetry(kind);
+  }
+
   _tz() {
     return this._hass?.config?.time_zone;
   }
@@ -581,6 +653,7 @@ thead th { color: var(--bbc-text-secondary); font-weight: 600; }
           fetchUsage(this._hass, { start: win.start, end: win.end, ids: c.statistic_ids, period: "day" }).then((res) => {
             if (this._usageKey !== key) return;
             this._usage = { ...res, start: win.start, end: win.end };
+            this._fetched("usage", res.status === "ok");
             this._render();
           }),
         );
@@ -615,6 +688,7 @@ thead th { color: var(--bbc-text-secondary); font-weight: 600; }
         const rows = res.status === "ok" ? monthlyRows(res.result, ids, { start, end, tz }) : [];
         const any = rows.some((r) => r.charged_kwh !== null || r.discharged_kwh !== null);
         this._monthly = { status: res.status, rows: any ? rows : [], start, end };
+        this._fetched("monthly", res.status === "ok");
         this._render();
       }),
     );
@@ -624,7 +698,7 @@ thead th { color: var(--bbc-text-secondary); font-weight: 600; }
     const win = usageWindow(this.period, now, this._tz());
     if (win.lifetime) return null;
     const bounds = { start: win.start, end: win.end };
-    if (!this._config.statistics || !this._hass) return { status: "error", ...bounds };
+    if (!this._config.statistics || !this._hass) return { status: "disabled", ...bounds };
     if (this._usage && this._usageKey === `${win.start}|${win.end}`) return this._usage;
     return { status: "loading", ...bounds };
   }

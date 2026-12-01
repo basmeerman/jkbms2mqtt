@@ -73,6 +73,19 @@ def test_mapping_cell_count_and_nominal_from_the_record() -> None:
     assert by_id["p001"].nominal is None
 
 
+def test_mapping_per_pack_freshness_limits_from_the_catalog() -> None:
+    """C1/C5: each pack carries the backend's effective stale / not-seen limits (as in the
+    manifest), not the generator defaults, so the UI and the backend agree."""
+    passive = dashboard_packs(seeded(0))[0]
+    assert (passive.stale_after_s, passive.not_seen_after_s) == (15, 300)
+    # Active polling with a 40.2 s cycle: stale after 3·T, not seen after 10·T (rounded up).
+    active = Catalog(None, source="active", seed_cycle_s=40.2, monotonic=lambda: 0.0, utc=lambda: T0)
+    active.seed([0])
+    pack = dashboard_packs(active)[0]
+    assert (pack.stale_after_s, pack.not_seen_after_s) == (121, 402)
+    assert bbc.pack_config(pack)["not_seen_after_s"] == 402
+
+
 def test_mapping_order_by_sort_key_and_archived_kept_for_the_generator() -> None:
     """NAV-02 / DISC-03: archived packs are mapped (flagged) and left out by the generator;
     order follows sort_key, not the address."""
@@ -199,7 +212,9 @@ def test_sync_writes_the_real_file(tmp_path: Path) -> None:
     assert [v["path"] for v in tree["views"]] == ["bank", "overview", "capacity", "pack-p001", "pack-p002"]
     assert "sensor.bms_0_state_of_charge" in str(tree)
     pack_card = tree["views"][3]["cards"][0]["cards"][0]
-    assert pack_card["pack"]["stale_after_s"] == 30
+    # The catalog's effective per-pack limits win over the sync's default.
+    assert pack_card["pack"]["stale_after_s"] == 15
+    assert pack_card["pack"]["not_seen_after_s"] == 300
 
 
 def test_detach_stops_listening() -> None:

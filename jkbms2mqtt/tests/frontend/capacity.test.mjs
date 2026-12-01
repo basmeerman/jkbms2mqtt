@@ -478,10 +478,10 @@ test("statistics WS payload matches recorder/statistics_during_period", async ()
   assert.deepEqual(bank.hass.wsCalls[0].statistic_ids, ["jkbms2mqtt:bank_charged_energy", "jkbms2mqtt:bank_discharged_energy"]);
 });
 
-test("statistics error or missing rows → '—' with 'No recorded usage for this period', never 0", async () => {
+test("statistics without rows → '—' with 'No recorded usage for this period'; a failed call says so; never 0", async () => {
   const pack = capPack();
   period.setPeriod("90d");
-  for (const ws of [undefined, () => ({}), () => ({ "jkbms2mqtt:p001_charged_energy": [{ start: 0, end: 1, change: null }] })]) {
+  for (const ws of [() => ({}), () => ({ "jkbms2mqtt:p001_charged_energy": [{ start: 0, end: 1, change: null }] })]) {
     const el = mount("bbc-capacity-card", { pack }, fakeHass(capStates(pack), { ws }));
     await settle(el);
     assert.equal(tileText(el, "charged_period"), "Charged energy — No recorded usage for this period");
@@ -490,12 +490,17 @@ test("statistics error or missing rows → '—' with 'No recorded usage for thi
     assert.doesNotMatch(text(el), /(^|[^\d.,])0([.,]0+)? kWh/);
     cleanup();
   }
-  // No callWS at all (very old frontend) behaves the same.
+  // A failing call (or no callWS at all, very old frontend) is an error, not "no usage".
+  const failing = mount("bbc-capacity-card", { pack }, fakeHass(capStates(pack)));
+  await settle(failing);
+  assert.equal(tileText(failing, "charged_period"), "Charged energy — Could not load statistics");
+  assert.doesNotMatch(text(failing), /No recorded usage/);
+  cleanup();
   const h = fakeHass(capStates(pack));
   delete h.callWS;
   const el = mount("bbc-capacity-card", { pack }, h);
   await settle(el);
-  assert.equal(tileText(el, "charged_period"), "Charged energy — No recorded usage for this period");
+  assert.equal(tileText(el, "charged_period"), "Charged energy — Could not load statistics");
 });
 
 test("detail monthly usage via period: month, months without records stay empty", async () => {
@@ -513,7 +518,7 @@ test("detail monthly usage via period: month, months without records stay empty"
   cleanup();
   const failing = mount("bbc-capacity-card", { pack, detail: true }, fakeHass(capStates(pack)));
   await settle(failing);
-  assert.match(text(failing), /Usage per month\s*— No recorded usage for this period/);
+  assert.match(text(failing), /Usage per month\s*— Could not load statistics/);
 });
 
 test("stats helpers: summarize, day count across DST, monthly rows", () => {

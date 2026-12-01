@@ -90,7 +90,7 @@ test("bank header shows totals, direction and context line", () => {
   assert.match(t, /6 \/ 6 current/);
   assert.match(t, /No BMS alarms/);
   assert.match(t, /Largest cell delta: BMS 2 · 28 mV/);
-  assert.match(t, /Median pack voltage 53\.28 V/);
+  assert.match(t, /Median pack voltage: 53\.28 V/);
   assert.equal(el.shadowRoot.querySelectorAll("article.row").length, 3);
 });
 

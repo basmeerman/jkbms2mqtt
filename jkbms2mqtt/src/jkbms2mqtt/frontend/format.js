@@ -157,26 +157,76 @@ export function ageLabel(ms) {
 }
 
 /**
- * Freshness bucket of a pack (CONTRACTS C1 Freshness). Availability from the
- * source wins: an unavailable pack is never "current", whatever its age.
+ * Freshness bucket of a pack (CONTRACTS C1 Freshness, spec §8). The backend is
+ * the source of truth: it publishes pack availability `offline` as soon as a
+ * pack is not CURRENT (passive listening and active polling), which makes the
+ * pack's entities `unavailable`. Available entities therefore mean "current",
+ * whatever the browser clock says about the age (robust against clock skew);
+ * the age is informational. Only for a not-current pack does the age pick the
+ * label ("No recent bus data" vs "Not seen for a long time").
  */
-export function freshnessBucket({ ageMs, staleMs, notSeenMs, unavailable, never }) {
+export function freshnessBucket({ ageMs, notSeenMs, unavailable, never }) {
   if (never) return "never";
+  if (!unavailable) return "current";
   if (ageMs !== null && ageMs > notSeenMs) return "not_seen";
-  if (unavailable) return "offline";
-  if (ageMs === null) return "unknown_age";
-  if (ageMs > staleMs) return "stale";
-  return "current";
+  return "stale";
 }
 
+/**
+ * Spec §8 wording. "Stale" is the backend's STALE; in passive listening the
+ * same state reads "No recent bus data" (a time limit alone does not prove the
+ * pack is physically unreachable). "offline" is said only of the bridge.
+ */
 export const FRESHNESS_LABEL = {
   current: "Reporting",
   stale: "Stale",
-  offline: "No recent bus data",
   not_seen: "Not seen for a long time",
-  unknown_age: "Data age unknown",
   never: "No data received",
 };
+export const PASSIVE_STALE_LABEL = "No recent bus data";
+export const BRIDGE_OFFLINE_LABEL = "Bridge offline";
+
+/** The label of a freshness bucket given the bridge mode / availability. */
+export function freshnessLabel(bucket, { passive = false, bridgeOffline = false } = {}) {
+  if (bridgeOffline && (bucket === "stale" || bucket === "not_seen")) return BRIDGE_OFFLINE_LABEL;
+  if (bucket === "stale" && passive) return PASSIVE_STALE_LABEL;
+  return FRESHNESS_LABEL[bucket];
+}
+
+const ACRONYMS = { mos: "MOS", soc: "SoC", soh: "SoH", ntc: "NTC", bms: "BMS" };
+
+/** One backend name → readable text: `cell_undervoltage` → "Cell undervoltage". */
+export function humanizeName(name) {
+  const words = String(name)
+    .trim()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w) => ACRONYMS[w.toLowerCase()] ?? (w === w.toUpperCase() && w.length > 1 ? w : w.toLowerCase()));
+  if (!words.length) return "";
+  words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+  return words.join(" ");
+}
+
+/**
+ * The bridge's comma-joined alarm list (`cell_undervoltage,charge_overtemperature`)
+ * as readable, wrappable text: "Cell undervoltage, Charge overtemperature".
+ */
+export function alarmListText(raw) {
+  return String(raw ?? "")
+    .split(/[,;]/)
+    .map(humanizeName)
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** A temperature in °C from a value and its unit (°C, °F, K; no unit = °C). */
+export function toCelsius(value, unit) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  const u = String(unit ?? "").replace(/\s/g, "");
+  if (u === "°F" || u === "F") return ((value - 32) * 5) / 9;
+  if (u === "K") return value - 273.15;
+  return value;
+}
 
 /** Seconds → "3d 4h", "5h 12m", "42m", "17s". */
 export function durationLabel(seconds) {

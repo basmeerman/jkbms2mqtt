@@ -49,32 +49,48 @@ test("age labels", () => {
 });
 
 test("§8: age labels tick without new data, and freshness changes re-render", () => {
-  const pack = packConfig(1);
+  const pack = { ...packConfig(1), not_seen_after_s: 60 };
+  const e = pack.entities;
   const hass = fakeHass(packStates(pack));
   const el = mount("bbc-pack-card", { pack }, hass);
-  assert.match(text(el), /Reporting · 2s ago/);
-  const renders = el.renderCount;
+  try {
+    assert.match(text(el), /Reporting · 2s ago/);
+    const renders = el.renderCount;
 
-  f.clock.now = () => NOW + 5000; // 7 s old: still current
-  el.tick();
-  assert.match(text(el), /Reporting · 7s ago/);
-  assert.equal(el.renderCount, renders, "only the age text changed");
+    f.clock.now = () => NOW + 5000; // 7 s old: still current
+    el.tick();
+    assert.match(text(el), /Reporting · 7s ago/);
+    assert.equal(el.renderCount, renders, "only the age text changed");
 
-  f.clock.now = () => NOW + 20000; // 22 s old: past stale_after (15 s)
-  el.tick();
-  assert.equal(el.renderCount, renders + 1, "bucket crossed → full render");
-  assert.match(text(el), /Stale · 22s ago/);
-  assert.ok(el.shadowRoot.querySelector("article.stale"), "old values are dimmed");
-  f.clock.now = () => NOW;
-  cleanup();
+    // The backend takes the entities unavailable when the pack stops being current.
+    el.hass = hass.set({ [e.soc]: S("unavailable"), [e.voltage]: S("unavailable"), [e.current]: S("unavailable") });
+    assert.match(text(el), /Stale · 7s ago/);
+    assert.ok(el.shadowRoot.querySelector("article.stale"), "old values are dimmed");
+    const r2 = el.renderCount;
+
+    f.clock.now = () => NOW + 70000; // 72 s old: past this pack's not_seen_after_s (60 s)
+    el.tick();
+    assert.equal(el.renderCount, r2 + 1, "bucket crossed → full render");
+    assert.match(text(el), /Not seen for a long time · 1m ago/);
+  } finally {
+    f.clock.now = () => NOW;
+    cleanup();
+  }
 });
 
 test("freshness: an unavailable pack is never 'Reporting'", () => {
   const pack = packConfig(2);
   const e = pack.entities;
-  const hass = fakeHass(packStates(pack, { [e.soc]: S("unavailable"), [e.voltage]: S("unavailable"), [e.current]: S("unavailable") }));
+  const off = { [e.soc]: S("unavailable"), [e.voltage]: S("unavailable"), [e.current]: S("unavailable") };
+  // Passive listening: the spec wording for a silent pack.
+  const hass = fakeHass(packStates(pack, { ...off, "sensor.jkbms2mqtt_mode": S("passive_listening") }));
   const el = mount("bbc-pack-card", { pack }, hass);
   assert.match(text(el), /No recent bus data · 2s ago/);
-  assert.doesNotMatch(text(el), /Reporting/);
+  assert.doesNotMatch(text(el), /Reporting|offline/i);
+  // Active polling says "Stale"; only an unavailable bridge is "offline".
+  el.hass = hass.set({ "sensor.jkbms2mqtt_mode": S("active_polling") });
+  assert.match(text(el), /Stale · 2s ago/);
+  el.hass = hass.set({ "sensor.jkbms2mqtt_mode": S("unavailable") });
+  assert.match(text(el), /Bridge offline · 2s ago/);
   cleanup();
 });

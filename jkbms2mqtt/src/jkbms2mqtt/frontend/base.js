@@ -1,11 +1,44 @@
 // Shared base for all bbc-* custom elements: shadow DOM, theme mode,
-// re-render only on relevant change, and a 1 s ticker for age labels.
+// re-render only on relevant change, and one shared 1 s ticker for age labels.
 
 import { ageLabel, clock, freshnessBucket } from "./format.js";
 import { onNavClick } from "./nav.js";
 import { BASE_CSS, applyMode } from "./tokens.js";
 
 const TICK_MS = 1000;
+
+/**
+ * One page-wide ticker instead of an interval per element: connected elements
+ * register; only those whose last render contains ticking content
+ * (`[data-ts]`) are ticked. The interval exists only while elements are
+ * registered. `timers` is injectable for tests.
+ */
+export const ticker = {
+  timers: {
+    setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
+    clearInterval: (id) => globalThis.clearInterval(id),
+  },
+  members: new Set(),
+  handle: null,
+  add(el) {
+    this.members.add(el);
+    if (this.handle === null && typeof globalThis.setInterval === "function") {
+      this.handle = this.timers.setInterval(() => this.tickAll(), TICK_MS);
+      this.handle?.unref?.(); // Node test runs only; a browser returns a number
+    }
+  },
+  remove(el) {
+    this.members.delete(el);
+    if (!this.members.size && this.handle !== null) {
+      this.timers.clearInterval(this.handle);
+      this.handle = null;
+    }
+  },
+  /** Tick every registered element that shows ticking content. */
+  tickAll() {
+    for (const el of [...this.members]) if (el.hasTickingContent()) el.tick();
+  },
+};
 
 export class BbcElement extends HTMLElement {
   constructor() {
@@ -15,7 +48,7 @@ export class BbcElement extends HTMLElement {
     this._hass = null;
     this._seen = new Map(); // entity id → state object last rendered
     this._localeKey = "";
-    this._timer = null;
+    this._ticking = false;
     /** Number of full renders, exposed for tests (re-render discipline). */
     this.renderCount = 0;
     this.shadowRoot.addEventListener("click", onNavClick);
@@ -85,6 +118,7 @@ export class BbcElement extends HTMLElement {
     for (const id of this.entityIds()) this._seen.set(id, this._hass?.states?.[id]);
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.constructor.styles}</style>${this.renderHtml()}`;
     this.renderCount += 1;
+    this._ticking = this.shadowRoot.querySelector("[data-ts]") !== null;
     this.afterRender();
   }
 
@@ -100,16 +134,16 @@ export class BbcElement extends HTMLElement {
   afterRender() {}
 
   connectedCallback() {
-    if (this._timer === null && typeof setInterval === "function") {
-      this._timer = setInterval(() => this.tick(), TICK_MS);
-    }
+    ticker.add(this);
   }
 
   disconnectedCallback() {
-    if (this._timer !== null) {
-      clearInterval(this._timer);
-      this._timer = null;
-    }
+    ticker.remove(this);
+  }
+
+  /** True when the last render holds age labels that must keep ticking. */
+  hasTickingContent() {
+    return this._ticking;
   }
 
   /**

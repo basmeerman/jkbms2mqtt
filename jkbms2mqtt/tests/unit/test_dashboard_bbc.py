@@ -230,6 +230,15 @@ def test_pack_config_nominal() -> None:
     assert block["nominal"] == {"capacity_ah": 314.0, "voltage_v": 51.2, "energy_kwh": 16.077,
                                 "source": "bms"}
     assert block["stale_after_s"] == 20
+    assert block["not_seen_after_s"] == bbc.DEFAULT_NOT_SEEN_AFTER_S == 300
+
+
+def test_pack_config_per_pack_freshness() -> None:
+    """C1/C5: a pack's effective backend limits win over the generator defaults."""
+    p = DashboardPack(pack_id="p001", name="BMS 1", bus_address=1, bms_name="BMS_1", role="slave",
+                      stale_after_s=40, not_seen_after_s=400)
+    block = bbc.pack_config(p, stale_after_s=15)
+    assert (block["stale_after_s"], block["not_seen_after_s"]) == (40, 400)
 
 
 # -- Card types, power, legends -----------------------------------------------------------
@@ -295,7 +304,9 @@ def test_capacity_page_bank_aggregation_on_top() -> None:
             },
         }
         assert all(c.get("mode") != "bank" for c in cards[1:])
-        assert cards[-1] == {"type": "custom:bbc-legend-card", "variant": "capacity"}
+        # Without pack cards the Field legend lists only the bank fields (CAP-10).
+        legend_card = {"type": "custom:bbc-legend-card", "variant": "capacity"}
+        assert cards[-1] == (legend_card if ids else {**legend_card, "bank_only": True})
     # Capacity-page pack cards navigate to the pack page and are not the detail variant.
     pack_card = cards_of(dash([1])["views"][2])[1]
     assert pack_card["navigate"] is True and "detail" not in pack_card
@@ -357,14 +368,17 @@ def test_history_graphs() -> None:
     assert set(card) == {"type", "title", "groups"}
     assert not [n for n in walk(card) if isinstance(n, dict) and "hours_to_show" in n]
     graphs = {g["title"]: g for g in card["groups"]}
-    assert list(graphs) == ["Current", "Voltage", "State of charge", "Cell voltages", "Temperatures"]
+    assert list(graphs) == ["Current", "Voltage", "State of charge", "Cell voltages",
+                            "Cell voltage delta", "Temperatures"]
     assert all(0 < len(g["entities"]) <= bbc.MAX_HISTORY_ENTITIES for g in graphs.values())
     assert [e["entity"] for e in graphs["Current"]["entities"]] == ["sensor.bms_1_total_current"]
     assert [e["entity"] for e in graphs["Voltage"]["entities"]] == ["sensor.bms_1_total_voltage"]
     assert [e["entity"] for e in graphs["State of charge"]["entities"]] == ["sensor.bms_1_state_of_charge"]
+    # Min/max (~3.3 V) and delta (~mV) on separate axes, or the delta is a flat line.
     assert {e["entity"] for e in graphs["Cell voltages"]["entities"]} == {
-        legacy.sensor(1, k) for k in ("cell_voltage_min_value", "cell_voltage_max_value",
-                                       "cell_voltage_delta")}
+        legacy.sensor(1, k) for k in ("cell_voltage_min_value", "cell_voltage_max_value")}
+    assert [e["entity"] for e in graphs["Cell voltage delta"]["entities"]] == [
+        legacy.sensor(1, "cell_voltage_delta")]
     temps = {e["entity"] for e in graphs["Temperatures"]["entities"]}
     assert legacy.sensor(1, "mos_temp") in temps and legacy.sensor(1, "probe_5_temp") in temps
     assert all(e["name"] for g in graphs.values() for e in g["entities"])
