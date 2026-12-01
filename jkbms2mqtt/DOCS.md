@@ -175,7 +175,7 @@ homeassistant:
   packages: !include_dir_named jkbms2mqtt/packages
 lovelace:
   dashboards:
-    jkbms2mqtt:
+    jk-bms:  # Home Assistant requires a hyphen in a dashboard url path
       mode: yaml
       title: JK-BMS
       icon: mdi:battery
