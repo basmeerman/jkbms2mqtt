@@ -55,7 +55,7 @@ from jkbms2mqtt.settings_meta import (
     DiagnosticMeta,
     SettingMeta,
 )
-from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES
+from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, pack_entity_id
 
 Card = dict[str, Any]
 
@@ -118,17 +118,20 @@ class DashboardPack:
 
 
 def packs_from_ids(ids: Iterable[int], cells: Mapping[int, int] | int = MAX_CELLS) -> list[DashboardPack]:
-    """Packs ``p001…`` in ascending bus-address order, named ``BMS <addr>``.
+    """Packs ``p001…`` in ascending bus-address order, named ``BMS <addr>``, with
+    ``sort_key`` = address; for the CLI, the committed sample and tests.
 
-    The same seeding order the catalog uses on first start (contract C1); for
-    the CLI, the committed sample and tests.
+    This is what the catalog produces when every address is known at the first
+    start (seeded from ``bms_ids`` / remembered packs) or heard within a fresh
+    install's discovery window (``catalog`` module docstring). Packs added
+    later get the next free ``pack_id``, so a real catalog may differ.
     """
     out: list[DashboardPack] = []
     for i, addr in enumerate(sorted(set(ids)), start=1):
         count = cells if isinstance(cells, int) else cells.get(addr, MAX_CELLS)
         out.append(DashboardPack(
             pack_id=f"p{i:03d}", name=f"BMS {addr}", bus_address=addr, bms_name=f"BMS_{addr}",
-            role="master" if addr == 0 else "slave", sort_key=i, cell_count=count,
+            role="master" if addr == 0 else "slave", sort_key=addr, cell_count=count,
         ))
     return out
 
@@ -159,15 +162,14 @@ def bank_entity(object_id: str) -> str:
 
 
 def usage_entity(pack: DashboardPack, object_id: str) -> str:
-    """``sensor.<slug of device>_<slug of name>`` of a pack's usage/capacity sensor (C8).
+    """``sensor.jkbms2mqtt_<pack_id>_<object id>`` of a pack's usage/capacity sensor (C8).
 
-    Same derivation as discovery: ``usage_mqtt`` publishes these on the pack
-    device ``pack.bms_name`` with the names of ``PACK_USAGE_ENTITIES``.
+    Keyed by the pack identity, not the bus address: ``usage_mqtt`` sends this
+    id as the discovery ``default_entity_id`` (``usage_entities.pack_entity_id``).
     """
-    for e in PACK_USAGE_ENTITIES:
-        if e.object_id == object_id:
-            return f"sensor.{legacy._ha_slugify(pack.bms_name)}_{legacy._ha_slugify(e.name)}"
-    raise KeyError(object_id)
+    if object_id not in {e.object_id for e in PACK_USAGE_ENTITIES}:
+        raise KeyError(object_id)
+    return pack_entity_id(pack.pack_id, object_id)
 
 
 # bbc-bank-card ``bank`` key -> bank sensor object id.

@@ -8,6 +8,18 @@ no proof of physical identity (spec §8), so a new pack on an old address only
 gets a new identity through an explicit action (``register_replacement``), and
 an address change keeps the identity through ``migrate``.
 
+Installation order (spec §2): a pack's default ``sort_key`` is its bus address
+at creation (the master, address 0, first). On a fresh install the packs heard
+within the first ``discovery_window_s`` (≈ two native bus cycles in passive
+listening) are created together, ``pack_id`` ascending with the address, so the
+order never depends on which pack's frame happened to arrive first.
+
+``bms_name`` follows the current ``bms_name_prefix``: an open binding made under
+another prefix is closed and re-opened under the new name at start (same
+``pack_id``). With an explicit address list (``restrict_expected``) a pack
+whose address is not listed is *not expected*: not archived, history kept,
+out of the bank totals.
+
 Pure: no I/O, clocks injected. ``store.py`` persists ``CatalogState``; the
 MQTT glue is in ``catalog_mqtt.py``.
 """
@@ -50,6 +62,9 @@ GAP_CYCLES = 3
 ACTIVE_STALE_CYCLES = 3
 # LFP nominal cell voltage (decision B1).
 LFP_NOMINAL_CELL_V = 3.2
+# A fresh install creates the packs heard within this many cycles together,
+# in ascending address order (passive listening; see the module docstring).
+DISCOVERY_WINDOW_CYCLES = 2
 MAX_NAME_LEN = 64
 
 Role = Literal["master", "slave"]
@@ -204,6 +219,8 @@ class Catalog:
         seed_cycle_s: float = PASSIVE_SEED_CYCLE_S,
         monotonic: Callable[[], float],
         utc: Callable[[], datetime] = lambda: datetime.now(UTC),
+        min_next_pack_number: int = 1,
+        discovery_window_s: float = 0.0,
     ) -> None:
         state = state or CatalogState()
         self.source: Source = source
@@ -214,9 +231,17 @@ class Catalog:
         self._utc = utc
         self._records: dict[str, PackRecord] = {p.pack_id: p for p in state.packs}
         self._bindings: list[Binding] = list(state.bindings)
+        # Never below a number allocated before: ``min_next_pack_number`` comes from
+        # outside the restorable database, so restoring an older snapshot cannot
+        # hand out a pack_id again (``highwater.py``).
         self._next_number = max(
-            [state.next_pack_number, *(_number(p) + 1 for p in self._records)]
+            [state.next_pack_number, min_next_pack_number,
+             *(_number(p) + 1 for p in self._records)]
         )
+        self._discovery_window_s = discovery_window_s
+        self._deferred: dict[int, float] = {}
+        self._window_end: float | None = None
+        self._configured: frozenset[int] | None = None
         self._seeded = state.seeded
         self._runtime: dict[str, _Runtime] = {}
         self._subscribers: list[Subscriber] = []
@@ -227,6 +252,7 @@ class Catalog:
             if record.last_seen_utc is not None:
                 age = max(0.0, (now_utc - record.last_seen_utc).total_seconds())
                 runtime.last_seen_mono = now_mono - age
+        self._follow_prefix()
 
     @classmethod
     def for_settings(
@@ -236,6 +262,7 @@ class Catalog:
         *,
         monotonic: Callable[[], float],
         utc: Callable[[], datetime] = lambda: datetime.now(UTC),
+        min_next_pack_number: int = 1,
     ) -> Catalog:
         passive = settings.passive
         return cls(
@@ -246,6 +273,9 @@ class Catalog:
             seed_cycle_s=PASSIVE_SEED_CYCLE_S if passive else settings.poll_interval_s,
             monotonic=monotonic,
             utc=utc,
+            min_next_pack_number=min_next_pack_number,
+            # Active polling reads the packs in ascending address order anyway.
+            discovery_window_s=DISCOVERY_WINDOW_CYCLES * PASSIVE_SEED_CYCLE_S if passive else 0.0,
         )
 
     # -- reading ---------------------------------------------------------------------
@@ -324,6 +354,9 @@ class Catalog:
     def now_utc(self) -> datetime:
         return self._utc()
 
+    def now_mono(self) -> float:
+        return self._monotonic()
+
     def last_seen_utc(self, pack_id: str) -> datetime | None:
         return self._record(pack_id).last_seen_utc
 
@@ -354,16 +387,97 @@ class Catalog:
         self._seeded = True
         self._notify(CatalogEvent.STRUCTURE)
 
-    def confirm(self, address: int) -> Pack:
-        """``address`` is confirmed as a pack: its bound pack, created if new."""
+    def confirm(self, address: int, *, defer: bool = True) -> Pack | None:
+        """``address`` is confirmed as a pack: its bound pack, created if new.
+
+        ``None`` while a fresh install's discovery window holds the creation
+        back (module docstring); its readings are ignored until then. A pack
+        known before any traffic (``defer=False``: listed or remembered) is
+        created at once.
+        """
+        if defer and self._defer(address):
+            return None
         pack_id, created = self._ensure_bound(address, reason="discovered")
         if created:
             logger.info("catalog: new pack %s at bus address %d", pack_id, address)
             self._notify(CatalogEvent.STRUCTURE)
         return self.pack(pack_id)
 
+    def _defer(self, address: int) -> bool:
+        """True while ``address`` waits for the end of the discovery window."""
+        if self._open_binding_at(address) is not None:
+            return False
+        if self._discovery_window_s <= 0 or self._records:
+            return False
+        _check_address(address)
+        now = self._monotonic()
+        if self._window_end is None:
+            self._window_end = now + self._discovery_window_s
+        self._deferred.setdefault(address, now)
+        return not self._settle_discovery(now)
+
+    def _settle_discovery(self, now: float) -> bool:
+        """At the end of the window: create the packs heard, ascending address."""
+        if self._window_end is None or now < self._window_end:
+            return False
+        addresses, self._deferred, self._window_end = sorted(self._deferred), {}, None
+        for address in addresses:
+            pack_id = self._create(address, reason="discovered")
+            logger.info("catalog: new pack %s at bus address %d", pack_id, address)
+        self._notify(CatalogEvent.STRUCTURE)
+        return True
+
+    def read_failed(self, address: int) -> None:
+        """Active polling: a read of ``address`` failed.
+
+        The next interval between good readings spans the failed attempt, so
+        it is no cycle time: T stays the interval between *consecutive*
+        successful polls and cannot grow while reads fail (which would widen
+        stale and the 3·T gap limit).
+        """
+        binding = self._open_binding_at(address)
+        if binding is not None:
+            self._rt(binding.pack_id).last_sample_mono = None
+
+    def restrict_expected(self, addresses: Iterable[int]) -> None:
+        """Only packs bound to ``addresses`` are expected (an explicit ``bms_ids``).
+
+        Others become not expected — not archived, history kept — and become
+        expected again when their address is listed again.
+        """
+        self._configured = frozenset(addresses)
+        changed = False
+        for pack_id, record in list(self._records.items()):
+            want = self._expected_value(pack_id, archived=record.archived)
+            if record.expected != want:
+                self._records[pack_id] = replace(record, expected=want)
+                logger.info("catalog: %s %s", pack_id,
+                            "expected again" if want else "not expected: its address is not in bms_ids")
+                changed = True
+        if changed:
+            self._notify(CatalogEvent.STRUCTURE)
+
+    def _expected_value(self, pack_id: str, *, archived: bool) -> bool:
+        if archived:
+            return False
+        if self._configured is None:
+            return True
+        binding = self._open_binding_of(pack_id)
+        return binding is not None and binding.bus_address in self._configured
+
+    def _follow_prefix(self) -> None:
+        """Re-open every binding named under another ``bms_name_prefix`` (same pack_id)."""
+        now = self._utc()
+        for binding in list(self._bindings):
+            name = f"{self.prefix}_{binding.bus_address}"
+            if binding.valid_to_utc is None and binding.bms_name != name:
+                self._close(binding, now)
+                self._bind(binding.pack_id, binding.bus_address, now, reason="prefix")
+                logger.info("catalog: %s is now %s (bms_name_prefix changed)", binding.pack_id, name)
+
     def seen(self, address: int, t_mono: float, t_utc: datetime) -> None:
         """Any valid frame / read from ``address``: refreshes its last-seen time."""
+        self._settle_discovery(t_mono)
         binding = self._open_binding_at(address)
         if binding is None:
             return
@@ -380,6 +494,7 @@ class Catalog:
         hands the reading to the sample sinks — unless the binding has an
         identity conflict, which stops energy integration for it.
         """
+        self._settle_discovery(t_mono)
         binding = self._open_binding_at(address)
         if binding is None:
             logger.debug("catalog: sample from unbound address %d ignored", address)
@@ -446,6 +561,7 @@ class Catalog:
 
     def tick(self, now: float) -> bool:
         """Re-evaluate freshness; notify (and return True) when any pack changed."""
+        self._settle_discovery(now)
         changed = False
         for pack_id in self._records:
             runtime = self._rt(pack_id)
@@ -516,6 +632,10 @@ class Catalog:
         if current is not None:
             self._close(current, now)
         self._bind(record.pack_id, new_address, now, reason="migrated")
+        self._records[pack_id] = replace(
+            self._records[pack_id],
+            expected=self._expected_value(pack_id, archived=self._records[pack_id].archived),
+        )
         logger.info("catalog: %s migrated to bus address %d", pack_id, new_address)
         self._notify(CatalogEvent.STRUCTURE)
 
@@ -525,7 +645,9 @@ class Catalog:
         record = self._record(pack_id)
         if record.archived is archived:
             return
-        self._records[pack_id] = replace(record, archived=archived, expected=not archived)
+        self._records[pack_id] = replace(
+            record, archived=archived, expected=self._expected_value(pack_id, archived=archived)
+        )
         logger.info("catalog: %s %s", pack_id, "archived" if archived else "unarchived")
         self._notify(CatalogEvent.STRUCTURE)
 
@@ -571,8 +693,10 @@ class Catalog:
         self._next_number += 1
         pack_id = f"p{number:03d}"
         now = self._utc()
+        # Default display order: bus address at creation, the master first (spec §2).
         self._records[pack_id] = PackRecord(
-            pack_id=pack_id, name=f"{self.prefix} {address}", created_utc=now, sort_key=number,
+            pack_id=pack_id, name=f"{self.prefix} {address}", created_utc=now, sort_key=address,
+            expected=self._configured is None or address in self._configured,
         )
         self._bind(pack_id, address, now, reason=reason)
         return pack_id

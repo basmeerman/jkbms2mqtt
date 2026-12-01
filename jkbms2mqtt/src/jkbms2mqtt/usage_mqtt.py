@@ -1,49 +1,70 @@
-"""Usage and capacity on MQTT (contract C8), per pack and for the bank.
+"""Usage and capacity on MQTT (contract C8), per pack identity and for the bank.
 
-Per pack, on its ``BMS_<addr>`` device (entity ids ``sensor.bms_<addr>_<object id>``):
-lifetime ``charged_energy`` / ``discharged_energy`` (kWh) and ``charged_capacity`` /
-``discharged_capacity`` (Ah) — retained, ``total_increasing``, the checkpointed counters, at most
-once a minute; ``usage_24h`` — not retained, once a minute, with attributes; and
-``capacity_estimate`` — retained, on change, with bounded attributes.
+Per pack, on the pack *identity's* device (``usage_entities`` module docstring: unique id
+``jkbms2mqtt_<pack_id>_<object id>``, state topic ``jkbms2mqtt/pack/<pack_id>/<object id>``,
+entity id ``sensor.jkbms2mqtt_<pack_id>_<object id>``): lifetime ``charged_energy`` /
+``discharged_energy`` (kWh) and ``charged_capacity`` / ``discharged_capacity`` (Ah) — retained,
+``total_increasing``, the checkpointed counters, at most once a minute; ``usage_24h`` — not
+retained, once a minute, with attributes; and ``capacity_estimate`` — retained, on change, with
+bounded attributes. Keyed by ``pack_id``, a migrated pack keeps its counters and a replacement
+starts its own: Home Assistant never sees one meter jump between two physical packs.
 
 On the bridge device: ``bank_charged_energy``, ``bank_discharged_energy``, ``bank_usage_24h``
 and ``bank_capacity_estimate`` (entity ids ``sensor.jkbms2mqtt_bank_<x>``).
 
 These entities follow the bridge's availability only: a lifetime counter or an old capacity
-result stays valid while its pack is offline (spec §8). A pack's entities are published while
-it holds a bus binding; ``UsagePublisher`` is rebuilt per MQTT session.
+result stays valid while its pack is offline (spec §8). Every pack that is expected or archived
+is published; a pack that is merely *not expected* (its address left an explicit ``bms_ids``)
+is not announced again. ``UsagePublisher`` is rebuilt per MQTT session.
+
+A counter is never published below its high-water mark (``highwater.py``), and every value
+published raises the mark, which is saved outside the restorable database. When the stored
+usage could not be read no counter is published at all.
+
+Earlier 3.0 development builds published these sensors per bus address
+(``<bms_name>_device_<object id>``, state ``<bms_name>/<object id>``). Each session clears
+those retained discovery configs and states for every binding the catalog knows, closed ones
+included, so no address-keyed copy survives a migration or replacement.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final
 
-from jkbms2mqtt.catalog import Catalog
-from jkbms2mqtt.energy import EnergyTotals
+from jkbms2mqtt.catalog import Catalog, Pack
 from jkbms2mqtt.entities import BRIDGE_DEVICE_ID
+from jkbms2mqtt.highwater import COUNTER_FIELDS, HighWater, totals_values
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
     PAYLOAD_NONE,
     DiscoveryMessage,
     bridge_device_info,
-    pack_device_info,
     render,
 )
 from jkbms2mqtt.usage import UsagePipeline
-from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, UsageEntity
+from jkbms2mqtt.usage_entities import (
+    BANK_USAGE_ENTITIES,
+    PACK_USAGE_ENTITIES,
+    UsageEntity,
+    pack_device_identifier,
+    pack_entity_id,
+    pack_state_topic,
+    pack_unique_id,
+)
 
 PublishFn = Callable[[str, str, int, bool], Awaitable[None]]
 """``(topic, payload, qos, retain) -> None``."""
 
 BANK_TOPIC_PREFIX: Final = "jkbms2mqtt/bank"
-
-
-def pack_topic(bms_name: str, object_id: str) -> str:
-    return f"{bms_name}/{object_id}"
+# Retained state topics of the address-keyed development builds (see the module docstring).
+_LEGACY_RETAINED: Final = ("charged_energy", "discharged_energy", "charged_capacity",
+                           "discharged_capacity", "capacity_estimate", "capacity_estimate/attributes")
+_DECIMALS: Final = {e.object_id: e.decimals for e in PACK_USAGE_ENTITIES}
 
 
 def bank_topic(object_id: str) -> str:
@@ -51,7 +72,7 @@ def bank_topic(object_id: str) -> str:
 
 
 def _discovery(entity: UsageEntity, *, unique_id: str, state_topic: str, device: dict[str, Any],
-               discovery_prefix: str) -> DiscoveryMessage:
+               discovery_prefix: str, default_entity_id: str | None = None) -> DiscoveryMessage:
     payload: dict[str, Any] = {
         "name": entity.name,
         "state_topic": state_topic,
@@ -61,6 +82,8 @@ def _discovery(entity: UsageEntity, *, unique_id: str, state_topic: str, device:
         "unit_of_measurement": entity.unit,
         "suggested_display_precision": entity.decimals,
     }
+    if default_entity_id is not None:
+        payload["default_entity_id"] = default_entity_id
     if entity.attributes:
         payload["json_attributes_topic"] = f"{state_topic}/attributes"
     if entity.device_class is not None:
@@ -72,13 +95,34 @@ def _discovery(entity: UsageEntity, *, unique_id: str, state_topic: str, device:
     return DiscoveryMessage(topic=f"{discovery_prefix}/sensor/{unique_id}/config", payload=payload)
 
 
-def pack_usage_discovery(bms_name: str, *, discovery_prefix: str) -> list[DiscoveryMessage]:
+def pack_identity_device(pack_id: str, name: str) -> dict[str, Any]:
+    """The HA device of one pack identity, named after the pack's display name."""
+    return {
+        "identifiers": [pack_device_identifier(pack_id)],
+        "name": name,
+        "manufacturer": "jkbms2mqtt",
+        "model": "Battery pack (lasting identity)",
+        "via_device": BRIDGE_DEVICE_ID,
+    }
+
+
+def pack_usage_discovery(pack_id: str, name: str, *, discovery_prefix: str) -> list[DiscoveryMessage]:
+    device = pack_identity_device(pack_id, name)
     return [
-        _discovery(e, unique_id=f"{bms_name}_device_{e.object_id}",
-                   state_topic=pack_topic(bms_name, e.object_id),
-                   device=pack_device_info(bms_name), discovery_prefix=discovery_prefix)
+        _discovery(e, unique_id=pack_unique_id(pack_id, e.object_id),
+                   state_topic=pack_state_topic(pack_id, e.object_id), device=device,
+                   discovery_prefix=discovery_prefix,
+                   default_entity_id=pack_entity_id(pack_id, e.object_id))
         for e in PACK_USAGE_ENTITIES
     ]
+
+
+def legacy_removals(bms_name: str, *, discovery_prefix: str) -> list[tuple[str, str]]:
+    """``(topic, "")`` clearing the address-keyed copies of one binding (module docstring)."""
+    out = [(f"{discovery_prefix}/sensor/{bms_name}_device_{e.object_id}/config", "")
+           for e in PACK_USAGE_ENTITIES]
+    out += [(f"{bms_name}/{suffix}", "") for suffix in _LEGACY_RETAINED]
+    return out
 
 
 def bank_usage_discovery(*, discovery_prefix: str) -> list[DiscoveryMessage]:
@@ -97,34 +141,32 @@ def _attrs(attrs: dict[str, Any]) -> str:
     return json.dumps(attrs, separators=(",", ":"), ensure_ascii=False)
 
 
-def counter_messages(prefix: str, totals: EnergyTotals, *, capacity: bool) -> list[tuple[str, str]]:
-    """``(topic, payload)`` of the lifetime counters below ``prefix``."""
-    out = [
-        (f"{prefix}charged_energy", _value(totals.charged_kwh, 3)),
-        (f"{prefix}discharged_energy", _value(totals.discharged_kwh, 3)),
-    ]
-    if capacity:
-        out += [
-            (f"{prefix}charged_capacity", _value(totals.charged_ah, 2)),
-            (f"{prefix}discharged_capacity", _value(totals.discharged_ah, 2)),
-        ]
-    return out
+def _floored(values: dict[str, float], marks: dict[str, float]) -> dict[str, float]:
+    return {f: max(v, marks.get(f, v)) for f, v in values.items()}
+
+
+async def _save_in_thread(marks: HighWater) -> None:
+    await asyncio.to_thread(marks.save)
 
 
 @dataclass
 class UsagePublisher:
     """Keeps the broker in step with the usage pipeline for one MQTT session.
 
-    ``flush`` is called every second; it publishes the counters and the 24 h usage once per
-    UTC minute, and a capacity estimate whenever its payload changed.
+    ``flush`` is called every second; it settles a coalesced configuration change
+    (``UsagePipeline.tick``), publishes the counters and the 24 h usage once per UTC minute,
+    and a capacity estimate whenever its payload changed.
     """
 
     pipeline: UsagePipeline
     catalog: Catalog
     publish: PublishFn
     discovery_prefix: str
+    high_water: HighWater = field(default_factory=HighWater)
+    save_high_water: Callable[[HighWater], Awaitable[None]] = _save_in_thread
 
-    _announced: set[str] = field(default_factory=set, init=False)
+    _announced: dict[str, str] = field(default_factory=dict, init=False)   # pack_id -> name
+    _legacy_cleared: set[str] = field(default_factory=set, init=False)
     _bank_announced: bool = field(default=False, init=False)
     _minute: datetime | None = field(default=None, init=False)
     _version: int | None = field(default=None, init=False)
@@ -137,28 +179,34 @@ class UsagePublisher:
         self._version = None
         self._retained.clear()
 
-    def bound_packs(self) -> list[tuple[str, str]]:
-        """``(pack_id, bms_name)`` of every pack that holds a bus binding."""
-        out = []
-        for pack in self.catalog.packs():
-            bound = self.catalog.pack_at(pack.bus_address)
-            if bound is not None and bound.pack_id == pack.pack_id:
-                out.append((pack.pack_id, pack.bms_name))
-        return out
+    def published_packs(self) -> list[Pack]:
+        """Expected and archived packs, in display order; not the merely not-expected ones."""
+        return [p for p in self.catalog.packs() if p.expected or p.archived]
 
     async def _retain(self, topic: str, payload: str) -> None:
         if self._retained.get(topic) != payload:
             await self.publish(topic, payload, 1, True)
             self._retained[topic] = payload
 
+    async def _clear_legacy(self) -> None:
+        for binding in self.catalog.bindings():
+            if binding.bms_name in self._legacy_cleared:
+                continue
+            for topic, payload in legacy_removals(binding.bms_name, discovery_prefix=self.discovery_prefix):
+                await self.publish(topic, payload, 1, True)
+            self._legacy_cleared.add(binding.bms_name)
+
     async def flush(self) -> None:
-        packs = self.bound_packs()
-        for _, bms_name in packs:
-            if bms_name not in self._announced:
-                for message in pack_usage_discovery(bms_name, discovery_prefix=self.discovery_prefix):
+        self.pipeline.tick()
+        await self._clear_legacy()
+        packs = self.published_packs()
+        for pack in packs:
+            if self._announced.get(pack.pack_id) != pack.name:
+                for message in pack_usage_discovery(pack.pack_id, pack.name,
+                                                    discovery_prefix=self.discovery_prefix):
                     topic, payload = render(message)
                     await self.publish(topic, payload.decode(), 1, True)
-                self._announced.add(bms_name)
+                self._announced[pack.pack_id] = pack.name
         if not self._bank_announced:
             for message in bank_usage_discovery(discovery_prefix=self.discovery_prefix):
                 topic, payload = render(message)
@@ -175,28 +223,45 @@ class UsagePublisher:
             self._version = self.pipeline.version
             await self._publish_capacity(packs)
 
-    async def _publish_usage(self, packs: list[tuple[str, str]], now: datetime) -> None:
-        for pack_id, bms_name in packs:
-            totals = self.pipeline.counters(pack_id)
-            if totals is not None:
-                for topic, payload in counter_messages(f"{bms_name}/", totals, capacity=True):
-                    await self._retain(topic, payload)
-            usage = self.pipeline.usage_24h(pack_id, now)
-            topic = pack_topic(bms_name, "usage_24h")
+    async def _publish_counters(self, packs: list[Pack]) -> None:
+        marks = self.high_water
+        for pack in packs:
+            totals = self.pipeline.counters(pack.pack_id)
+            if totals is None:
+                continue
+            mark = marks.packs.get(pack.pack_id)
+            values = _floored(totals_values(totals), {} if mark is None else mark.values)
+            for object_id, name in COUNTER_FIELDS.items():
+                await self._retain(pack_state_topic(pack.pack_id, object_id),
+                                   _value(values[name], _DECIMALS[object_id]))
+            marks.observe_pack(pack.pack_id, values,
+                               checkpoint_utc=self.pipeline.checkpoint_utc(pack.pack_id),
+                               monitoring_start_utc=self.pipeline.monitoring_since(pack.pack_id))
+        bank = self.pipeline.bank_counters()
+        if bank is not None:
+            values = _floored(totals_values(bank, ("charged_kwh", "discharged_kwh")), marks.bank)
+            await self._retain(bank_topic("bank_charged_energy"), _value(values["charged_kwh"], 3))
+            await self._retain(bank_topic("bank_discharged_energy"), _value(values["discharged_kwh"], 3))
+            marks.observe_bank(values)
+        if marks.dirty:
+            await self.save_high_water(marks)
+
+    async def _publish_usage(self, packs: list[Pack], now: datetime) -> None:
+        await self._publish_counters(packs)
+        for pack in packs:
+            usage = self.pipeline.usage_24h(pack.pack_id, now)
+            topic = pack_state_topic(pack.pack_id, "usage_24h")
             await self.publish(topic, _value(usage.discharged_kwh, 3), 0, False)
             await self.publish(f"{topic}/attributes", _attrs(usage.attributes()), 0, False)
-        for topic, payload in counter_messages(f"{BANK_TOPIC_PREFIX}/bank_", self.pipeline.bank_persisted,
-                                               capacity=False):
-            await self._retain(topic, payload)
         bank = self.pipeline.bank_usage_24h(now)
         topic = bank_topic("bank_usage_24h")
         await self.publish(topic, _value(bank.discharged_kwh, 3), 0, False)
         await self.publish(f"{topic}/attributes", _attrs(bank.attributes()), 0, False)
 
-    async def _publish_capacity(self, packs: list[tuple[str, str]]) -> None:
-        for pack_id, bms_name in packs:
-            state, attrs = self.pipeline.pack_capacity(pack_id)
-            topic = pack_topic(bms_name, "capacity_estimate")
+    async def _publish_capacity(self, packs: list[Pack]) -> None:
+        for pack in packs:
+            state, attrs = self.pipeline.pack_capacity(pack.pack_id)
+            topic = pack_state_topic(pack.pack_id, "capacity_estimate")
             await self._retain(f"{topic}/attributes", _attrs(attrs))
             await self._retain(topic, _value(state, 2))
         state, attrs = self.pipeline.bank_capacity()

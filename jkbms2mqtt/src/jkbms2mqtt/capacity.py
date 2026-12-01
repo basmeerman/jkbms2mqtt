@@ -48,6 +48,14 @@ SoC jumps (step 5)
     because the SoC scale itself is then in doubt; the energy integration is unaffected. The
     anchor is reset across gaps (no evaluation over unrecorded intervals).
 
+Imported runs (spec §5, §10 "optionele historische import")
+    A run from a history import has no configuration segment (``segment_id`` None): it predates
+    monitoring. It counts in the current estimate exactly when its profile id is the current one
+    and the pack's comparable period (same membership, nominal and profile) still reaches back
+    to the pack's monitoring start — the imported history directly precedes that period. After
+    a nominal or profile change the comparable period starts later and imported runs, like the
+    live runs before the change, stay visible but out of the estimate.
+
 Result (steps 6–8)
     ``est_full_kwh = net_discharged_kwh / (drop_pp / 100)``; the measured energy is kept beside
     it. Temperature min/max and discharge current mean/max are stored, never used to correct.
@@ -476,15 +484,24 @@ def current_estimate(
     profile: SocDcEstimateV1 = SOC_DC_ESTIMATE_V1,
     since_utc: datetime | None = None,
     as_of_utc: datetime | None = None,
+    preceding: Iterable[RunResult] = (),
 ) -> PackEstimate:
     """Median of the ≤ ``max_runs_in_estimate`` latest accepted runs of ``profile``.
+
+    ``preceding`` are runs from before monitoring (a history import): they carry no
+    configuration segment, so ``since_utc`` does not apply to them; the profile does
+    (spec §5 "mediaan van maximaal drie laatste geldige trajecten volgens het actuele
+    profiel"). The caller passes them only while the pack's comparable period reaches
+    back to its monitoring start (``UsagePipeline.pack_estimate``).
 
     No accepted run → ``estimate_kwh is None`` and status ``No valid run yet`` (never 100 %).
     """
     n = profile.max_runs_in_estimate
-    used = tuple(
-        accepted_runs(runs, profile_id=profile.profile_id, since_utc=since_utc, until_utc=as_of_utc)[-n:]
-    )
+    used = tuple(sorted(
+        [*accepted_runs(runs, profile_id=profile.profile_id, since_utc=since_utc, until_utc=as_of_utc),
+         *accepted_runs(preceding, profile_id=profile.profile_id, until_utc=as_of_utc)],
+        key=lambda r: r.end_utc,
+    )[-n:])
     if not used:
         return PackEstimate(profile.profile_id, EstimateStatus.NO_VALID_RUN, (), None, nominal_kwh, n)
     status = EstimateStatus.ESTIMATED if len(used) >= n else EstimateStatus.PROVISIONAL

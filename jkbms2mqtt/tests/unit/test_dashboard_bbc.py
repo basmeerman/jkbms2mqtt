@@ -76,7 +76,7 @@ def test_packs_from_ids_order_and_names() -> None:
         ("p003", 6, "BMS 6", "BMS_6", "slave"),
     ]
     assert [p.cell_count for p in packs] == [8, MAX_CELLS, 24]
-    assert [p.sort_key for p in packs] == [1, 2, 3]
+    assert [p.sort_key for p in packs] == [0, 2, 6]      # the bus address, as the catalog
     assert all(p.cell_count == 4 for p in bbc.packs_from_ids([1, 2], 4))
 
 
@@ -311,16 +311,17 @@ def test_bank_capacity_ids_from_publisher_table() -> None:
 def test_pack_usage_entities() -> None:
     """C8 / CAP-07: usage, capacity estimate and BMS SoH are distinct entities of the pack."""
     e = bbc.pack_entities(pack(addr=0))
-    assert e["capacity_estimate"] == "sensor.bms_0_capacity_estimate"
-    assert e["usage_24h"] == "sensor.bms_0_usage_24h"
-    assert e["charged_energy"] == "sensor.bms_0_charged_energy"
-    assert e["discharged_energy"] == "sensor.bms_0_discharged_energy"
+    pid = pack(addr=0).pack_id
+    assert e["capacity_estimate"] == f"sensor.jkbms2mqtt_{pid}_capacity_estimate"
+    assert e["usage_24h"] == f"sensor.jkbms2mqtt_{pid}_usage_24h"
+    assert e["charged_energy"] == f"sensor.jkbms2mqtt_{pid}_charged_energy"
+    assert e["discharged_energy"] == f"sensor.jkbms2mqtt_{pid}_discharged_energy"
     assert e["soh"] == legacy.sensor(0, "soh_percentage") == "sensor.bms_0_state_of_health"
-    # The pack's device name drives the id, as in discovery.
-    renamed = DashboardPack(pack_id="p001", name="Rack A", bus_address=3, bms_name="Rack_3", role="slave")
-    assert bbc.usage_entity(renamed, "usage_24h") == "sensor.rack_3_usage_24h"
+    # The pack identity drives the id, never the address, the device or the display name.
+    renamed = DashboardPack(pack_id="p007", name="Rack A", bus_address=3, bms_name="Rack_3", role="slave")
+    assert bbc.usage_entity(renamed, "usage_24h") == "sensor.jkbms2mqtt_p007_usage_24h"
     for u in PACK_USAGE_ENTITIES:
-        assert bbc.usage_entity(pack(addr=5), u.object_id) == f"sensor.bms_5_{legacy._ha_slugify(u.name)}"
+        assert bbc.usage_entity(renamed, u.object_id) == f"sensor.jkbms2mqtt_p007_{u.object_id}"
     with pytest.raises(KeyError):
         bbc.usage_entity(pack(), "bank_usage_24h")
 

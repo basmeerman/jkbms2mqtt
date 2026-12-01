@@ -52,6 +52,17 @@ WINDOW_KEYS: Final = ("pack_id", "start", "end")
 DRY_RUN_TIMEOUT_S: Final = 600.0
 
 
+def _task_done(tasks: set[asyncio.Task[None]]) -> Callable[[asyncio.Task[None]], None]:
+    """Forget a finished command task, logging an error it ended with."""
+
+    def done(task: asyncio.Task[None]) -> None:
+        tasks.discard(task)
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            logger.error("import: command failed: %s: %s", type(exc).__name__, exc)
+
+    return done
+
+
 class ImportState(str, Enum):
     IDLE = "idle"
     DRY_RUN_READY = "dry_run_ready"
@@ -133,14 +144,25 @@ class ImportController:
         await self.publish(IMPORT_REPORT_TOPIC, json.dumps(body, separators=(",", ":")), 1, True)
 
     async def _set(self, state: ImportState, report: dict[str, Any]) -> None:
+        """Keep the new state and report, then publish it if the session allows.
+
+        A dry run can outlive the MQTT session that started it; publishing through
+        the closed session's client then fails. That is logged, never raised: the
+        report is kept and goes out when the next session announces it
+        (``SessionOutputs.announce_imports``).
+        """
         self.state, self.report = state, report
-        await self.publish_report()
+        try:
+            await self.publish_report()
+        except Exception as exc:
+            logger.warning("import: report not published (%s: %s); it is sent again on the "
+                           "next connection", type(exc).__name__, exc)
 
     def submit(self, payload: str) -> asyncio.Task[None]:
         """Handle a command in the background (a dry run may take minutes)."""
         task = asyncio.create_task(self.handle(payload))
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(_task_done(self._tasks))
         return task
 
     async def handle(self, payload: str) -> None:

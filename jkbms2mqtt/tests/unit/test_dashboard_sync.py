@@ -52,9 +52,9 @@ def test_mapping_bms_0_and_order() -> None:
     """DISC-02: BMS_0 maps to bus address 0 / BMS_0 / master, p001 first in catalog order."""
     packs = dashboard_packs(seeded(3, 0, 6))
     assert [(p.pack_id, p.bus_address, p.bms_name, p.name, p.role, p.sort_key) for p in packs] == [
-        ("p001", 0, "BMS_0", "BMS 0", "master", 1),
-        ("p002", 3, "BMS_3", "BMS 3", "slave", 2),
-        ("p003", 6, "BMS_6", "BMS 6", "slave", 3),
+        ("p001", 0, "BMS_0", "BMS 0", "master", 0),
+        ("p002", 3, "BMS_3", "BMS 3", "slave", 3),
+        ("p003", 6, "BMS_6", "BMS 6", "slave", 6),
     ]
     # No reading yet: cell count and nominal unknown, never a silent default (C1 B1).
     assert all(p.cell_count is None and p.nominal is None for p in packs)

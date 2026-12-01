@@ -75,7 +75,7 @@ the groups automatically on the first start (logged as `options migration`).
 |---|---|---|
 | `topology` | `active_polling` | `active_polling` or `passive_listening` (see above). 2.5.x's `master_poll` becomes `active_polling`. |
 | `bms_ids` | `auto` | `auto` finds the packs: active polling scans addresses 1..15 at startup, passive listening adds every pack it hears (after two valid frames). Or a comma-separated list of bus addresses, e.g. `1,2,3` or `0,2,3,4,5,6`; then only those are served. Address 0 is only valid in passive listening. A pack missed by the active scan is found at the next start — list the packs for a bank that must always be complete. |
-| `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. |
+| `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. A changed prefix is applied to the existing packs at the next start; their pack ids and history stay. |
 
 **Active polling** (ignored in passive listening)
 
@@ -426,7 +426,17 @@ of every pack it has ever known. Each pack gets a fixed id (`p001`, `p002`, …)
 when it is first confirmed — after two good frames in passive listening, after
 the first good read in active polling — and keeps it for life. On the first
 start of this version, every pack in `bms_ids` and every remembered pack
-becomes a catalog entry, in address order.
+becomes a catalog entry, in address order. A new installation that finds its
+packs by listening (`bms_ids: auto`, nothing remembered) waits about ten
+seconds (two bus cycles) and then creates every pack heard so far at once, in
+address order, so `p001` is the master and the order never depends on which
+pack happened to send first. Packs are shown by bus address (the master
+first); a pack added later takes its place by address.
+
+With an explicit `bms_ids` in active polling, a pack whose address is no
+longer listed is *not expected*: it stays in the catalog with its history,
+is left out of the bank totals, and its sensors are not announced again.
+Listing the address again makes it expected again.
 
 The catalog **never forgets** a pack. A pack that goes silent stays, marked as
 *stale* (no data for `stale_after_s`) and later *not seen for a long time*
@@ -493,14 +503,27 @@ twice. Calendar days and months follow Home Assistant's time zone (read from
 Home Assistant at start; if that fails, the add-on's `TZ`; otherwise UTC), so a
 daylight-saving day has 23 or 25 hours.
 
-Per pack, on its `BMS_<address>` device:
+These sensors belong to the **pack**, not to its bus address: each pack in
+the catalog is a Home Assistant device of its own, named after the pack
+(`BMS 0` until you rename it), with entity ids built from its pack id
+(`p001`, `p002`, …). A pack moved to another address (*migrate*) keeps its
+counters; a replacement on the same address starts its own. Renaming a pack
+renames the device, never the entity ids.
 
 | Entity | Meaning |
 |---|---|
-| `sensor.bms_<n>_charged_energy` / `_discharged_energy` | Lifetime recorded DC energy in / out (kWh, `total_increasing`), updated once a minute |
-| `sensor.bms_<n>_charged_capacity` / `_discharged_capacity` | The same in Ah |
-| `sensor.bms_<n>_usage_24h` | Discharged kWh over the last 24 h up to the last complete minute; attributes: charged/discharged kWh and Ah, `coverage` (0–1), `gap_s`, window |
-| `sensor.bms_<n>_capacity_estimate` | Estimated full capacity (kWh) or unknown; attributes: status, runs, range, nominal, lifetime change, EFC, yearly development |
+| `sensor.jkbms2mqtt_<pack_id>_charged_energy` / `_discharged_energy` | Lifetime recorded DC energy in / out (kWh, `total_increasing`), updated once a minute |
+| `sensor.jkbms2mqtt_<pack_id>_charged_capacity` / `_discharged_capacity` | The same in Ah |
+| `sensor.jkbms2mqtt_<pack_id>_usage_24h` | Discharged kWh over the last 24 h up to the last complete minute; attributes: charged/discharged kWh and Ah, `coverage` (0–1), `gap_s`, window |
+| `sensor.jkbms2mqtt_<pack_id>_capacity_estimate` | Estimated full capacity (kWh) or unknown; attributes: status, runs, range, nominal, lifetime change, EFC, yearly development |
+
+The catalog (`sensor.jkbms2mqtt_catalog`, attribute `packs`) lists which pack
+id is at which address. In the first 24 hours of monitoring the usage window
+starts at the monitoring start: `window_start_utc` says so, and `coverage` is
+the share of that shorter window that was recorded. A lifetime counter never
+goes down: see *Data storage, backup and restore*. If the stored usage cannot
+be read at start, the lifetime counters are not published at all (rather than
+starting again from 0) until the next start that can read it.
 
 On the bridge device: `sensor.jkbms2mqtt_bank_charged_energy`,
 `_bank_discharged_energy`, `_bank_usage_24h` and `_bank_capacity_estimate`,
@@ -528,7 +551,7 @@ recorder:
     entities:
       - sensor.jkbms2mqtt_bank_capacity_estimate
     entity_globs:
-      - sensor.bms_*_capacity_estimate
+      - sensor.jkbms2mqtt_p*_capacity_estimate
 ```
 
 **Capacity estimate.** The add-on watches natural discharges; it never starts
@@ -567,6 +590,16 @@ runs.
 | Backup restored | The restored `/data` has the snapshot but no live database. On start the snapshot becomes the live database. The time between the snapshot and the restore is recorded as a gap, never filled in. |
 | Uninstall and reinstall | An uninstall deletes `/data`. Once a day the add-on also writes the snapshot to its own config folder, which Home Assistant keeps unless you choose to delete the add-on's data when uninstalling. On the host it is `bbc.snapshot.sqlite3` in the folder under `/addon_configs/` whose name ends in `jkbms2mqtt` (`/config` inside the add-on). If `/data` is empty, that copy is restored, and the log says so. |
 | Everything lost | The add-on starts with an empty catalog and rebuilds it from the packs it hears. Usage totals can be imported back from Home Assistant's statistics (*Importing existing Home Assistant history*); capacity runs cannot. |
+
+**Counters never go backwards.** A restored snapshot is older than what Home
+Assistant has already seen. So the add-on also remembers the highest lifetime
+counters it has published, and the highest pack id it has handed out, in
+`bbc_highwater.json` in the same config folder (`/config` inside the add-on;
+rewritten atomically when a value grows), and reads the counters back from
+the broker's retained states at every connect. After a restore a counter that
+fell short continues from the published value; the difference is logged and
+recorded as a `restore_shortfall` gap. A pack id is never handed out twice,
+even after restoring a snapshot made before it existed.
 
 At start the add-on uses the first usable database in this order: the live
 database, the `/data` snapshot, the config-folder snapshot, and finally a new
