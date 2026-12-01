@@ -19,12 +19,14 @@ from jkbms2mqtt.bank_entities import BANK_ENTITIES
 from jkbms2mqtt.dashboard_bbc import DashboardNominal, DashboardPack
 from jkbms2mqtt.protocol.jk_modbus import MAX_CELLS
 from jkbms2mqtt.settings_meta import DIAGNOSTICS_META, SETTINGS_META
+from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES
 
 # Native card / row types the dashboard may use besides custom:bbc-* (OPS-01).
 NATIVE_TYPES = {"panel", "vertical-stack", "history-graph", "entities", "markdown", "conditional",
                 "section"}
 CUSTOM_CARDS = {"custom:bbc-bank-card", "custom:bbc-overview-card", "custom:bbc-pack-card",
-                "custom:bbc-capacity-card", "custom:bbc-legend-card", "custom:bbc-setting-row"}
+                "custom:bbc-capacity-card", "custom:bbc-legend-card", "custom:bbc-setting-row",
+                "custom:bbc-history-card"}
 ENTITY_ID = re.compile(r"^(sensor|binary_sensor|number|switch)\.[a-z0-9_]+$")
 
 
@@ -137,10 +139,10 @@ def test_same_route_on_all_three_overview_pages() -> None:
         routes = {
             bank[0]["packs"][i]["route"],
             overview[0]["packs"][i]["route"],
-            capacity[i]["pack"]["route"],
+            capacity[i + 1]["pack"]["route"],
         }
         assert routes == {f"/battery-bank-compact/pack-{p.pack_id}"}
-        assert capacity[i]["navigate"] is True
+        assert capacity[i + 1]["navigate"] is True
         assert any(v["path"] == f"pack-{p.pack_id}" for v in tree["views"])
 
 
@@ -150,8 +152,9 @@ def test_zero_packs_keeps_overview_pages() -> None:
     assert [v["path"] for v in views] == ["bank", "overview", "capacity"]
     assert cards_of(views[0])[0]["packs"] == []
     assert cards_of(views[1])[0]["packs"] == []
-    assert cards_of(views[2])[0]["type"] == "markdown"
-    assert "No packs discovered yet" in cards_of(views[2])[0]["content"]
+    assert cards_of(views[2])[0]["mode"] == "bank"
+    assert cards_of(views[2])[1]["type"] == "markdown"
+    assert "No packs discovered yet" in cards_of(views[2])[1]["content"]
 
 
 # -- Entity ids --------------------------------------------------------------------------
@@ -258,8 +261,8 @@ def test_every_view_ends_with_its_legend() -> None:
     variants = [cards_of(v)[-1] for v in views]
     assert all(c["type"] == "custom:bbc-legend-card" for c in variants)
     assert [c["variant"] for c in variants] == ["bank", "overview", "capacity", "pack", "pack"]
-    assert variants[2]["fields"] == list(bbc.CAPACITY_FIELDS)
-    assert "fields" not in variants[0]
+    # CAP-10: no field filter; the legend's default is exactly the Capacity page's fields.
+    assert all("fields" not in c for c in variants)
     for v in views:
         assert sum(c["type"] == "custom:bbc-legend-card" for c in cards_of(v)) == 1
 
@@ -270,8 +273,56 @@ def test_bank_overview_capacity_cards() -> None:
     assert [c["type"] for c in cards_of(views[0])] == ["custom:bbc-bank-card", "custom:bbc-legend-card"]
     assert [c["type"] for c in cards_of(views[1])] == ["custom:bbc-overview-card", "custom:bbc-legend-card"]
     assert [c["type"] for c in cards_of(views[2])] == [
-        "custom:bbc-capacity-card", "custom:bbc-capacity-card", "custom:bbc-legend-card"]
+        "custom:bbc-capacity-card", "custom:bbc-capacity-card", "custom:bbc-capacity-card",
+        "custom:bbc-legend-card"]
+    assert [c.get("mode") for c in cards_of(views[2])[:3]] == ["bank", None, None]
     assert [len(cards_of(views[1])[0]["packs"]), len(cards_of(views[0])[0]["packs"])] == [2, 2]
+
+
+def test_capacity_page_bank_aggregation_on_top() -> None:
+    """CAP-08/09: the bank aggregation reads the bridge-device C8 sensors, above the pack cards."""
+    for ids in ([], [0, 1, 2]):
+        cards = cards_of(dash(ids)["views"][2])
+        bank = cards[0]
+        assert bank == {
+            "type": "custom:bbc-capacity-card",
+            "mode": "bank",
+            "bank": {
+                "capacity_estimate": "sensor.jkbms2mqtt_bank_capacity_estimate",
+                "usage_24h": "sensor.jkbms2mqtt_bank_usage_24h",
+                "charged_energy": "sensor.jkbms2mqtt_bank_charged_energy",
+                "discharged_energy": "sensor.jkbms2mqtt_bank_discharged_energy",
+            },
+        }
+        assert all(c.get("mode") != "bank" for c in cards[1:])
+        assert cards[-1] == {"type": "custom:bbc-legend-card", "variant": "capacity"}
+    # Capacity-page pack cards navigate to the pack page and are not the detail variant.
+    pack_card = cards_of(dash([1])["views"][2])[1]
+    assert pack_card["navigate"] is True and "detail" not in pack_card
+
+
+def test_bank_capacity_ids_from_publisher_table() -> None:
+    """C8: bank ids follow the bridge device name + the published entity names."""
+    for e in BANK_USAGE_ENTITIES:
+        assert bbc.bank_entity(e.object_id) == f"sensor.jkbms2mqtt_{legacy._ha_slugify(e.name)}"
+    assert {f"bank_{k}" for k in bbc.CAPACITY_KEYS} <= {e.object_id for e in BANK_USAGE_ENTITIES}
+
+
+def test_pack_usage_entities() -> None:
+    """C8 / CAP-07: usage, capacity estimate and BMS SoH are distinct entities of the pack."""
+    e = bbc.pack_entities(pack(addr=0))
+    assert e["capacity_estimate"] == "sensor.bms_0_capacity_estimate"
+    assert e["usage_24h"] == "sensor.bms_0_usage_24h"
+    assert e["charged_energy"] == "sensor.bms_0_charged_energy"
+    assert e["discharged_energy"] == "sensor.bms_0_discharged_energy"
+    assert e["soh"] == legacy.sensor(0, "soh_percentage") == "sensor.bms_0_state_of_health"
+    # The pack's device name drives the id, as in discovery.
+    renamed = DashboardPack(pack_id="p001", name="Rack A", bus_address=3, bms_name="Rack_3", role="slave")
+    assert bbc.usage_entity(renamed, "usage_24h") == "sensor.rack_3_usage_24h"
+    for u in PACK_USAGE_ENTITIES:
+        assert bbc.usage_entity(pack(addr=5), u.object_id) == f"sensor.bms_5_{legacy._ha_slugify(u.name)}"
+    with pytest.raises(KeyError):
+        bbc.usage_entity(pack(), "bank_usage_24h")
 
 
 # -- Pack page ---------------------------------------------------------------------------
@@ -285,24 +336,29 @@ def test_pack_page_binding_order() -> None:
     """§6 binding order: pack card, history, capacity, settings and details, legend."""
     cards = _pack_cards()
     kinds = [c["type"] for c in cards]
-    first_history = kinds.index("history-graph")
+    first_history = kinds.index("custom:bbc-history-card")
     capacity = kinds.index("custom:bbc-capacity-card")
     first_entities = kinds.index("entities")
     assert kinds[0] == "custom:bbc-pack-card"
     assert cards[0]["navigate"] is False
     assert cards[0]["pack"]["route"] == "/battery-bank-compact/pack-p001"
     assert 0 < first_history < capacity < first_entities < len(kinds) - 1
-    assert "history-graph" not in kinds[capacity:]
+    assert kinds.count("custom:bbc-history-card") == 1 and "history-graph" not in kinds
     assert cards[capacity]["navigate"] is False
+    assert cards[capacity]["detail"] is True          # spec §6 capacity details
+    assert kinds.count("custom:bbc-capacity-card") == 1
     assert kinds[-1] == "custom:bbc-legend-card" and cards[-1]["variant"] == "pack"
 
 
 def test_history_graphs() -> None:
-    """HIST-01/02: Current, Voltage and SoC each alone, same window, ≤ 8 entities per graph."""
-    graphs = {c["title"]: c for c in _pack_cards() if c["type"] == "history-graph"}
+    """HIST-01/02: Current, Voltage and SoC each alone, one shared window, ≤ 8 entities per graph."""
+    (card,) = [c for c in _pack_cards() if c["type"] == "custom:bbc-history-card"]
+    # One card = one window selector for every graph (the card owns hours_to_show).
+    assert set(card) == {"type", "title", "groups"}
+    assert not [n for n in walk(card) if isinstance(n, dict) and "hours_to_show" in n]
+    graphs = {g["title"]: g for g in card["groups"]}
     assert list(graphs) == ["Current", "Voltage", "State of charge", "Cell voltages", "Temperatures"]
-    assert all(len(g["entities"]) <= bbc.MAX_HISTORY_ENTITIES for g in graphs.values())
-    assert {g["hours_to_show"] for g in graphs.values()} == {24}
+    assert all(0 < len(g["entities"]) <= bbc.MAX_HISTORY_ENTITIES for g in graphs.values())
     assert [e["entity"] for e in graphs["Current"]["entities"]] == ["sensor.bms_1_total_current"]
     assert [e["entity"] for e in graphs["Voltage"]["entities"]] == ["sensor.bms_1_total_voltage"]
     assert [e["entity"] for e in graphs["State of charge"]["entities"]] == ["sensor.bms_1_state_of_charge"]
@@ -311,12 +367,21 @@ def test_history_graphs() -> None:
                                        "cell_voltage_delta")}
     temps = {e["entity"] for e in graphs["Temperatures"]["entities"]}
     assert legacy.sensor(1, "mos_temp") in temps and legacy.sensor(1, "probe_5_temp") in temps
+    assert all(e["name"] for g in graphs.values() for e in g["entities"])
+
+
+def test_history_groups_within_limit_for_every_pack() -> None:
+    """HIST-02: every group on every pack page (incl. 24 cells) stays within the entity limit."""
+    for view in bbc.build_bbc(bbc.packs_from_ids([0, 3, 7], 24))["views"][3:]:
+        (card,) = [c for c in cards_of(view) if c["type"] == "custom:bbc-history-card"]
+        assert all(len(g["entities"]) <= bbc.MAX_HISTORY_ENTITIES for g in card["groups"])
 
 
 def test_history_entity_limit_enforced() -> None:
     """HIST-02: the builder refuses a history-graph over the limit."""
     with pytest.raises(ValueError, match="> 8"):
-        bbc._history("too many", [(f"sensor.x_{i}", "x") for i in range(9)])
+        bbc._history_group("too many", [(f"sensor.x_{i}", "x") for i in range(9)])
+    assert len(bbc._history_group("ok", [(f"sensor.x_{i}", "x") for i in range(8)])["entities"]) == 8
 
 
 def _rows(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
