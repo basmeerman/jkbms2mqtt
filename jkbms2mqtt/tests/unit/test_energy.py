@@ -62,6 +62,14 @@ class TestTrapezoid:
         # −30 → +10 over 8 s crosses at 6 s: discharge 90, charge 10.
         assert split_trapezoid(-30, 10, 8) == pytest.approx((10, 90))
 
+    def test_areas_are_never_negative_near_float_limits(self) -> None:
+        """Regression (hypothesis): a crossing interpolated a rounding step outside
+        [0, dt] produced a discharged area of -4e-211."""
+        for a0, a1 in ((1e-300, -1e-300), (-1e-300, 1e-300), (5e-324, -1.0), (-1.0, 5e-324),
+                       (1.0, -5e-324), (-5e-324, 1.0)):
+            pos, neg = split_trapezoid(a0, a1, 4.84)
+            assert pos >= 0 and neg >= 0, (a0, a1)
+
 
 class TestIntegratorCap01:
     def test_constant_charge_one_hour(self) -> None:

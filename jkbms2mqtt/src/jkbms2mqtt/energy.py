@@ -139,12 +139,15 @@ def split_trapezoid(a0: float, a1: float, dt: float) -> tuple[float, float]:
         return (a0 + a1) / 2 * dt, 0.0
     if a0 <= 0 and a1 <= 0:
         return 0.0, -(a0 + a1) / 2 * dt
-    t_zero = dt * a0 / (a0 - a1)
+    # Clamp the crossing into [0, dt] and both areas to >= 0: with values near the
+    # float limits the interpolation can land a rounding step outside the interval
+    # and yield a negative "magnitude" (found by the hypothesis property test).
+    t_zero = min(max(dt * a0 / (a0 - a1), 0.0), dt)
     first = a0 * t_zero / 2
     second = a1 * (dt - t_zero) / 2
     if a0 > 0:
-        return first, -second
-    return second, -first
+        return max(first, 0.0), max(-second, 0.0)
+    return max(second, 0.0), max(-first, 0.0)
 
 
 def integrate_pair(prev: Sample, cur: Sample, dt_s: float) -> EnergyTotals:
