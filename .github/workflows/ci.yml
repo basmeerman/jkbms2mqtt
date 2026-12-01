@@ -48,6 +48,22 @@ jobs:
       - name: Run tests with 100% branch coverage gate
         run: pytest --cov --cov-branch --cov-report=term --cov-fail-under=100
 
+  frontend:
+    # Battery Bank Compact frontend module (plain ES modules, no build step):
+    # node --test + happy-dom. Node is dev-only; the add-on image never needs it.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: jkbms2mqtt/package-lock.json
+      - run: npm ci
+      - run: npm test
+
   dashboards:
     # Lint the dashboard generator, assert the committed artifacts are in sync
     # with it, and assert the dashboard references exactly the entities the
