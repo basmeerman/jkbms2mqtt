@@ -192,7 +192,7 @@ pack:
   route: /battery-bank-compact/pack-p001
   cell_count: 16
   stale_after_s: 15             # the backend's effective per-pack limits (catalog manifest)
-  not_seen_after_s: 300         # informational: "current" = entities available (backend decides)
+  not_seen_after_s: 300         # "current" = entities available (backend decides) and age <= not_seen_after_s (backstop)
   entities:
     availability: null          # pack availability is read from the entity states themselves
     soc: sensor.bms_0_state_of_charge

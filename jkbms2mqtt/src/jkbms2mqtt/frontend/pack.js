@@ -75,8 +75,10 @@ const OFFLINE_STATES = new Set(["unavailable", "offline", "off", "not_home"]);
 
 /**
  * Freshness of a pack. The backend decides "current" (it takes the pack's
- * entities `unavailable` when it is not); the last_seen age is informational
- * and only picks the not-current label. `stale_after_s` / `not_seen_after_s`
+ * entities `unavailable` when it is not); the last_seen age picks the
+ * not-current label, and an age beyond `not_seen_after_s` is never current
+ * (backstop for a retained `online` that outlived the bridge; skew below that
+ * limit is tolerated). `stale_after_s` / `not_seen_after_s`
  * are the backend's effective per-pack values from the generator (contract C5).
  */
 export function packFreshness(hass, pack, opts = {}) {

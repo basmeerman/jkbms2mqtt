@@ -7,11 +7,19 @@ Both are prevented by remembering what the bridge has already published,
 *outside* the restorable database:
 
 * ``/config/bbc_highwater.json`` (the add-on's ``addon_config``), rewritten
-  atomically (temporary file + ``os.replace``) whenever a published counter or
-  the highest allocated pack number grows; and
+  atomically and durably (temporary file, flush + ``fsync``, ``os.replace``,
+  ``fsync`` of the directory) whenever a published counter or the highest
+  allocated pack number grows; and
 * the retained MQTT state topics of the counters, read back at the start of
   every session (``learn``), which also covers a ``/config`` restored with the
-  database.
+  database. A retained ``jkbms2mqtt/pack/p<NNN>/...`` counter also proves that
+  ``p<NNN>`` was allocated: ``learn`` raises ``max_pack_number`` and the caller
+  raises the catalog's next number (``Catalog.raise_next_number``).
+
+Marks of a ``pack_id`` the catalog did not know when they were read
+(``forget_unknown``) belong to a pack allocated after the restored snapshot; they
+are dropped and never learned again in this process, so they can never floor
+the counters of a pack the catalog creates later.
 
 Per pack the four lifetime counters (kWh and Ah, charged and discharged) are
 kept with the checkpoint and monitoring start they belonged to; for the bank
@@ -20,7 +28,8 @@ counters that fell short and records the shortfall; ``UsagePublisher`` never
 publishes below a mark. ``Catalog`` allocates pack numbers above
 ``max_pack_number``.
 
-A missing or unreadable file is an empty mark set (logged), never an error.
+A missing, empty or unreadable file is an empty mark set (logged), never an error:
+the retained counters read back at the start of every session cover it.
 """
 
 from __future__ import annotations
@@ -28,6 +37,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -49,6 +59,13 @@ COUNTER_FIELDS: Final[dict[str, str]] = {
     "discharged_capacity": "discharged_ah",
 }
 ENERGY_FIELDS: Final = tuple(COUNTER_FIELDS.values())
+_PACK_ID: Final = re.compile(r"p(\d+)")
+
+
+def pack_number(pack_id: str) -> int | None:
+    """``p007`` -> 7; ``None`` for anything that is not an allocated pack id."""
+    match = _PACK_ID.fullmatch(pack_id)
+    return None if match is None else int(match.group(1))
 
 
 @dataclass
@@ -81,6 +98,8 @@ class HighWater:
     max_pack_number: int = 0
     dirty: bool = field(default=False, compare=False)
     _write_failed: bool = field(default=False, compare=False, repr=False)
+    # Pack ids whose marks were dropped as unknown to the catalog (``forget_unknown``).
+    _ignored: set[str] = field(default_factory=set, compare=False, repr=False)
 
     # -- persistence --------------------------------------------------------------------
 
@@ -98,7 +117,8 @@ class HighWater:
                     monitoring_start_utc=_dt(entry.get("monitoring_start_utc")),
                 )
             mark.bank = {str(k): float(v) for k, v in data.get("bank", {}).items()}
-            mark.max_pack_number = int(data.get("max_pack_number", 0))
+            numbers = [n for n in map(pack_number, mark.packs) if n is not None]
+            mark.max_pack_number = max([int(data.get("max_pack_number", 0)), *numbers])
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             logger.warning("high-water: cannot read %s (%s); starting without marks", path, exc)
             return cls(path=path)
@@ -126,8 +146,12 @@ class HighWater:
         tmp = self.path.with_name(f".{self.path.name}.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(self.to_json(), separators=(",", ":")), encoding="utf-8")
+            with tmp.open("w", encoding="utf-8") as handle:
+                handle.write(json.dumps(self.to_json(), separators=(",", ":")))
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(tmp, self.path)
+            _fsync_dir(self.path.parent)
         except OSError as exc:
             # Once per process at warning level: it is retried every minute.
             level = logging.DEBUG if self._write_failed else logging.WARNING
@@ -167,10 +191,29 @@ class HighWater:
             self.max_pack_number = number
             self.dirty = True
 
+    def forget_unknown(self, known: set[str]) -> list[str]:
+        """Drop the marks of pack ids not in ``known`` (the catalog's), for good.
+
+        Such a pack was allocated after the restored snapshot: its number stays
+        reserved (``max_pack_number``), and its counters must never floor a pack
+        the catalog creates later. Returns the dropped ids.
+        """
+        dropped = sorted(p for p in self.packs if p not in known)
+        for pack_id in dropped:
+            number = pack_number(pack_id)
+            if number is not None:
+                self.observe_pack_number(number)
+            del self.packs[pack_id]
+            self._ignored.add(pack_id)
+            self.dirty = True
+        return dropped
+
     def learn(self, topic: str, payload: str) -> bool:
         """A retained counter state replayed by the broker; True when it was one of ours.
 
         ``jkbms2mqtt/pack/<pack_id>/<counter>`` and ``jkbms2mqtt/bank/bank_<kWh counter>``.
+        A pack counter also raises ``max_pack_number``; one of a pack id dropped by
+        ``forget_unknown`` raises only that.
         """
         try:
             value = float(payload)
@@ -181,7 +224,11 @@ class HighWater:
             name = COUNTER_FIELDS.get(object_id)
             if name is None or not pack_id:
                 return False
-            self.observe_pack(pack_id, {name: value})
+            number = pack_number(pack_id)
+            if number is not None:
+                self.observe_pack_number(number)
+            if pack_id not in self._ignored:
+                self.observe_pack(pack_id, {name: value})
             return True
         object_id = topic.removeprefix(BANK_TOPIC_PREFIX).removeprefix("bank_")
         name = COUNTER_FIELDS.get(object_id)
@@ -190,6 +237,15 @@ class HighWater:
         assert name is not None
         self.observe_bank({name: value})
         return True
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Make the ``os.replace`` itself durable (POSIX: fsync the directory)."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def totals_values(totals: EnergyTotals, fields: tuple[str, ...] = ENERGY_FIELDS) -> dict[str, float]:

@@ -160,15 +160,18 @@ export function ageLabel(ms) {
  * Freshness bucket of a pack (CONTRACTS C1 Freshness, spec §8). The backend is
  * the source of truth: it publishes pack availability `offline` as soon as a
  * pack is not CURRENT (passive listening and active polling), which makes the
- * pack's entities `unavailable`. Available entities therefore mean "current",
- * whatever the browser clock says about the age (robust against clock skew);
- * the age is informational. Only for a not-current pack does the age pick the
- * label ("No recent bus data" vs "Not seen for a long time").
+ * pack's entities `unavailable`. Available entities therefore mean "current"
+ * while the age is at most `not_seen_after_s` (≥ 300 s), whatever the browser
+ * clock says (robust against clock skew below that limit). Beyond it the pack
+ * is "not seen" even with available entities: a retained `online` can outlive
+ * the bridge (an unclean end leaves it behind), so the age is the backstop.
+ * For a not-current pack the age also picks the label ("No recent bus data"
+ * vs "Not seen for a long time").
  */
 export function freshnessBucket({ ageMs, notSeenMs, unavailable, never }) {
   if (never) return "never";
-  if (!unavailable) return "current";
   if (ageMs !== null && ageMs > notSeenMs) return "not_seen";
+  if (!unavailable) return "current";
   return "stale";
 }
 

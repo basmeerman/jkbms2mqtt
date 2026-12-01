@@ -376,6 +376,19 @@ class Catalog:
         for callback in list(self._subscribers):
             callback(event)
 
+    def raise_next_number(self, number: int) -> bool:
+        """Allocate no pack number below ``number`` from now on; True when it rose.
+
+        For numbers learned after construction (retained counters of a pack
+        allocated after the restored snapshot, ``highwater.py``). Not a structural
+        change: the caller records the mark, the periodic save the catalog.
+        """
+        if number <= self._next_number:
+            return False
+        logger.info("catalog: next pack number raised from %d to %d", self._next_number, number)
+        self._next_number = number
+        return True
+
     # -- input from the bus ------------------------------------------------------------
 
     def seed(self, addresses: Iterable[int]) -> None:

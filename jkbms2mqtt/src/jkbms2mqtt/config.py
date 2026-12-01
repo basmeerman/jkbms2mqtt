@@ -136,9 +136,9 @@ class Settings(BaseModel):
 
     # On startup, clear retained discovery configs of packs that are no longer
     # in bms_ids (a decommissioned pack, or a changed bms_name_prefix), which
-    # HA would otherwise keep forever as dead entities. Off by default: two
-    # bridges can share one broker, and a pack this instance does not poll may
-    # legitimately belong to the other one. See DOCS.md.
+    # HA would otherwise keep forever as dead entities. Off by default: a pack
+    # only temporarily left out of bms_ids would lose its device, area and
+    # names. (One add-on instance per broker is supported.) See DOCS.md.
     clean_orphaned_discovery: bool = False
 
     # Bank totals on the generated dashboard when a pack has no current value:

@@ -17,6 +17,12 @@ packs to MQTT with Home Assistant auto-discovery. It runs in one of two modes:
 
 ## Before you start
 
+**One add-on instance per Home Assistant and MQTT broker.** Run a single
+jkbms2mqtt that serves the whole bank. Two instances on one broker are not
+supported: the bridge's own topics and entities (`jkbms2mqtt/…`, bank totals,
+per-pack usage and capacity, the pack catalog and its `p001`-style pack ids) are
+fixed names, so a second instance would overwrite the first one's.
+
 Active polling:
 
 - **Firmware**: every BMS must run firmware ≥ 19 (any recent JK-BMS).
@@ -407,11 +413,11 @@ skipped altogether (one startup scan is no proof that a pack is gone), and in
 passive listening it waits until packs have been found once. List the packs in
 `bms_ids` to make it run.
 
-> **Why it is off by default.** Two bridges can share one broker. A pack this
-> instance does not poll may legitimately belong to the other one, and clearing
-> its configs would delete that instance's entities from Home Assistant. Turn
-> the option on deliberately, check the log, and turn it off again if you like —
-> the cleanup only needs to run once.
+> **Why it is off by default.** Clearing a config deletes that pack's entities —
+> with their device, area and names — from Home Assistant. A pack that is only
+> temporarily left out of `bms_ids` would lose them. Turn the option on
+> deliberately, check the log, and turn it off again if you like — the cleanup
+> only needs to run once.
 
 Prefer to do it by hand? Publish an empty retained message to each stale topic:
 
@@ -450,7 +456,11 @@ cannot be changed on a pack whose data is not current. In active polling a
 pack is unavailable until its first good read after a start, and goes
 unavailable after `stale_after_s` or three poll cycles without a good read,
 whichever is longer. (Before 3.0, active polling always showed every pack as
-available.)
+available.) When the add-on stops, it marks the bridge and every pack
+unavailable before it disconnects. Should the bridge still disappear without
+doing so, the Battery Bank Compact cards show a pack whose last data is older
+than the *not seen* limit as *Not seen for a long time*, even while its
+entities still read available.
 
 **In Home Assistant.** The bridge device shows `sensor.jkbms2mqtt_catalog`:
 its state is the number of packs that count in the bank, and its attributes
