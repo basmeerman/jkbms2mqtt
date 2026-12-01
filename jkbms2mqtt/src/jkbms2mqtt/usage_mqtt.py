@@ -34,48 +34,12 @@ from jkbms2mqtt.mqtt import (
     render,
 )
 from jkbms2mqtt.usage import UsagePipeline
+from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, UsageEntity
 
 PublishFn = Callable[[str, str, int, bool], Awaitable[None]]
 """``(topic, payload, qos, retain) -> None``."""
 
 BANK_TOPIC_PREFIX: Final = "jkbms2mqtt/bank"
-
-
-@dataclass(frozen=True, slots=True)
-class UsageEntity:
-    object_id: str
-    name: str
-    unit: str
-    device_class: str | None
-    state_class: str | None
-    decimals: int
-    attributes: bool
-    icon: str | None = None
-
-
-PACK_USAGE_ENTITIES: Final[tuple[UsageEntity, ...]] = (
-    UsageEntity("charged_energy", "Charged energy", "kWh", "energy", "total_increasing", 3, False),
-    UsageEntity("discharged_energy", "Discharged energy", "kWh", "energy", "total_increasing", 3,
-                False),
-    UsageEntity("charged_capacity", "Charged capacity", "Ah", None, "total_increasing", 2, False,
-                "mdi:battery-arrow-up"),
-    UsageEntity("discharged_capacity", "Discharged capacity", "Ah", None, "total_increasing", 2,
-                False, "mdi:battery-arrow-down"),
-    # A rolling window, not a meter: energy without a state class keeps no statistics.
-    UsageEntity("usage_24h", "Usage 24h", "kWh", "energy", None, 3, True, "mdi:history"),
-    UsageEntity("capacity_estimate", "Capacity estimate", "kWh", "energy_storage", None, 2, True,
-                "mdi:battery-heart-variant"),
-)
-
-BANK_USAGE_ENTITIES: Final[tuple[UsageEntity, ...]] = (
-    UsageEntity("bank_charged_energy", "Bank charged energy", "kWh", "energy", "total_increasing",
-                3, False),
-    UsageEntity("bank_discharged_energy", "Bank discharged energy", "kWh", "energy",
-                "total_increasing", 3, False),
-    UsageEntity("bank_usage_24h", "Bank usage 24h", "kWh", "energy", None, 3, True, "mdi:history"),
-    UsageEntity("bank_capacity_estimate", "Bank capacity estimate", "kWh", "energy_storage", None,
-                2, True, "mdi:battery-heart-variant"),
-)
 
 
 def pack_topic(bms_name: str, object_id: str) -> str:

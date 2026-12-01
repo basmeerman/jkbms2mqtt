@@ -55,6 +55,7 @@ from jkbms2mqtt.settings_meta import (
     DiagnosticMeta,
     SettingMeta,
 )
+from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES
 
 Card = dict[str, Any]
 
@@ -62,18 +63,12 @@ TITLE: Final = "Battery Bank Compact"
 URL_PATH: Final = "battery-bank-compact"
 FILE_NAME: Final = "battery_bank_compact.yaml"
 PREV_SUFFIX: Final = ".prev"
-HOURS_TO_SHOW: Final = 24
 # Native history-graph entity limit in the current HA documentation (spec §6, HIST-02).
 MAX_HISTORY_ENTITIES: Final = 8
 DEFAULT_STALE_AFTER_S: Final = 15
 CUSTOM_PREFIX: Final = "custom:bbc-"
 NOT_VERIFIED: Final = "Not verified"
-
-# Capacity fields the capacity card shows today; the Capacity Field legend
-# explains exactly these (spec §5: fields not on screen need no entry).
-CAPACITY_FIELDS: Final[tuple[str, ...]] = (
-    "Estimated capacity", "Nominal capacity", "Remaining capacity", "BMS cycles",
-)
+HISTORY_TITLE: Final = "History"
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,10 +148,25 @@ SAFETY_WRITES_ENTITY: Final = legacy.tier_sensor(WriteTier.SAFETY)
 
 
 def bank_entity(object_id: str) -> str:
-    """``sensor.jkbms2mqtt_<slug of name>`` of a bank sensor (contract C3)."""
-    for e in BANK_ENTITIES:
+    """``sensor.jkbms2mqtt_<slug of name>`` of a bridge-device bank sensor (C3 and C8).
+
+    HA derives the id from the bridge device name and the discovery ``name``,
+    exactly as ``bank.py`` / ``usage_mqtt.py`` publish them.
+    """
+    names = {e.object_id: e.name for e in BANK_ENTITIES}
+    names.update({e.object_id: e.name for e in BANK_USAGE_ENTITIES})
+    return f"sensor.{BRIDGE_DEVICE_NAME}_{legacy._ha_slugify(names[object_id])}"
+
+
+def usage_entity(pack: DashboardPack, object_id: str) -> str:
+    """``sensor.<slug of device>_<slug of name>`` of a pack's usage/capacity sensor (C8).
+
+    Same derivation as discovery: ``usage_mqtt`` publishes these on the pack
+    device ``pack.bms_name`` with the names of ``PACK_USAGE_ENTITIES``.
+    """
+    for e in PACK_USAGE_ENTITIES:
         if e.object_id == object_id:
-            return f"sensor.{BRIDGE_DEVICE_NAME}_{legacy._ha_slugify(e.name)}"
+            return f"sensor.{legacy._ha_slugify(pack.bms_name)}_{legacy._ha_slugify(e.name)}"
     raise KeyError(object_id)
 
 
@@ -173,6 +183,12 @@ BANK_CARD_KEYS: Final[dict[str, str]] = {
     "alarm_packs": "bank_alarm_packs",
     "direction": "bank_direction",
 }
+
+# Capacity card keys (``bank`` block in bank mode, ``pack.entities`` per pack) ->
+# C8 object id. On the bridge device the object ids carry a ``bank_`` prefix.
+CAPACITY_KEYS: Final[tuple[str, ...]] = (
+    "capacity_estimate", "usage_24h", "charged_energy", "discharged_energy",
+)
 
 # Read-only object id -> HA domain, from the entity table.
 _READ_ONLY_DOMAIN: Final[dict[str, str]] = {
@@ -241,6 +257,9 @@ def pack_entities(pack: DashboardPack) -> Card:
         "probes": [s(k) for k in _PROBE_KEYS],
         "cells": [s(f"cell_{k}_volt") for k in cells],
         "wire_resistance": [s(f"cell_{k}_ohm") for k in cells],
+        # Usage and capacity (contract C8) and the BMS-reported SoH (spec §5).
+        **{key: usage_entity(pack, key) for key in CAPACITY_KEYS},
+        "soh": s("soh_percentage"),
     }
 
 
@@ -290,41 +309,42 @@ def _when_passive(card: Card) -> Card:
     }
 
 
-def _history(title: str, rows: Sequence[tuple[str, str]]) -> Card:
+def _history_group(title: str, rows: Sequence[tuple[str, str]]) -> Card:
+    """One graph of the history card; refuses more entities than HA's limit (HIST-02)."""
     if len(rows) > MAX_HISTORY_ENTITIES:
-        raise ValueError(f"history-graph {title!r}: {len(rows)} > {MAX_HISTORY_ENTITIES} entities")
-    return {
-        "type": "history-graph",
-        "title": title,
-        "hours_to_show": HOURS_TO_SHOW,
-        "entities": [{"entity": e, "name": name} for e, name in rows],
-    }
+        raise ValueError(f"history group {title!r}: {len(rows)} > {MAX_HISTORY_ENTITIES} entities")
+    return {"title": title, "entities": [{"entity": e, "name": name} for e, name in rows]}
 
 
-def history_cards(pack: DashboardPack) -> list[Card]:
-    """Spec §6 history: Current and Voltage apart, same window (HIST-01/02)."""
+def history_card(pack: DashboardPack) -> Card:
+    """Spec §6 history as one ``custom:bbc-history-card`` (HIST-01/02).
+
+    The card draws each group with a native ``history-graph`` and drives them
+    all from one ``6 hours / 24 hours / 7 days`` selector, so Current and
+    Voltage always share the window; it also states that older data may be
+    aggregated statistics.
+    """
     def s(key: str) -> str:
         return readonly_entity(pack, key)
 
-    return [
-        _markdown(
-            f"### History\nLast {HOURS_TO_SHOW} hours. Older data can come from Home Assistant's "
-            "aggregated hourly statistics, which do not show short current peaks. Missing "
-            "history shows as a gap."
-        ),
-        _history("Current", [(s("total_current"), "Current")]),
-        _history("Voltage", [(s("total_voltage"), "Voltage")]),
-        _history("State of charge", [(s("soc_percentage"), "State of charge")]),
-        _history("Cell voltages", [
-            (s("cell_voltage_min_value"), "Minimum cell voltage"),
-            (s("cell_voltage_max_value"), "Maximum cell voltage"),
-            (s("cell_voltage_delta"), "Cell voltage delta"),
-        ]),
-        _history("Temperatures", [
-            *[(s(k), f"Probe {i} temperature") for i, k in enumerate(_PROBE_KEYS, start=1)],
-            (s("mos_temp"), "MOSFET temperature"),
-        ]),
-    ]
+    return {
+        "type": "custom:bbc-history-card",
+        "title": HISTORY_TITLE,
+        "groups": [
+            _history_group("Current", [(s("total_current"), "Current")]),
+            _history_group("Voltage", [(s("total_voltage"), "Voltage")]),
+            _history_group("State of charge", [(s("soc_percentage"), "State of charge")]),
+            _history_group("Cell voltages", [
+                (s("cell_voltage_min_value"), "Minimum cell voltage"),
+                (s("cell_voltage_max_value"), "Maximum cell voltage"),
+                (s("cell_voltage_delta"), "Cell voltage delta"),
+            ]),
+            _history_group("Temperatures", [
+                *[(s(k), f"Probe {i} temperature") for i, k in enumerate(_PROBE_KEYS, start=1)],
+                (s("mos_temp"), "MOSFET temperature"),
+            ]),
+        ],
+    }
 
 
 def setting_row(pack: DashboardPack, meta: SettingMeta) -> Card:
@@ -451,18 +471,31 @@ def overview_view(packs: Sequence[DashboardPack], *, stale_after_s: int) -> Card
     return _view("Overview", "overview", [card, legend("overview")])
 
 
-def capacity_card(pack: DashboardPack, *, navigate: bool, stale_after_s: int) -> Card:
-    return {"type": "custom:bbc-capacity-card",
-            "pack": pack_config(pack, stale_after_s=stale_after_s), "navigate": navigate}
+def capacity_card(pack: DashboardPack, *, navigate: bool, stale_after_s: int,
+                  detail: bool = False) -> Card:
+    """Per-pack capacity card; ``detail`` on the pack's own page (spec §6)."""
+    card: Card = {"type": "custom:bbc-capacity-card",
+                  "pack": pack_config(pack, stale_after_s=stale_after_s), "navigate": navigate}
+    if detail:
+        card["detail"] = True
+    return card
+
+
+def bank_capacity_card() -> Card:
+    """"Battery bank capacity" aggregation on top of Capacity (spec §5, CAP-08)."""
+    return {"type": "custom:bbc-capacity-card", "mode": "bank",
+            "bank": {key: bank_entity(f"bank_{key}") for key in CAPACITY_KEYS}}
 
 
 def capacity_view(packs: Sequence[DashboardPack], *, stale_after_s: int) -> Card:
+    """Spec §5 order: bank aggregation, pack cards, Field + Color legend."""
     cards: list[Card] = [capacity_card(p, navigate=True, stale_after_s=stale_after_s) for p in packs]
     if not cards:
         cards.append(_markdown(
             "No packs discovered yet. Packs appear here after the bridge has confirmed them."
         ))
-    return _view("Capacity", "capacity", [*cards, legend("capacity", CAPACITY_FIELDS)])
+    # No ``fields`` filter: the legend's own default is the Capacity page's field set.
+    return _view("Capacity", "capacity", [bank_capacity_card(), *cards, legend("capacity")])
 
 
 def pack_view(pack: DashboardPack, *, stale_after_s: int) -> Card:
@@ -470,8 +503,8 @@ def pack_view(pack: DashboardPack, *, stale_after_s: int) -> Card:
     cards: list[Card] = [
         {"type": "custom:bbc-pack-card", "pack": pack_config(pack, stale_after_s=stale_after_s),
          "navigate": False},
-        *history_cards(pack),
-        capacity_card(pack, navigate=False, stale_after_s=stale_after_s),
+        history_card(pack),
+        capacity_card(pack, navigate=False, stale_after_s=stale_after_s, detail=True),
         _markdown("### BMS settings and details"),
         status_card(pack),
         *settings_cards(pack),

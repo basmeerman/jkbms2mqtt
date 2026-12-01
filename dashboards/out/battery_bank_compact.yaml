@@ -91,6 +91,11 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
+          capacity_estimate: sensor.bms_1_capacity_estimate
+          usage_24h: sensor.bms_1_usage_24h
+          charged_energy: sensor.bms_1_charged_energy
+          discharged_energy: sensor.bms_1_discharged_energy
+          soh: sensor.bms_1_state_of_health
       - pack_id: p002
         name: BMS 2
         role: slave
@@ -160,6 +165,11 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
+          capacity_estimate: sensor.bms_2_capacity_estimate
+          usage_24h: sensor.bms_2_usage_24h
+          charged_energy: sensor.bms_2_charged_energy
+          discharged_energy: sensor.bms_2_discharged_energy
+          soh: sensor.bms_2_state_of_health
       - pack_id: p003
         name: BMS 3
         role: slave
@@ -229,6 +239,11 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
+          capacity_estimate: sensor.bms_3_capacity_estimate
+          usage_24h: sensor.bms_3_usage_24h
+          charged_energy: sensor.bms_3_charged_energy
+          discharged_energy: sensor.bms_3_discharged_energy
+          soh: sensor.bms_3_state_of_health
       - pack_id: p004
         name: BMS 4
         role: slave
@@ -298,6 +313,11 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
+          capacity_estimate: sensor.bms_4_capacity_estimate
+          usage_24h: sensor.bms_4_usage_24h
+          charged_energy: sensor.bms_4_charged_energy
+          discharged_energy: sensor.bms_4_discharged_energy
+          soh: sensor.bms_4_state_of_health
       - pack_id: p005
         name: BMS 5
         role: slave
@@ -367,6 +387,11 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
+          capacity_estimate: sensor.bms_5_capacity_estimate
+          usage_24h: sensor.bms_5_usage_24h
+          charged_energy: sensor.bms_5_charged_energy
+          discharged_energy: sensor.bms_5_discharged_energy
+          soh: sensor.bms_5_state_of_health
       - pack_id: p006
         name: BMS 6
         role: slave
@@ -436,6 +461,11 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
+          capacity_estimate: sensor.bms_6_capacity_estimate
+          usage_24h: sensor.bms_6_usage_24h
+          charged_energy: sensor.bms_6_charged_energy
+          discharged_energy: sensor.bms_6_discharged_energy
+          soh: sensor.bms_6_state_of_health
     - type: custom:bbc-legend-card
       variant: bank
 - title: Overview
@@ -515,6 +545,11 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
+          capacity_estimate: sensor.bms_1_capacity_estimate
+          usage_24h: sensor.bms_1_usage_24h
+          charged_energy: sensor.bms_1_charged_energy
+          discharged_energy: sensor.bms_1_discharged_energy
+          soh: sensor.bms_1_state_of_health
       - pack_id: p002
         name: BMS 2
         role: slave
@@ -584,6 +619,11 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
+          capacity_estimate: sensor.bms_2_capacity_estimate
+          usage_24h: sensor.bms_2_usage_24h
+          charged_energy: sensor.bms_2_charged_energy
+          discharged_energy: sensor.bms_2_discharged_energy
+          soh: sensor.bms_2_state_of_health
       - pack_id: p003
         name: BMS 3
         role: slave
@@ -653,6 +693,11 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
+          capacity_estimate: sensor.bms_3_capacity_estimate
+          usage_24h: sensor.bms_3_usage_24h
+          charged_energy: sensor.bms_3_charged_energy
+          discharged_energy: sensor.bms_3_discharged_energy
+          soh: sensor.bms_3_state_of_health
       - pack_id: p004
         name: BMS 4
         role: slave
@@ -722,6 +767,11 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
+          capacity_estimate: sensor.bms_4_capacity_estimate
+          usage_24h: sensor.bms_4_usage_24h
+          charged_energy: sensor.bms_4_charged_energy
+          discharged_energy: sensor.bms_4_discharged_energy
+          soh: sensor.bms_4_state_of_health
       - pack_id: p005
         name: BMS 5
         role: slave
@@ -791,6 +841,11 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
+          capacity_estimate: sensor.bms_5_capacity_estimate
+          usage_24h: sensor.bms_5_usage_24h
+          charged_energy: sensor.bms_5_charged_energy
+          discharged_energy: sensor.bms_5_discharged_energy
+          soh: sensor.bms_5_state_of_health
       - pack_id: p006
         name: BMS 6
         role: slave
@@ -860,6 +915,11 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
+          capacity_estimate: sensor.bms_6_capacity_estimate
+          usage_24h: sensor.bms_6_usage_24h
+          charged_energy: sensor.bms_6_charged_energy
+          discharged_energy: sensor.bms_6_discharged_energy
+          soh: sensor.bms_6_state_of_health
     - type: custom:bbc-legend-card
       variant: overview
 - title: Capacity
@@ -868,6 +928,13 @@ views:
   cards:
   - type: vertical-stack
     cards:
+    - type: custom:bbc-capacity-card
+      mode: bank
+      bank:
+        capacity_estimate: sensor.jkbms2mqtt_bank_capacity_estimate
+        usage_24h: sensor.jkbms2mqtt_bank_usage_24h
+        charged_energy: sensor.jkbms2mqtt_bank_charged_energy
+        discharged_energy: sensor.jkbms2mqtt_bank_discharged_energy
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p001
@@ -939,6 +1006,11 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
+          capacity_estimate: sensor.bms_1_capacity_estimate
+          usage_24h: sensor.bms_1_usage_24h
+          charged_energy: sensor.bms_1_charged_energy
+          discharged_energy: sensor.bms_1_discharged_energy
+          soh: sensor.bms_1_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1011,6 +1083,11 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
+          capacity_estimate: sensor.bms_2_capacity_estimate
+          usage_24h: sensor.bms_2_usage_24h
+          charged_energy: sensor.bms_2_charged_energy
+          discharged_energy: sensor.bms_2_discharged_energy
+          soh: sensor.bms_2_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1083,6 +1160,11 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
+          capacity_estimate: sensor.bms_3_capacity_estimate
+          usage_24h: sensor.bms_3_usage_24h
+          charged_energy: sensor.bms_3_charged_energy
+          discharged_energy: sensor.bms_3_discharged_energy
+          soh: sensor.bms_3_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1155,6 +1237,11 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
+          capacity_estimate: sensor.bms_4_capacity_estimate
+          usage_24h: sensor.bms_4_usage_24h
+          charged_energy: sensor.bms_4_charged_energy
+          discharged_energy: sensor.bms_4_discharged_energy
+          soh: sensor.bms_4_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1227,6 +1314,11 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
+          capacity_estimate: sensor.bms_5_capacity_estimate
+          usage_24h: sensor.bms_5_usage_24h
+          charged_energy: sensor.bms_5_charged_energy
+          discharged_energy: sensor.bms_5_discharged_energy
+          soh: sensor.bms_5_state_of_health
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1299,14 +1391,14 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
+          capacity_estimate: sensor.bms_6_capacity_estimate
+          usage_24h: sensor.bms_6_usage_24h
+          charged_energy: sensor.bms_6_charged_energy
+          discharged_energy: sensor.bms_6_discharged_energy
+          soh: sensor.bms_6_state_of_health
       navigate: true
     - type: custom:bbc-legend-card
       variant: capacity
-      fields:
-      - Estimated capacity
-      - Nominal capacity
-      - Remaining capacity
-      - BMS cycles
 - title: BMS 1
   path: pack-p001
   type: panel
@@ -1384,55 +1476,49 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
+          capacity_estimate: sensor.bms_1_capacity_estimate
+          usage_24h: sensor.bms_1_usage_24h
+          charged_energy: sensor.bms_1_charged_energy
+          discharged_energy: sensor.bms_1_discharged_energy
+          soh: sensor.bms_1_state_of_health
       navigate: false
-    - type: markdown
-      content: |
-        ### History
-        Last 24 hours. Older data can come from Home Assistant's aggregated hourly statistics, which do not show short current peaks. Missing history shows as a gap.
-    - type: history-graph
-      title: Current
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_1_total_current
-        name: Current
-    - type: history-graph
-      title: Voltage
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_1_total_voltage
-        name: Voltage
-    - type: history-graph
-      title: State of charge
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_1_state_of_charge
-        name: State of charge
-    - type: history-graph
-      title: Cell voltages
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_1_minimum_cell_voltage
-        name: Minimum cell voltage
-      - entity: sensor.bms_1_maximum_cell_voltage
-        name: Maximum cell voltage
-      - entity: sensor.bms_1_cell_voltage_delta
-        name: Cell voltage delta
-    - type: history-graph
-      title: Temperatures
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_1_probe_1_temperature
-        name: Probe 1 temperature
-      - entity: sensor.bms_1_probe_2_temperature
-        name: Probe 2 temperature
-      - entity: sensor.bms_1_probe_3_temperature
-        name: Probe 3 temperature
-      - entity: sensor.bms_1_probe_4_temperature
-        name: Probe 4 temperature
-      - entity: sensor.bms_1_probe_5_temperature
-        name: Probe 5 temperature
-      - entity: sensor.bms_1_mosfet_temperature
-        name: MOSFET temperature
+    - type: custom:bbc-history-card
+      title: History
+      groups:
+      - title: Current
+        entities:
+        - entity: sensor.bms_1_total_current
+          name: Current
+      - title: Voltage
+        entities:
+        - entity: sensor.bms_1_total_voltage
+          name: Voltage
+      - title: State of charge
+        entities:
+        - entity: sensor.bms_1_state_of_charge
+          name: State of charge
+      - title: Cell voltages
+        entities:
+        - entity: sensor.bms_1_minimum_cell_voltage
+          name: Minimum cell voltage
+        - entity: sensor.bms_1_maximum_cell_voltage
+          name: Maximum cell voltage
+        - entity: sensor.bms_1_cell_voltage_delta
+          name: Cell voltage delta
+      - title: Temperatures
+        entities:
+        - entity: sensor.bms_1_probe_1_temperature
+          name: Probe 1 temperature
+        - entity: sensor.bms_1_probe_2_temperature
+          name: Probe 2 temperature
+        - entity: sensor.bms_1_probe_3_temperature
+          name: Probe 3 temperature
+        - entity: sensor.bms_1_probe_4_temperature
+          name: Probe 4 temperature
+        - entity: sensor.bms_1_probe_5_temperature
+          name: Probe 5 temperature
+        - entity: sensor.bms_1_mosfet_temperature
+          name: MOSFET temperature
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p001
@@ -1504,7 +1590,13 @@ views:
           - sensor.bms_1_cell_14_resistance
           - sensor.bms_1_cell_15_resistance
           - sensor.bms_1_cell_16_resistance
+          capacity_estimate: sensor.bms_1_capacity_estimate
+          usage_24h: sensor.bms_1_usage_24h
+          charged_energy: sensor.bms_1_charged_energy
+          discharged_energy: sensor.bms_1_discharged_energy
+          soh: sensor.bms_1_state_of_health
       navigate: false
+      detail: true
     - type: markdown
       content: |
         ### BMS settings and details
@@ -2282,55 +2374,49 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
+          capacity_estimate: sensor.bms_2_capacity_estimate
+          usage_24h: sensor.bms_2_usage_24h
+          charged_energy: sensor.bms_2_charged_energy
+          discharged_energy: sensor.bms_2_discharged_energy
+          soh: sensor.bms_2_state_of_health
       navigate: false
-    - type: markdown
-      content: |
-        ### History
-        Last 24 hours. Older data can come from Home Assistant's aggregated hourly statistics, which do not show short current peaks. Missing history shows as a gap.
-    - type: history-graph
-      title: Current
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_2_total_current
-        name: Current
-    - type: history-graph
-      title: Voltage
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_2_total_voltage
-        name: Voltage
-    - type: history-graph
-      title: State of charge
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_2_state_of_charge
-        name: State of charge
-    - type: history-graph
-      title: Cell voltages
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_2_minimum_cell_voltage
-        name: Minimum cell voltage
-      - entity: sensor.bms_2_maximum_cell_voltage
-        name: Maximum cell voltage
-      - entity: sensor.bms_2_cell_voltage_delta
-        name: Cell voltage delta
-    - type: history-graph
-      title: Temperatures
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_2_probe_1_temperature
-        name: Probe 1 temperature
-      - entity: sensor.bms_2_probe_2_temperature
-        name: Probe 2 temperature
-      - entity: sensor.bms_2_probe_3_temperature
-        name: Probe 3 temperature
-      - entity: sensor.bms_2_probe_4_temperature
-        name: Probe 4 temperature
-      - entity: sensor.bms_2_probe_5_temperature
-        name: Probe 5 temperature
-      - entity: sensor.bms_2_mosfet_temperature
-        name: MOSFET temperature
+    - type: custom:bbc-history-card
+      title: History
+      groups:
+      - title: Current
+        entities:
+        - entity: sensor.bms_2_total_current
+          name: Current
+      - title: Voltage
+        entities:
+        - entity: sensor.bms_2_total_voltage
+          name: Voltage
+      - title: State of charge
+        entities:
+        - entity: sensor.bms_2_state_of_charge
+          name: State of charge
+      - title: Cell voltages
+        entities:
+        - entity: sensor.bms_2_minimum_cell_voltage
+          name: Minimum cell voltage
+        - entity: sensor.bms_2_maximum_cell_voltage
+          name: Maximum cell voltage
+        - entity: sensor.bms_2_cell_voltage_delta
+          name: Cell voltage delta
+      - title: Temperatures
+        entities:
+        - entity: sensor.bms_2_probe_1_temperature
+          name: Probe 1 temperature
+        - entity: sensor.bms_2_probe_2_temperature
+          name: Probe 2 temperature
+        - entity: sensor.bms_2_probe_3_temperature
+          name: Probe 3 temperature
+        - entity: sensor.bms_2_probe_4_temperature
+          name: Probe 4 temperature
+        - entity: sensor.bms_2_probe_5_temperature
+          name: Probe 5 temperature
+        - entity: sensor.bms_2_mosfet_temperature
+          name: MOSFET temperature
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p002
@@ -2402,7 +2488,13 @@ views:
           - sensor.bms_2_cell_14_resistance
           - sensor.bms_2_cell_15_resistance
           - sensor.bms_2_cell_16_resistance
+          capacity_estimate: sensor.bms_2_capacity_estimate
+          usage_24h: sensor.bms_2_usage_24h
+          charged_energy: sensor.bms_2_charged_energy
+          discharged_energy: sensor.bms_2_discharged_energy
+          soh: sensor.bms_2_state_of_health
       navigate: false
+      detail: true
     - type: markdown
       content: |
         ### BMS settings and details
@@ -3180,55 +3272,49 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
+          capacity_estimate: sensor.bms_3_capacity_estimate
+          usage_24h: sensor.bms_3_usage_24h
+          charged_energy: sensor.bms_3_charged_energy
+          discharged_energy: sensor.bms_3_discharged_energy
+          soh: sensor.bms_3_state_of_health
       navigate: false
-    - type: markdown
-      content: |
-        ### History
-        Last 24 hours. Older data can come from Home Assistant's aggregated hourly statistics, which do not show short current peaks. Missing history shows as a gap.
-    - type: history-graph
-      title: Current
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_3_total_current
-        name: Current
-    - type: history-graph
-      title: Voltage
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_3_total_voltage
-        name: Voltage
-    - type: history-graph
-      title: State of charge
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_3_state_of_charge
-        name: State of charge
-    - type: history-graph
-      title: Cell voltages
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_3_minimum_cell_voltage
-        name: Minimum cell voltage
-      - entity: sensor.bms_3_maximum_cell_voltage
-        name: Maximum cell voltage
-      - entity: sensor.bms_3_cell_voltage_delta
-        name: Cell voltage delta
-    - type: history-graph
-      title: Temperatures
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_3_probe_1_temperature
-        name: Probe 1 temperature
-      - entity: sensor.bms_3_probe_2_temperature
-        name: Probe 2 temperature
-      - entity: sensor.bms_3_probe_3_temperature
-        name: Probe 3 temperature
-      - entity: sensor.bms_3_probe_4_temperature
-        name: Probe 4 temperature
-      - entity: sensor.bms_3_probe_5_temperature
-        name: Probe 5 temperature
-      - entity: sensor.bms_3_mosfet_temperature
-        name: MOSFET temperature
+    - type: custom:bbc-history-card
+      title: History
+      groups:
+      - title: Current
+        entities:
+        - entity: sensor.bms_3_total_current
+          name: Current
+      - title: Voltage
+        entities:
+        - entity: sensor.bms_3_total_voltage
+          name: Voltage
+      - title: State of charge
+        entities:
+        - entity: sensor.bms_3_state_of_charge
+          name: State of charge
+      - title: Cell voltages
+        entities:
+        - entity: sensor.bms_3_minimum_cell_voltage
+          name: Minimum cell voltage
+        - entity: sensor.bms_3_maximum_cell_voltage
+          name: Maximum cell voltage
+        - entity: sensor.bms_3_cell_voltage_delta
+          name: Cell voltage delta
+      - title: Temperatures
+        entities:
+        - entity: sensor.bms_3_probe_1_temperature
+          name: Probe 1 temperature
+        - entity: sensor.bms_3_probe_2_temperature
+          name: Probe 2 temperature
+        - entity: sensor.bms_3_probe_3_temperature
+          name: Probe 3 temperature
+        - entity: sensor.bms_3_probe_4_temperature
+          name: Probe 4 temperature
+        - entity: sensor.bms_3_probe_5_temperature
+          name: Probe 5 temperature
+        - entity: sensor.bms_3_mosfet_temperature
+          name: MOSFET temperature
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p003
@@ -3300,7 +3386,13 @@ views:
           - sensor.bms_3_cell_14_resistance
           - sensor.bms_3_cell_15_resistance
           - sensor.bms_3_cell_16_resistance
+          capacity_estimate: sensor.bms_3_capacity_estimate
+          usage_24h: sensor.bms_3_usage_24h
+          charged_energy: sensor.bms_3_charged_energy
+          discharged_energy: sensor.bms_3_discharged_energy
+          soh: sensor.bms_3_state_of_health
       navigate: false
+      detail: true
     - type: markdown
       content: |
         ### BMS settings and details
@@ -4078,55 +4170,49 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
+          capacity_estimate: sensor.bms_4_capacity_estimate
+          usage_24h: sensor.bms_4_usage_24h
+          charged_energy: sensor.bms_4_charged_energy
+          discharged_energy: sensor.bms_4_discharged_energy
+          soh: sensor.bms_4_state_of_health
       navigate: false
-    - type: markdown
-      content: |
-        ### History
-        Last 24 hours. Older data can come from Home Assistant's aggregated hourly statistics, which do not show short current peaks. Missing history shows as a gap.
-    - type: history-graph
-      title: Current
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_4_total_current
-        name: Current
-    - type: history-graph
-      title: Voltage
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_4_total_voltage
-        name: Voltage
-    - type: history-graph
-      title: State of charge
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_4_state_of_charge
-        name: State of charge
-    - type: history-graph
-      title: Cell voltages
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_4_minimum_cell_voltage
-        name: Minimum cell voltage
-      - entity: sensor.bms_4_maximum_cell_voltage
-        name: Maximum cell voltage
-      - entity: sensor.bms_4_cell_voltage_delta
-        name: Cell voltage delta
-    - type: history-graph
-      title: Temperatures
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_4_probe_1_temperature
-        name: Probe 1 temperature
-      - entity: sensor.bms_4_probe_2_temperature
-        name: Probe 2 temperature
-      - entity: sensor.bms_4_probe_3_temperature
-        name: Probe 3 temperature
-      - entity: sensor.bms_4_probe_4_temperature
-        name: Probe 4 temperature
-      - entity: sensor.bms_4_probe_5_temperature
-        name: Probe 5 temperature
-      - entity: sensor.bms_4_mosfet_temperature
-        name: MOSFET temperature
+    - type: custom:bbc-history-card
+      title: History
+      groups:
+      - title: Current
+        entities:
+        - entity: sensor.bms_4_total_current
+          name: Current
+      - title: Voltage
+        entities:
+        - entity: sensor.bms_4_total_voltage
+          name: Voltage
+      - title: State of charge
+        entities:
+        - entity: sensor.bms_4_state_of_charge
+          name: State of charge
+      - title: Cell voltages
+        entities:
+        - entity: sensor.bms_4_minimum_cell_voltage
+          name: Minimum cell voltage
+        - entity: sensor.bms_4_maximum_cell_voltage
+          name: Maximum cell voltage
+        - entity: sensor.bms_4_cell_voltage_delta
+          name: Cell voltage delta
+      - title: Temperatures
+        entities:
+        - entity: sensor.bms_4_probe_1_temperature
+          name: Probe 1 temperature
+        - entity: sensor.bms_4_probe_2_temperature
+          name: Probe 2 temperature
+        - entity: sensor.bms_4_probe_3_temperature
+          name: Probe 3 temperature
+        - entity: sensor.bms_4_probe_4_temperature
+          name: Probe 4 temperature
+        - entity: sensor.bms_4_probe_5_temperature
+          name: Probe 5 temperature
+        - entity: sensor.bms_4_mosfet_temperature
+          name: MOSFET temperature
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p004
@@ -4198,7 +4284,13 @@ views:
           - sensor.bms_4_cell_14_resistance
           - sensor.bms_4_cell_15_resistance
           - sensor.bms_4_cell_16_resistance
+          capacity_estimate: sensor.bms_4_capacity_estimate
+          usage_24h: sensor.bms_4_usage_24h
+          charged_energy: sensor.bms_4_charged_energy
+          discharged_energy: sensor.bms_4_discharged_energy
+          soh: sensor.bms_4_state_of_health
       navigate: false
+      detail: true
     - type: markdown
       content: |
         ### BMS settings and details
@@ -4976,55 +5068,49 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
+          capacity_estimate: sensor.bms_5_capacity_estimate
+          usage_24h: sensor.bms_5_usage_24h
+          charged_energy: sensor.bms_5_charged_energy
+          discharged_energy: sensor.bms_5_discharged_energy
+          soh: sensor.bms_5_state_of_health
       navigate: false
-    - type: markdown
-      content: |
-        ### History
-        Last 24 hours. Older data can come from Home Assistant's aggregated hourly statistics, which do not show short current peaks. Missing history shows as a gap.
-    - type: history-graph
-      title: Current
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_5_total_current
-        name: Current
-    - type: history-graph
-      title: Voltage
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_5_total_voltage
-        name: Voltage
-    - type: history-graph
-      title: State of charge
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_5_state_of_charge
-        name: State of charge
-    - type: history-graph
-      title: Cell voltages
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_5_minimum_cell_voltage
-        name: Minimum cell voltage
-      - entity: sensor.bms_5_maximum_cell_voltage
-        name: Maximum cell voltage
-      - entity: sensor.bms_5_cell_voltage_delta
-        name: Cell voltage delta
-    - type: history-graph
-      title: Temperatures
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_5_probe_1_temperature
-        name: Probe 1 temperature
-      - entity: sensor.bms_5_probe_2_temperature
-        name: Probe 2 temperature
-      - entity: sensor.bms_5_probe_3_temperature
-        name: Probe 3 temperature
-      - entity: sensor.bms_5_probe_4_temperature
-        name: Probe 4 temperature
-      - entity: sensor.bms_5_probe_5_temperature
-        name: Probe 5 temperature
-      - entity: sensor.bms_5_mosfet_temperature
-        name: MOSFET temperature
+    - type: custom:bbc-history-card
+      title: History
+      groups:
+      - title: Current
+        entities:
+        - entity: sensor.bms_5_total_current
+          name: Current
+      - title: Voltage
+        entities:
+        - entity: sensor.bms_5_total_voltage
+          name: Voltage
+      - title: State of charge
+        entities:
+        - entity: sensor.bms_5_state_of_charge
+          name: State of charge
+      - title: Cell voltages
+        entities:
+        - entity: sensor.bms_5_minimum_cell_voltage
+          name: Minimum cell voltage
+        - entity: sensor.bms_5_maximum_cell_voltage
+          name: Maximum cell voltage
+        - entity: sensor.bms_5_cell_voltage_delta
+          name: Cell voltage delta
+      - title: Temperatures
+        entities:
+        - entity: sensor.bms_5_probe_1_temperature
+          name: Probe 1 temperature
+        - entity: sensor.bms_5_probe_2_temperature
+          name: Probe 2 temperature
+        - entity: sensor.bms_5_probe_3_temperature
+          name: Probe 3 temperature
+        - entity: sensor.bms_5_probe_4_temperature
+          name: Probe 4 temperature
+        - entity: sensor.bms_5_probe_5_temperature
+          name: Probe 5 temperature
+        - entity: sensor.bms_5_mosfet_temperature
+          name: MOSFET temperature
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p005
@@ -5096,7 +5182,13 @@ views:
           - sensor.bms_5_cell_14_resistance
           - sensor.bms_5_cell_15_resistance
           - sensor.bms_5_cell_16_resistance
+          capacity_estimate: sensor.bms_5_capacity_estimate
+          usage_24h: sensor.bms_5_usage_24h
+          charged_energy: sensor.bms_5_charged_energy
+          discharged_energy: sensor.bms_5_discharged_energy
+          soh: sensor.bms_5_state_of_health
       navigate: false
+      detail: true
     - type: markdown
       content: |
         ### BMS settings and details
@@ -5874,55 +5966,49 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
+          capacity_estimate: sensor.bms_6_capacity_estimate
+          usage_24h: sensor.bms_6_usage_24h
+          charged_energy: sensor.bms_6_charged_energy
+          discharged_energy: sensor.bms_6_discharged_energy
+          soh: sensor.bms_6_state_of_health
       navigate: false
-    - type: markdown
-      content: |
-        ### History
-        Last 24 hours. Older data can come from Home Assistant's aggregated hourly statistics, which do not show short current peaks. Missing history shows as a gap.
-    - type: history-graph
-      title: Current
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_6_total_current
-        name: Current
-    - type: history-graph
-      title: Voltage
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_6_total_voltage
-        name: Voltage
-    - type: history-graph
-      title: State of charge
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_6_state_of_charge
-        name: State of charge
-    - type: history-graph
-      title: Cell voltages
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_6_minimum_cell_voltage
-        name: Minimum cell voltage
-      - entity: sensor.bms_6_maximum_cell_voltage
-        name: Maximum cell voltage
-      - entity: sensor.bms_6_cell_voltage_delta
-        name: Cell voltage delta
-    - type: history-graph
-      title: Temperatures
-      hours_to_show: 24
-      entities:
-      - entity: sensor.bms_6_probe_1_temperature
-        name: Probe 1 temperature
-      - entity: sensor.bms_6_probe_2_temperature
-        name: Probe 2 temperature
-      - entity: sensor.bms_6_probe_3_temperature
-        name: Probe 3 temperature
-      - entity: sensor.bms_6_probe_4_temperature
-        name: Probe 4 temperature
-      - entity: sensor.bms_6_probe_5_temperature
-        name: Probe 5 temperature
-      - entity: sensor.bms_6_mosfet_temperature
-        name: MOSFET temperature
+    - type: custom:bbc-history-card
+      title: History
+      groups:
+      - title: Current
+        entities:
+        - entity: sensor.bms_6_total_current
+          name: Current
+      - title: Voltage
+        entities:
+        - entity: sensor.bms_6_total_voltage
+          name: Voltage
+      - title: State of charge
+        entities:
+        - entity: sensor.bms_6_state_of_charge
+          name: State of charge
+      - title: Cell voltages
+        entities:
+        - entity: sensor.bms_6_minimum_cell_voltage
+          name: Minimum cell voltage
+        - entity: sensor.bms_6_maximum_cell_voltage
+          name: Maximum cell voltage
+        - entity: sensor.bms_6_cell_voltage_delta
+          name: Cell voltage delta
+      - title: Temperatures
+        entities:
+        - entity: sensor.bms_6_probe_1_temperature
+          name: Probe 1 temperature
+        - entity: sensor.bms_6_probe_2_temperature
+          name: Probe 2 temperature
+        - entity: sensor.bms_6_probe_3_temperature
+          name: Probe 3 temperature
+        - entity: sensor.bms_6_probe_4_temperature
+          name: Probe 4 temperature
+        - entity: sensor.bms_6_probe_5_temperature
+          name: Probe 5 temperature
+        - entity: sensor.bms_6_mosfet_temperature
+          name: MOSFET temperature
     - type: custom:bbc-capacity-card
       pack:
         pack_id: p006
@@ -5994,7 +6080,13 @@ views:
           - sensor.bms_6_cell_14_resistance
           - sensor.bms_6_cell_15_resistance
           - sensor.bms_6_cell_16_resistance
+          capacity_estimate: sensor.bms_6_capacity_estimate
+          usage_24h: sensor.bms_6_usage_24h
+          charged_energy: sensor.bms_6_charged_energy
+          discharged_energy: sensor.bms_6_discharged_energy
+          soh: sensor.bms_6_state_of_health
       navigate: false
+      detail: true
     - type: markdown
       content: |
         ### BMS settings and details

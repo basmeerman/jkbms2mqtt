@@ -26,9 +26,13 @@ The Battery Bank Compact dashboard (``dashboard_bbc``) is checked the same
 way, per pack and for every entity id anywhere in its YAML tree: each pack-
 device id must name an entity the bridge publishes for that pack, each
 bridge-device id (``*.jkbms2mqtt_*``) one of the bridge's own entities (mode,
-write tiers, bank sensors), every verified pack entity must appear on every
-pack page, and DC power must not appear at all (spec UI-01). It is generated
-for packs at addresses 0..6, so BMS_0 is covered (DISC-02).
+write tiers, bank sensors, bank usage and capacity), every verified pack entity
+and every per-pack usage/capacity entity (contract C8) must appear on every pack
+page, every bank usage/capacity entity on the Capacity page, and DC power must
+not appear at all (spec UI-01). It is generated for packs at addresses 0..6, so
+BMS_0 is covered (DISC-02). The C8 entities come from the publisher's own table
+(``jkbms2mqtt.usage_entities``), named the way Home Assistant names them: device
+name + discovery name, slugified.
 
 Exit code 0 = in sync, 1 = drift (prints the offending entities).
 """
@@ -59,6 +63,7 @@ from jkbms2mqtt.entities import (
 )
 from jkbms2mqtt.protocol.jk_settings import Encoding
 from jkbms2mqtt.settings_meta import UI_EXCLUDED_KEYS
+from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES
 
 HERE = Path(__file__).parent
 # Cell count the committed sample is generated with (see the header of the YAML).
@@ -67,6 +72,13 @@ CELLS = 16
 # Empty today — every verified entity is surfaced. Add "(domain, object_id)"
 # tuples here (with a reason) to consciously exclude one.
 ALLOW_MISSING: set[tuple[str, str]] = set()
+# Published per-pack entities the Battery Bank Compact pack page intentionally
+# leaves out: the lifetime Ah counters. Spec §5 shows energy in kWh and Ah only
+# for separately named BMS capacity data; the kWh twins are on the page.
+BBC_ALLOW_MISSING: set[tuple[str, str]] = {
+    ("sensor", "charged_capacity"),
+    ("sensor", "discharged_capacity"),
+}
 
 _DOMAINS = "sensor|binary_sensor|number|switch"
 # A pack-device entity id: <domain>.bms_<address>_<slug>.
@@ -74,8 +86,13 @@ _REF = re.compile(rf"\b({_DOMAINS})\.bms_(\d+)_([a-z0-9_]+)")
 _ENTITY_ID = re.compile(rf"^({_DOMAINS})\.[a-z0-9_]+$")
 # Addresses the Battery Bank Compact check generates (BMS_0 included).
 BBC_IDS = tuple(range(0, 7))
-# entity-id slug -> object_id, the reverse of the generator's slug table.
+# entity-id slug -> object_id, the reverse of the generator's slug table, plus
+# the usage/capacity sensors (contract C8), named from their discovery names.
+_USAGE_BY_SLUG = {generate._ha_slugify(e.name): e.object_id for e in PACK_USAGE_ENTITIES}
 _BY_SLUG = {slug: object_id for object_id, slug in generate.SLUG.items()}
+if set(_USAGE_BY_SLUG) & set(_BY_SLUG):
+    raise SystemExit("a usage entity slug collides with a pack entity slug")
+_BY_SLUG.update(_USAGE_BY_SLUG)
 
 
 def bridge_entities() -> set[tuple[str, str]]:
@@ -128,6 +145,17 @@ def dashboard_entities() -> set[tuple[str, str]]:
     return out
 
 
+def pack_usage_entities() -> set[tuple[str, str]]:
+    """The (domain, object_id) set ``usage_mqtt`` publishes on every pack device (C8)."""
+    return {("sensor", e.object_id) for e in PACK_USAGE_ENTITIES}
+
+
+def bank_usage_entities() -> set[str]:
+    """Entity ids of the bank usage/capacity sensors on the bridge device (C8)."""
+    slug = generate._ha_slugify
+    return {f"sensor.{BRIDGE_DEVICE_NAME}_{slug(e.name)}" for e in BANK_USAGE_ENTITIES}
+
+
 def unverified_twins() -> set[tuple[str, str]]:
     """Read-only twins of the unverified packed-bit switches.
 
@@ -138,11 +166,12 @@ def unverified_twins() -> set[tuple[str, str]]:
 
 
 def bridge_device_entities() -> set[str]:
-    """Entity ids on the bridge's own device: mode, write tiers, bank sensors."""
+    """Entity ids on the bridge's own device: mode, write tiers, bank sensors (C3, C8)."""
     slug = generate._ha_slugify
     out = {f"sensor.{BRIDGE_DEVICE_NAME}_{slug(BRIDGE_MODE_NAME)}"}
     out |= {f"binary_sensor.{BRIDGE_DEVICE_NAME}_{slug(t.name)}" for t in BRIDGE_TIER_SENSORS}
     out |= {f"sensor.{BRIDGE_DEVICE_NAME}_{slug(e.name)}" for e in BANK_ENTITIES}
+    out |= bank_usage_entities()
     return out
 
 
@@ -160,7 +189,8 @@ def _entity_ids(node: object) -> set[str]:
 def _check_bbc() -> bool:
     packs = dashboard_bbc.packs_from_ids(BBC_IDS, CELLS)
     tree = dashboard_bbc.build_bbc(packs)
-    known = bridge_entities() | unverified_twins()
+    published = bridge_entities() | pack_usage_entities()
+    known = published | unverified_twins()
     excluded = {(d, o) for d, o in bridge_entities() if o in UI_EXCLUDED_KEYS}
     bridge_ids = bridge_device_entities()
     problems: list[str] = []
@@ -180,12 +210,16 @@ def _check_bbc() -> bool:
         elif ref not in known:
             problems.append(f"    - {eid} — on the dashboard, not published")
 
+    on_capacity = _entity_ids(tree["views"][2])
+    for eid in sorted(bank_usage_entities() - on_capacity):
+        problems.append(f"    + {eid} — published, not on the Capacity page")
+
     for pack, view in zip(packs, tree["views"][3:], strict=True):
         shown = {
             (m.group(1), _BY_SLUG.get(m.group(3), m.group(3)))
             for eid in _entity_ids(view) if (m := _REF.fullmatch(eid)) and m.group(2) == str(pack.bus_address)
         }
-        for domain, oid in sorted(bridge_entities() - excluded - ALLOW_MISSING - shown):
+        for domain, oid in sorted(published - excluded - ALLOW_MISSING - BBC_ALLOW_MISSING - shown):
             problems.append(f"    + {domain}.<bms>_{oid} — published, not on page {view['path']}")
 
     if not problems:

@@ -868,7 +868,11 @@ def _alarming_bms(ids: list[int]) -> _Block:
 
 
 def aggregates_package(ids: list[int], *, strict: bool = True) -> dict:
-    """Bank template sensors over ``ids``.
+    """Bank template sensors over ``ids`` — deprecated since 3.0 (``PACKAGE_DEPRECATION``).
+
+    Recorder options are deliberately not set here: a YAML ``recorder: exclude``
+    can only drop whole entities, and spec §12 forbids changing the user's
+    global recorder exclusions silently. DOCS.md offers an opt-in snippet.
 
     ``strict`` (``bank_completeness: strict``): a total is unavailable unless
     every pack reports, and the alarm sensor is unavailable — not "off" — when
@@ -1081,6 +1085,16 @@ def _header(ids: list[int], cells: dict[int, int]) -> str:
     )
 
 
+# Top of the aggregates package (decision B5, contract C3): the add-on computes
+# the bank figures itself since 3.0; these template sensors stay one release.
+PACKAGE_DEPRECATION = (
+    "# DEPRECATED since 3.0.0: these template sensors are superseded by the bank sensors the\n"
+    "# add-on publishes on its own device (sensor.jkbms2mqtt_bank_*, see DOCS.md \"Measured usage\n"
+    "# and capacity estimate\"). They still work in 3.x and will be removed in a later release.\n"
+    "# This package sets no recorder options; see DOCS.md for an optional recorder exclude.\n"
+)
+
+
 def write_files(
     *,
     ids: list[int],
@@ -1095,7 +1109,7 @@ def write_files(
     dashboard_path.parent.mkdir(parents=True, exist_ok=True)
     dashboard_path.write_text(header + dump_yaml(build_dashboard(ids, cells)))
     package_path.parent.mkdir(parents=True, exist_ok=True)
-    package_path.write_text(header + dump_yaml(aggregates_package(ids, strict=strict)))
+    package_path.write_text(header + PACKAGE_DEPRECATION + dump_yaml(aggregates_package(ids, strict=strict)))
     if verify_path is not None:
         verify_path.parent.mkdir(parents=True, exist_ok=True)
         verify_path.write_text(verify_template(ids, cells))

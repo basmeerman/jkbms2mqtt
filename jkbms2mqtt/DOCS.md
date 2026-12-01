@@ -226,7 +226,14 @@ inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
   folder. Other resources are never changed. This uses the Home Assistant API
   access the add-on asks for (`homeassistant_api`).
 - Writes `<config>/jkbms2mqtt/battery_bank_compact.yaml`, the dashboard
-  itself, and rewrites it when a pack is added or archived.
+  itself, and rewrites it about five seconds after the pack catalog changes
+  (a pack added, renamed, archived, replaced or moved; its cell count or
+  nominal capacity first read). An unchanged dashboard is not rewritten; the
+  file it replaces is kept as `battery_bank_compact.yaml.prev`. Refresh the
+  browser to see a change.
+
+All of this follows `install_dashboard`; with `install_dashboard: false` the
+add-on writes neither dashboard nor the module.
 
 ### One-time steps
 
@@ -503,6 +510,26 @@ the packs whose data is current: a missing pack makes a bank total unknown and
 shows the subtotal with `5/6`-style coverage. These replace the template
 sensors of the generated `jkbms_aggregates.yaml` package, which still works in
 3.0 but is deprecated and will be removed in a later release.
+
+**Recorder (optional).** The `capacity_estimate` sensors carry their run list
+and trend as attributes (bounded, under 12 kB; they change only when a result
+changes). The dashboard reads them from the current state, never from the
+recorder, and these sensors keep no long-term statistics. The add-on does not
+change your recorder settings: Home Assistant's `recorder: exclude:` can only
+leave out whole entities, not single attributes, and your recorder setup is
+yours. To keep these attributes out of the database, add this to the
+`recorder:` block of `configuration.yaml` yourself (merge it with an
+existing `exclude:`) and restart Home Assistant. Their state history is then
+not recorded either; the dashboard does not need it.
+
+```yaml
+recorder:
+  exclude:
+    entities:
+      - sensor.jkbms2mqtt_bank_capacity_estimate
+    entity_globs:
+      - sensor.bms_*_capacity_estimate
+```
 
 **Capacity estimate.** The add-on watches natural discharges; it never starts
 one. A run starts at a state of charge of at least `start_soc_min` (default

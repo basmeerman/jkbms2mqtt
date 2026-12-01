@@ -35,14 +35,16 @@ from zoneinfo import ZoneInfo
 from aiomqtt import Client as MqttClient
 from aiomqtt import Will
 
-from jkbms2mqtt import dashboard
+from jkbms2mqtt import __version__, dashboard
 from jkbms2mqtt.bank_mqtt import BankPublisher, LiveTracker
 from jkbms2mqtt.bms_runner import BmsRunner
 from jkbms2mqtt.capacity import profile_for
 from jkbms2mqtt.catalog import Catalog, CatalogEvent
 from jkbms2mqtt.catalog_mqtt import CATALOG_SET_TOPIC, CatalogPublisher
 from jkbms2mqtt.config import Settings, load_settings
+from jkbms2mqtt.dashboard_sync import DashboardSync, Debouncer
 from jkbms2mqtt.entities import writable_by_command_topic_suffix
+from jkbms2mqtt.frontend_install import install_frontend
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
     bridge_discovery_messages,
@@ -68,6 +70,10 @@ logger = logging.getLogger(__name__)
 # Home Assistant's config dir, mounted into the add-on via the
 # `homeassistant_config` map in config.yaml.
 HA_CONFIG_DIR = Path("/homeassistant")
+# The add-on's persistent storage (frontend install state lives here).
+DATA_DIR = Path("/data")
+# How often the Battery Bank Compact dashboard checks for a settled catalog change.
+DASHBOARD_CHECK_S = 1.0
 
 
 def configure_logging(settings: Settings) -> None:
@@ -699,9 +705,15 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
     tz = await asyncio.to_thread(default_time_zone)
     pipelines = await start_pipelines(settings, catalog, writer, tz=tz, now=datetime.now(UTC))
     store_task = None if writer is None else asyncio.create_task(_store_loop(catalog, writer))
+    bbc_task = (
+        asyncio.create_task(_battery_bank_compact(settings, catalog))
+        if settings.install_dashboard else None
+    )
     try:
         await _run_mode(settings, shutdown_event, catalog, pipelines)
     finally:
+        if bbc_task is not None:
+            bbc_task.cancel()
         pipelines.close()
         if store_task is not None and writer is not None:
             store_task.cancel()
@@ -778,6 +790,43 @@ def _install_dashboard(  # pragma: no cover - add-on glue
         dash_path,
         pkg_path,
     )
+
+
+def _sync_bbc(sync: DashboardSync, *, force: bool = False) -> None:  # pragma: no cover - add-on glue
+    """One (debounced) Battery Bank Compact regeneration; failures are logged, never fatal."""
+    try:
+        written = sync.sync() if force else sync.step()
+    except OSError as exc:
+        logger.warning("battery bank compact: could not write the dashboard: %s", exc)
+        return
+    if written:
+        logger.info(
+            "battery bank compact: dashboard %s is up to date with the pack catalog",
+            sync.config_dir / "jkbms2mqtt" / "battery_bank_compact.yaml",
+        )
+
+
+async def _battery_bank_compact(  # pragma: no cover - add-on glue
+    settings: Settings, catalog: Catalog, config_dir: Path = HA_CONFIG_DIR
+) -> None:
+    """Battery Bank Compact: install the frontend module once, then keep the
+    dashboard in step with the catalog (regenerated on structure changes,
+    debounced). Runs beside the bridge, so a slow Home Assistant API never
+    delays monitoring; ``install_frontend`` logs and never raises.
+    """
+    sync = DashboardSync(
+        catalog=catalog, config_dir=config_dir, debouncer=Debouncer(clock=time.monotonic),
+        stale_after_s=round(settings.stale_after_s),
+    )
+    detach = sync.attach()
+    try:
+        _sync_bbc(sync, force=True)
+        await install_frontend(config_dir, DATA_DIR, __version__)
+        while True:
+            await asyncio.sleep(DASHBOARD_CHECK_S)
+            _sync_bbc(sync)
+    finally:
+        detach()
 
 
 def main() -> None:  # pragma: no cover - entrypoint

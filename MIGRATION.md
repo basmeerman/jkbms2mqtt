@@ -4,6 +4,54 @@ This document describes the MQTT topic naming convention used by `jkbms2mqtt`
 and the write-tier safety policy. It is also the reference for anyone porting
 dashboards or automations from another JK-BMS-to-MQTT solution.
 
+## 2.6 → 3.0
+
+3.0.0 is a major release: availability in active polling changes, and the
+add-on asks for new permissions. Nothing needs to be done by hand for the
+bridge itself; the new dashboard has a one-time step.
+
+- **Active polling: availability follows freshness.** Before 3.0 every pack
+  was always `online` in active polling. Now a pack is available only while its
+  data is current: it starts unavailable until its first good read, and goes
+  unavailable after `stale_after_s` or three poll cycles without a good read,
+  whichever is longer. Its **controls follow it**, so a setting cannot be
+  changed on a pack whose data is not current. Automations that expected a
+  silent pack's entities to keep their last value must handle `unavailable`.
+- **New bank sensors on the bridge device** (`jkbms2mqtt`), computed by the
+  add-on from the packs whose data is current:
+  `sensor.jkbms2mqtt_bank_state_of_charge`, `_bank_current`, `_bank_voltage`,
+  `_bank_soc_spread`, `_bank_max_cell_delta`, `_bank_max_temperature`,
+  `_bank_nominal_energy`, `_bank_packs_current`, `_bank_alarm_packs`,
+  `_bank_direction`; usage and capacity: `_bank_charged_energy`,
+  `_bank_discharged_energy`, `_bank_usage_24h`, `_bank_capacity_estimate`.
+  Per pack: `sensor.bms_<n>_charged_energy` / `_discharged_energy` (kWh),
+  `_charged_capacity` / `_discharged_capacity` (Ah), `_usage_24h` and
+  `_capacity_estimate`. Also `sensor.jkbms2mqtt_catalog` plus Archive /
+  Unarchive buttons per pack (the new pack catalog, see the manual).
+- **New options group `capacity_profile`** (`start_soc_min` 95,
+  `end_soc_max` 15, `min_drop_pp` 80): the criteria a natural discharge must
+  meet to count as a capacity run. The defaults need no change; see the
+  manual, *Measured usage and capacity estimate*, before lowering them.
+- **Permissions prompt.** The add-on now asks for `homeassistant_api` (to
+  register the dashboard's Lovelace resource) and maps `addon_config` (a daily
+  database snapshot that survives an uninstall). Home Assistant asks you to
+  accept the changed permissions when updating.
+- **New dashboard, alongside the old one.** *Battery Bank Compact* is written
+  to `<config>/jkbms2mqtt/battery_bank_compact.yaml` and its cards are
+  installed in `<config>/www/jkbms2mqtt/` — no HACS cards needed. Add its
+  `lovelace: dashboards:` block once (manual, *Battery Bank Compact
+  dashboard*). The existing JK-BMS dashboard (`dashboard.yaml`) keeps being
+  written and keeps working; keep both as long as you like.
+- **Legacy template package deprecated.** The template sensors in
+  `packages/jkbms_aggregates.yaml` (`JKBMS Bank Total Current`, …) still work
+  in 3.x, but are superseded by the bank sensors above and will be removed in
+  a later release. Move automations to `sensor.jkbms2mqtt_bank_*`.
+- **Data storage and backup.** The catalog, measured energy and capacity runs
+  live in `/data/bbc.sqlite3`. Home Assistant backups include one consistent
+  snapshot of it (made by `backup_pre`, without stopping the add-on); a daily
+  copy also goes to the add-on's config folder. Going back to 2.6 ignores the
+  database; see the manual, *Data storage, backup and restore*.
+
 ## Upgrading to 2.6.0
 
 - **Options are grouped** (Connection, BMS bus, Active polling, Passive
