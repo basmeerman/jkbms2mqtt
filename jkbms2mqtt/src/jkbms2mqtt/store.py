@@ -27,13 +27,13 @@ import contextlib
 import logging
 import sqlite3
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum, unique
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 from jkbms2mqtt.catalog import Binding, CatalogState, PackRecord
 from jkbms2mqtt.energy import EnergyTotals
@@ -198,6 +198,30 @@ class StorePaths:
         return (Path(f"{self.live}-wal"), Path(f"{self.live}-shm"))
 
 
+def day_key(day: date) -> str:
+    """``day_agg.day``: the local calendar day, ``YYYY-MM-DD``."""
+    return day.isoformat()
+
+
+def month_key(day: date) -> str:
+    """``month_agg.month``: the local calendar month of ``day``, ``YYYY-MM``."""
+    return day.strftime("%Y-%m")
+
+
+AggKind = Literal["day", "month"]
+_AGG_TABLES: Final[Mapping[str, tuple[str, str]]] = {
+    "day": ("day_agg", "day"), "month": ("month_agg", "month")}
+# Minute, day and month rows only ever grow: every writer (live checkpoints, history
+# import) adds to what is stored, so neither can overwrite the other's usage.
+_ADD: Final = (
+    "charged_ah=charged_ah+excluded.charged_ah, "
+    "discharged_ah=discharged_ah+excluded.discharged_ah, "
+    "charged_kwh=charged_kwh+excluded.charged_kwh, "
+    "discharged_kwh=discharged_kwh+excluded.discharged_kwh, "
+    "covered_s=covered_s+excluded.covered_s"
+)
+
+
 def _iso(when: datetime | None) -> str | None:
     return None if when is None else when.astimezone(UTC).isoformat()
 
@@ -341,9 +365,10 @@ class UsageBatch:
 
 @dataclass(frozen=True)
 class RunRow:
-    """A capacity run (accepted or rejected); ``details`` is the full result as JSON."""
+    """A capacity run (accepted or rejected); ``details`` is the full result as JSON
+    (``usage.run_row``). ``run_id`` ``None``: the store assigns it."""
 
-    run_id: int
+    run_id: int | None
     pack_id: str
     profile: str
     accepted: bool
@@ -352,13 +377,27 @@ class RunRow:
     end_utc: datetime
     soc_start_pct: float
     soc_end_pct: float
-    energy_kwh: float           # net discharged
-    charge_ah: float            # charged within the run
+    energy_kwh: float           # net discharged kWh
+    charge_ah: float            # Ah charged within the run
     estimate_kwh: float | None
     coverage: float | None
     segment_id: int | None
     details: str
     created_utc: datetime
+    import_id: int | None = None   # set for a run from a history import
+
+
+@dataclass(frozen=True)
+class ImportRow:
+    """Provenance of one history import (``imports``); ``details`` is JSON."""
+
+    source: str
+    created_utc: datetime
+    pack_id: str
+    period_start_utc: datetime
+    period_end_utc: datetime
+    status: str
+    details: str
 
 
 @dataclass(frozen=True)
@@ -530,6 +569,17 @@ class Store:
 
     # -- usage and capacity (usage.py) ----------------------------------------------
 
+    @contextlib.contextmanager
+    def transaction(self) -> Iterator[None]:
+        """One write transaction; rolled back when the block raises."""
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+
     def save_usage(self, batch: UsageBatch) -> None:
         """One closed-minute checkpoint, in one transaction (PLAN §8).
 
@@ -537,8 +587,7 @@ class Store:
         *added* to what is stored, so a partial minute written at shutdown and
         the rest of it after the restart never count anything twice.
         """
-        self.conn.execute("BEGIN IMMEDIATE")
-        try:
+        with self.transaction():
             self.conn.executemany(
                 "INSERT INTO counters (pack_id, monitoring_start_utc, charged_ah, discharged_ah, "
                 "charged_kwh, discharged_kwh, covered_s, gap_s, checkpoint_utc) "
@@ -553,28 +602,14 @@ class Store:
                     for c in batch.counters
                 ],
             )
-            add = (
-                "charged_ah=charged_ah+excluded.charged_ah, "
-                "discharged_ah=discharged_ah+excluded.discharged_ah, "
-                "charged_kwh=charged_kwh+excluded.charged_kwh, "
-                "discharged_kwh=discharged_kwh+excluded.discharged_kwh, "
-                "covered_s=covered_s+excluded.covered_s"
-            )
             self.conn.executemany(
                 "INSERT INTO minute_agg (pack_id, minute_utc, charged_ah, discharged_ah, charged_kwh, "
                 f"discharged_kwh, covered_s) VALUES (?,?,?,?,?,?,?) "
-                f"ON CONFLICT(pack_id, minute_utc) DO UPDATE SET {add}",
+                f"ON CONFLICT(pack_id, minute_utc) DO UPDATE SET {_ADD}",
                 [(r.pack_id, r.key, *_energy(r.totals), r.totals.covered_s) for r in batch.minutes],
             )
-            for table, column, rows in (("day_agg", "day", batch.days),
-                                        ("month_agg", "month", batch.months)):
-                self.conn.executemany(
-                    f"INSERT INTO {table} (pack_id, {column}, tz, charged_ah, discharged_ah, "
-                    f"charged_kwh, discharged_kwh, covered_s) VALUES (?,?,?,?,?,?,?,?) "
-                    f"ON CONFLICT(pack_id, {column}) DO UPDATE SET {add}",
-                    [(r.pack_id, r.key, batch.tz, *_energy(r.totals), r.totals.covered_s)
-                     for r in rows],
-                )
+            self.add_aggregates("day", batch.tz, batch.days)
+            self.add_aggregates("month", batch.tz, batch.months)
             self.conn.executemany(
                 "INSERT INTO gaps (pack_id, start_utc, end_utc, reason) VALUES (?,?,?,?)",
                 [(g.pack_id, _iso(g.start_utc), _iso(g.end_utc), g.reason) for g in batch.gaps],
@@ -585,10 +620,31 @@ class Store:
                 self.conn.execute(
                     "DELETE FROM minute_agg WHERE minute_utc < ?", (_iso(batch.purge_minutes_before),)
                 )
-        except BaseException:
-            self.conn.execute("ROLLBACK")
-            raise
-        self.conn.execute("COMMIT")
+
+    def add_aggregates(self, kind: AggKind, tz: str, rows: Sequence[AggRow], *, source: str = "live") -> None:
+        """Add ``rows`` (keys from ``day_key`` / ``month_key``) to the day or month table.
+
+        Additive for every writer: a row that exists keeps its ``source`` and grows.
+        """
+        table, column = _AGG_TABLES[kind]
+        self.conn.executemany(
+            f"INSERT INTO {table} (pack_id, {column}, tz, charged_ah, discharged_ah, charged_kwh, "
+            f"discharged_kwh, covered_s, source) VALUES (?,?,?,?,?,?,?,?,?) "
+            f"ON CONFLICT(pack_id, {column}) DO UPDATE SET {_ADD}",
+            [(r.pack_id, r.key, tz, *_energy(r.totals), r.totals.covered_s, source) for r in rows],
+        )
+
+    def load_aggregates(self, kind: AggKind, pack_id: str) -> list[tuple[AggRow, str]]:
+        """``(row, source)`` of one pack's day or month rows, oldest first."""
+        table, column = _AGG_TABLES[kind]
+        return [
+            (AggRow(pack_id, r[0], EnergyTotals(r[1], r[2], r[3], r[4], r[5])), str(r[6]))
+            for r in self.conn.execute(
+                f"SELECT {column}, charged_ah, discharged_ah, charged_kwh, discharged_kwh, covered_s, "
+                f"source FROM {table} WHERE pack_id = ? ORDER BY {column}",
+                (pack_id,),
+            )
+        ]
 
     def load_counters(self) -> dict[str, CounterRow]:
         return {
@@ -613,31 +669,52 @@ class Store:
             )
         ]
 
-    def insert_run(self, run: RunRow) -> None:
-        self.conn.execute(
+    def first_minute(self, pack_id: str) -> datetime | None:
+        """The oldest minute row of ``pack_id`` still stored."""
+        (first,) = self.conn.execute(
+            "SELECT min(minute_utc) FROM minute_agg WHERE pack_id = ?", (pack_id,)
+        ).fetchone()
+        return _dt(first)
+
+    def insert_run(self, run: RunRow) -> int:
+        """Store a run; returns its ``run_id`` (assigned here when ``run.run_id`` is ``None``)."""
+        cur = self.conn.execute(
             "INSERT INTO runs (run_id, pack_id, profile, status, reason, direction, start_utc, "
             "end_utc, soc_start_pct, soc_end_pct, energy_kwh, charge_ah, estimate_kwh, coverage, "
-            "segment_id, details, created_utc) VALUES (?,?,?,?,?,'discharge',?,?,?,?,?,?,?,?,?,?,?)",
+            "segment_id, import_id, details, created_utc) "
+            "VALUES (?,?,?,?,?,'discharge',?,?,?,?,?,?,?,?,?,?,?,?)",
             (run.run_id, run.pack_id, run.profile, "accepted" if run.accepted else "rejected",
              run.reason, _iso(run.start_utc), _iso(run.end_utc), run.soc_start_pct, run.soc_end_pct,
              run.energy_kwh, run.charge_ah, run.estimate_kwh, run.coverage, run.segment_id,
-             run.details, _iso(run.created_utc)),
+             run.import_id, run.details, _iso(run.created_utc)),
         )
+        return int(cur.lastrowid or 0)
+
+    def insert_import(self, row: ImportRow) -> int:
+        """Record a history import; returns its ``import_id``."""
+        cur = self.conn.execute(
+            "INSERT INTO imports (source, created_utc, pack_id, period_start_utc, period_end_utc, "
+            "status, details) VALUES (?,?,?,?,?,?,?)",
+            (row.source, _iso(row.created_utc), row.pack_id, _iso(row.period_start_utc),
+             _iso(row.period_end_utc), row.status, row.details),
+        )
+        return int(cur.lastrowid or 0)
 
     def load_runs(self) -> list[RunRow]:
-        """Every capacity run, oldest first; the full result is in ``details``."""
+        """Every capacity run in ``run_id`` order (an imported run can be older than live
+        runs stored before it); the full result is in ``details``."""
         return [
             RunRow(
                 run_id=r[0], pack_id=r[1], profile=r[2], accepted=r[3] == "accepted", reason=r[4],
                 start_utc=datetime.fromisoformat(r[5]), end_utc=datetime.fromisoformat(r[6]),
                 soc_start_pct=r[7], soc_end_pct=r[8], energy_kwh=r[9], charge_ah=r[10],
                 estimate_kwh=r[11], coverage=r[12], segment_id=r[13], details=r[14],
-                created_utc=datetime.fromisoformat(r[15]),
+                created_utc=datetime.fromisoformat(r[15]), import_id=r[16],
             )
             for r in self.conn.execute(
                 "SELECT run_id, pack_id, profile, status, reason, start_utc, end_utc, soc_start_pct, "
                 "soc_end_pct, energy_kwh, charge_ah, estimate_kwh, coverage, segment_id, details, "
-                "created_utc FROM runs ORDER BY run_id"
+                "created_utc, import_id FROM runs ORDER BY run_id"
             )
         ]
 

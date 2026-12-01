@@ -456,6 +456,44 @@ class TestUsageTables:
         assert store.load_counters()["p001"].totals == one
         store.close()
 
+    @pytest.mark.parametrize("import_first", [True, False])
+    def test_live_and_imported_months_add_up_in_either_order(
+        self, paths: StorePaths, import_first: bool
+    ) -> None:
+        """One key format (``day_key`` / ``month_key``), one additive write for every writer:
+        an imported day is never overwritten and the month holds both, whatever came first."""
+        from datetime import date
+
+        from jkbms2mqtt.energy import EnergyTotals
+        from jkbms2mqtt.store import AggRow, UsageBatch, day_key, month_key
+
+        store = Store.open(paths, now=T0)
+        store.save_catalog(catalog_with([1]).state())
+        nov10, nov30 = date(2026, 11, 10), date(2026, 11, 30)
+        assert (day_key(nov10), month_key(nov10)) == ("2026-11-10", "2026-11")
+        live = UsageBatch(tz="Europe/Amsterdam",
+                          days=(AggRow("p001", day_key(nov30), EnergyTotals(discharged_kwh=1.0)),),
+                          months=(AggRow("p001", month_key(nov30), EnergyTotals(discharged_kwh=1.0)),))
+
+        def imported() -> None:
+            with store.transaction():
+                store.add_aggregates("day", "Europe/Amsterdam",
+                                     [AggRow("p001", day_key(nov10), EnergyTotals(discharged_kwh=5.0))],
+                                     source="import:1")
+                store.add_aggregates("month", "Europe/Amsterdam",
+                                     [AggRow("p001", month_key(nov10), EnergyTotals(discharged_kwh=5.0))],
+                                     source="import:1")
+
+        for step in ((imported, lambda: store.save_usage(live)) if import_first
+                     else (lambda: store.save_usage(live), imported)):
+            step()
+        store.save_usage(live)                       # live goes on in the same month
+        days = {row.key: (row.totals.discharged_kwh, src) for row, src in store.load_aggregates("day", "p001")}
+        assert days == {"2026-11-10": (5.0, "import:1"), "2026-11-30": (2.0, "live")}
+        ((month, _),) = store.load_aggregates("month", "p001")
+        assert (month.key, month.totals.discharged_kwh) == ("2026-11", 7.0)
+        store.close()
+
     def test_runs_and_segments(self, paths: StorePaths) -> None:
         from jkbms2mqtt.store import RunRow, SegmentRow
 
@@ -466,7 +504,9 @@ class TestUsageTables:
         store.save_segment(replace(seg, end_utc=T0 + timedelta(days=1)))
         run = RunRow(1, "p001", "soc_dc_estimate_v1", True, None, T0, T0 + timedelta(hours=5),
                      95, 15, 12.6, 0.0, 15.75, 1.0, 1, "{}", T0 + timedelta(hours=6))
-        store.insert_run(run)
+        assert store.insert_run(run) == 1
         assert store.load_runs() == [run]
+        # Without an id the store assigns the next one, so writers never collide.
+        assert store.insert_run(replace(run, run_id=None, import_id=None)) == 2
         assert store.load_segments() == [replace(seg, end_utc=T0 + timedelta(days=1))]
         store.close()

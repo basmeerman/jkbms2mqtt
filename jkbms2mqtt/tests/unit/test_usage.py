@@ -41,6 +41,7 @@ from jkbms2mqtt.usage import (
     dumps,
     resolve_time_zone,
     run_result_from_json,
+    run_row,
 )
 
 T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
@@ -348,6 +349,40 @@ def test_bank_capacity_with_a_stored_run(tmp_path: Path) -> None:
     assert state == 15.75 and attrs["status"] == "Provisional"
     assert attrs["first_valid"] == {"kwh": 15.75, "utc": "2026-12-01T18:00:05Z"}
     assert attrs["lifetime_accepted_runs"] == 1
+
+
+def test_imported_runs_join_in_time_order(tmp_path: Path) -> None:
+    """A confirmed history import hands its stored runs over; they are older than the live
+    run stored before them, and the estimate takes the latest runs in time, not in run_id."""
+    rig = Rig(tmp_path)
+    rig.sample()
+    pid = rig.pack_id()
+
+    def result(days_ago: int, kwh: float) -> RunResult:
+        start = rig.utc() - timedelta(days=days_ago)
+        return RunResult(
+            profile_id=SOC_DC_ESTIMATE_V1.profile_id, accepted=True, reason=None,
+            start_utc=start, end_utc=start + timedelta(hours=5), confirmed_utc=start + timedelta(hours=6),
+            soc_start_pct=95, soc_end_pct=15, discharged_kwh=12.6, charged_kwh=0.0,
+            net_discharged_kwh=12.6, discharged_ah=250.0, charged_ah=1.5, est_full_kwh=kwh,
+            nominal_kwh=16.077, temp_min_c=None, temp_max_c=None, current_mean_a=45.0,
+            current_max_a=45.0, coverage=1.0,
+        )
+
+    live = result(1, 15.0)
+    rig.pipeline._packs[pid].runs.append(StoredRun(1, pid, 1, live))
+    version = rig.pipeline.version
+    rig.pipeline.add_runs([])
+    assert rig.pipeline.version == version
+    imported = [dataclasses.replace(run_row(result(d, 16.0), pack_id=pid, segment_id=None, import_id=1),
+                                    run_id=1 + d) for d in (30, 20)]
+    rig.pipeline.add_runs(imported)
+    assert rig.pipeline.version == version + 1
+    runs = rig.pipeline.runs(pid)
+    assert [r.result.est_full_kwh for r in runs] == [16.0, 16.0, 15.0]
+    assert [r.run_id for r in runs] == [31, 21, 1]
+    assert runs[0].result == result(30, 16.0)      # details round-trip (usage.run_row)
+    assert imported[0].charge_ah == 1.5             # Ah charged within the run, as live rows
 
 
 def test_restored_counter_row_is_used(tmp_path: Path) -> None:

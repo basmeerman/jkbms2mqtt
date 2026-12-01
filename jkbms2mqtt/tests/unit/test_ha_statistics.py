@@ -37,7 +37,8 @@ from jkbms2mqtt.ha_statistics import (
     statistic_id,
 )
 from jkbms2mqtt.ha_ws import session
-from jkbms2mqtt.store import Store, StorePaths, StoreWriter
+from jkbms2mqtt.store import AggRow, SegmentRow, Store, StorePaths, StoreWriter, UsageBatch
+from jkbms2mqtt.usage import _minute_key
 from tests.fake_ha import TOKEN, FakeRecorder
 
 T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
@@ -71,16 +72,12 @@ def add_pack(store: Store, pack_id: str, name: str, *, expected: bool = True, ar
 
 
 def add_minutes(store: Store, pack_id: str, start: datetime, minutes: int, *, kwh: float = 0.01,
-                ah: float = 0.2, fmt: str = "iso") -> None:
-    for m in range(minutes):
-        t = start + timedelta(minutes=m)
-        text = {"iso": t.isoformat(), "z": t.isoformat().replace("+00:00", "Z"),
-                "naive": t.replace(tzinfo=None).isoformat()}[fmt]
-        store.conn.execute(
-            "INSERT INTO minute_agg (pack_id, minute_utc, charged_ah, discharged_ah, charged_kwh, "
-            "discharged_kwh, covered_s) VALUES (?,?,?,?,?,?,?)",
-            (pack_id, text, ah, ah / 2, kwh, kwh / 2, 60.0),
-        )
+                ah: float = 0.2) -> None:
+    """Minute rows exactly as the live writer stores them (``usage._minute_key``)."""
+    totals = EnergyTotals(charged_ah=ah, discharged_ah=ah / 2, charged_kwh=kwh, discharged_kwh=kwh / 2,
+                          covered_s=60.0)
+    rows = tuple(AggRow(pack_id, _minute_key(start + timedelta(minutes=m)), totals) for m in range(minutes))
+    store.save_usage(UsageBatch(tz="UTC", minutes=rows))
 
 
 async def run(writer: StoreWriter, fake: FakeRecorder, now: datetime, **kw: Any) -> hs.ExportResult:
@@ -183,8 +180,7 @@ def test_hourly_totals_and_bank() -> None:
 
 def test_parse_pack_ids() -> None:
     assert parse_pack_ids('["p001", "p002"]') == ("p001", "p002")
-    assert parse_pack_ids("p001, p002,") == ("p001", "p002")
-    assert parse_pack_ids('"p001"') == ("p001",)
+    assert parse_pack_ids("[]") == ()
 
 
 def test_last_sum_rows_ignores_malformed() -> None:
@@ -201,8 +197,8 @@ def test_last_sum_rows_ignores_malformed() -> None:
 async def test_export_payload_accepted_and_sums_monotonic(writer: StoreWriter) -> None:
     """Complete hours only; HA-valid payloads; cumulative sums; gap hour keeps the sum."""
     add_minutes(writer.store, "p001", T0, 180)                     # 10:00–12:59
-    add_minutes(writer.store, "p002", T0, 60, fmt="z")             # 10:00–10:59 only
-    add_minutes(writer.store, "p002", T0 + 2 * H, 30, fmt="naive")  # 12:00–12:29
+    add_minutes(writer.store, "p002", T0, 60)                      # 10:00–10:59 only
+    add_minutes(writer.store, "p002", T0 + 2 * H, 30)              # 12:00–12:29
     fake = FakeRecorder()
     result = await run(writer, fake, T0 + 3 * H + timedelta(minutes=5))
     assert result.error is None
@@ -309,14 +305,10 @@ async def test_archived_pack_without_data_is_skipped(writer: StoreWriter) -> Non
 async def test_segment_members_from_store(writer: StoreWriter) -> None:
     add_minutes(writer.store, "p001", T0, 60)
     add_minutes(writer.store, "p002", T0, 60)
-    writer.store.conn.execute(
-        "INSERT INTO config_segments (start_utc, end_utc, pack_ids, reason) VALUES (?,?,?,?)",
-        (T0.isoformat(), None, '["p002"]', "test"),
-    )
-    writer.store.conn.execute(
-        "INSERT INTO config_segments (start_utc, end_utc, pack_ids, reason) VALUES (?,?,?,?)",
-        ((T0 - 9 * H).isoformat(), T0.isoformat(), "p001", "test"),
-    )
+    # As the usage pipeline stores them (JSON pack_ids); out of start order on purpose.
+    profile = "soc_dc_estimate_v1"
+    writer.store.save_segment(SegmentRow(2, T0, None, '["p002"]', profile, "membership", "{}"))
+    writer.store.save_segment(SegmentRow(1, T0 - 9 * H, T0, '["p001"]', profile, "start", "{}"))
     fake = FakeRecorder()
     await run(writer, fake, T0 + H + timedelta(minutes=5))
     assert fake.sums("jkbms2mqtt:bank_charged_energy") == [(T0, pytest.approx(0.6))]

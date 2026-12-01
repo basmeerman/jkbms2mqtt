@@ -91,6 +91,8 @@ from jkbms2mqtt.store import (
     RunRow,
     SegmentRow,
     UsageBatch,
+    day_key,
+    month_key,
 )
 
 if TYPE_CHECKING:
@@ -231,10 +233,27 @@ def _round(value: float | None, digits: int) -> float | None:
 
 @dataclass(frozen=True)
 class StoredRun:
-    run_id: int
+    run_id: int | None          # None until the store assigned it (a run of this process)
     pack_id: str
     segment_id: int | None
     result: RunResult
+
+
+def run_row(
+    result: RunResult, *, pack_id: str, segment_id: int | None, import_id: int | None = None
+) -> RunRow:
+    """The store row of a capacity run, live or imported (``details`` round-trips through
+    ``run_result_from_json``). The store assigns ``run_id``."""
+    return RunRow(
+        run_id=None, pack_id=pack_id, profile=result.profile_id,
+        accepted=result.accepted, reason=None if result.reason is None else result.reason.value,
+        start_utc=result.start_utc, end_utc=result.end_utc,
+        soc_start_pct=result.soc_start_pct, soc_end_pct=result.soc_end_pct,
+        energy_kwh=result.net_discharged_kwh, charge_ah=result.charged_ah,
+        estimate_kwh=result.est_full_kwh, coverage=result.coverage,
+        segment_id=segment_id, details=dumps(asdict(result)),
+        created_utc=result.confirmed_utc, import_id=import_id,
+    )
 
 
 @dataclass(frozen=True)
@@ -364,7 +383,6 @@ class UsagePipeline:
             )
             for s in restored.segments
         ]
-        self._next_run_id = max((r.run_id for r in restored.runs), default=0) + 1
 
     # -- wiring -----------------------------------------------------------------------------
 
@@ -413,6 +431,8 @@ class UsagePipeline:
         for row in restored.runs:
             result = run_result_from_json(json.loads(row.details))
             self._pack(row.pack_id).runs.append(StoredRun(row.run_id, row.pack_id, row.segment_id, result))
+        for pu in self._packs.values():
+            _sort_runs(pu)
 
     def _pack(self, pack_id: str) -> _PackUsage:
         pu = self._packs.get(pack_id)
@@ -486,9 +506,7 @@ class UsagePipeline:
 
     def _record_run(self, pu: _PackUsage, result: RunResult) -> None:
         segment = self.current_segment()
-        stored = StoredRun(self._next_run_id, pu.pack_id, None if segment is None else segment.index,
-                           result)
-        self._next_run_id += 1
+        stored = StoredRun(None, pu.pack_id, None if segment is None else segment.index, result)
         pu.runs.append(stored)
         self.version += 1
         logger.info(
@@ -497,17 +515,18 @@ class UsagePipeline:
             result.soc_end_pct, "accepted" if result.accepted else "rejected",
             "" if result.reason is None else f" ({result.reason.value})",
         )
-        row = RunRow(
-            run_id=stored.run_id, pack_id=pu.pack_id, profile=result.profile_id,
-            accepted=result.accepted, reason=None if result.reason is None else result.reason.value,
-            start_utc=result.start_utc, end_utc=result.end_utc,
-            soc_start_pct=result.soc_start_pct, soc_end_pct=result.soc_end_pct,
-            energy_kwh=result.net_discharged_kwh, charge_ah=result.charged_ah,
-            estimate_kwh=result.est_full_kwh, coverage=result.coverage,
-            segment_id=stored.segment_id, details=dumps(asdict(result)),
-            created_utc=result.confirmed_utc,
-        )
+        row = run_row(result, pack_id=pu.pack_id, segment_id=stored.segment_id)
         self._write(lambda store: store.insert_run(row))
+
+    def add_runs(self, rows: Sequence[RunRow]) -> None:
+        """Runs another writer stored (a confirmed history import): estimate with them now."""
+        for row in rows:
+            result = run_result_from_json(json.loads(row.details))
+            self._pack(row.pack_id).runs.append(StoredRun(row.run_id, row.pack_id, row.segment_id, result))
+        for pack_id in {row.pack_id for row in rows}:
+            _sort_runs(self._packs[pack_id])
+        if rows:
+            self.version += 1
 
     # -- checkpoints ---------------------------------------------------------------------------
 
@@ -546,8 +565,8 @@ class UsagePipeline:
             tz=str(self.tz.key),
             counters=(CounterRow(pu.pack_id, pu.monitoring_start_utc, pu.persisted, pu.checkpoint_utc),),
             minutes=tuple(minute_rows),
-            days=tuple(AggRow(pu.pack_id, d.isoformat(), t) for d, t in sorted(days.items())),
-            months=tuple(AggRow(pu.pack_id, d.strftime("%Y-%m"), t) for d, t in sorted(months.items())),
+            days=tuple(AggRow(pu.pack_id, day_key(d), t) for d, t in sorted(days.items())),
+            months=tuple(AggRow(pu.pack_id, month_key(d), t) for d, t in sorted(months.items())),
             gaps=gaps,
             meta={
                 PACK_STATE_PREFIX + pu.pack_id: self._pack_state_json(pu),
@@ -908,6 +927,12 @@ def _segment_reason(seg: ConfigSegment, members: tuple[tuple[str, float | None],
     if seg.pack_ids != tuple(pid for pid, _ in members):
         return "membership"
     return "nominal"
+
+
+def _sort_runs(pu: _PackUsage) -> None:
+    """Chronological (estimates take the latest runs): imported runs are older than live ones
+    stored before them."""
+    pu.runs.sort(key=lambda r: r.result.end_utc)
 
 
 def _meta_job(key: str, value: str) -> Callable[[Store], None]:
