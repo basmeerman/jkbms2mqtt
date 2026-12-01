@@ -221,3 +221,51 @@ navigate: true                  # false on the pack's own detail page
 - `capacity.py`: profile `soc_dc_estimate_v1` (frozen dataclass with every tolerance), per spec
   §10 steps 1–8. Run results accepted/rejected with reason. Median of ≤ 3 latest accepted of the
   same profile; status `Estimated` / `Provisional · n/3` / `No valid run yet`.
+
+## C8 Usage and capacity publication (backend → frontend)
+
+Per pack, on the pack's HA device (`BMS_<addr>`), object ids and entity ids `sensor.bms_<addr>_<x>`:
+
+| object id | unit / class | retained | cadence | state |
+|---|---|---|---|---|
+| `charged_energy` | kWh, `energy`, `total_increasing` | yes | ≤ 1/min | lifetime recorded DC kWh in |
+| `discharged_energy` | kWh, `energy`, `total_increasing` | yes | ≤ 1/min | lifetime recorded DC kWh out |
+| `charged_capacity` | Ah, `total_increasing` | yes | ≤ 1/min | lifetime Ah in |
+| `discharged_capacity` | Ah, `total_increasing` | yes | ≤ 1/min | lifetime Ah out |
+| `usage_24h` | kWh (discharged, last 24 h to the last complete minute) | no | ≤ 1/min | attributes below |
+| `capacity_estimate` | kWh, no state_class | yes | on change | median estimate or `None` |
+
+`usage_24h` attributes: `charged_kwh`, `discharged_kwh`, `charged_ah`, `discharged_ah`, `coverage` (0..1),
+`gap_s`, `window_start_utc`, `window_end_utc`.
+
+`capacity_estimate` attributes (JSON, bounded < 12 kB; excluded from Recorder via the generated package):
+```json
+{"profile": "soc_dc_estimate_v1", "status": "Provisional · 1/3", "accepted_runs": 1, "max_runs": 3,
+ "result_range_kwh": [15.6, 15.8], "last_result_utc": "…", "nominal_kwh": 16.077, "nominal_ah": 314,
+ "nominal_source": "bms", "pct_of_nominal": 98.0,
+ "monitoring_since_utc": "…", "first_valid": {"kwh": 16.0, "utc": "…"},
+ "lifetime_change_pct": -1.2, "lifetime_change_provisional": true,
+ "lifetime_accepted_runs": 3, "efc_since_monitoring": 8.6,
+ "segment": {"id": 1, "start_utc": "…", "profile": "soc_dc_estimate_v1"},
+ "runs": [{"start_utc": "…", "end_utc": "…", "soc_start": 97, "soc_end": 14, "net_kwh": 12.9,
+           "est_full_kwh": 15.7, "accepted": true, "reason": null, "temp_min_c": 11.0,
+           "temp_max_c": 14.0, "current_mean_a": -32.1, "coverage": 1.0, "profile": "…",
+           "segment": 1}],
+ "runs_truncated": false,
+ "annual": [{"year": 2026, "segment": 1, "first_kwh": 16.0, "last_kwh": 15.8, "change_pct": -1.25,
+             "results": 4, "first_utc": "…", "last_utc": "…", "label": null}]}
+```
+`runs` = latest 50 (accepted + rejected), newest first; `runs_truncated` true when more exist.
+
+Bank, on the bridge device (`sensor.jkbms2mqtt_bank_capacity_estimate`, `sensor.jkbms2mqtt_bank_usage_24h`,
+`sensor.jkbms2mqtt_bank_charged_energy`, `sensor.jkbms2mqtt_bank_discharged_energy`): same shapes;
+`bank_capacity_estimate` attributes add `status` (`Estimated` | `Provisional` | `Incomplete`),
+`availability` (`"5/6"`), `subtotal_kwh`, `subtotal_nominal_kwh`, `subtotal_label`, `result_date_range`,
+`trend` (≤ 200 points `{utc, kwh, segment}`), `segments` (list with start/end/members/nominal/profile),
+and the same lifetime fields. Bank lifetime energy = sum over expected packs per interval, including
+later-archived packs.
+
+Long periods (30 d / 90 d / 1 y / lifetime usage): daily totals exported as HA external statistics
+`jkbms2mqtt:<pack_id>_charged_energy` / `_discharged_energy` (kWh, `has_sum`) and the bank equivalents
+`jkbms2mqtt:bank_charged_energy` / `_discharged_energy`; the card reads them with the supported
+`recorder/statistics_during_period` WS call (`period: "day"|"month"`, `types: ["change"]`).
