@@ -10,7 +10,6 @@ import pytest
 from jkbms2mqtt.config import (
     LEGACY_KEYS,
     OPTION_GROUPS,
-    BankCompleteness,
     LogLevel,
     Settings,
     Topology,
@@ -136,7 +135,7 @@ class TestGroupedOptions:
             "mqtt": {"host": "broker", "port": 1884, "user": "u", "password": "p",
                      "discovery_prefix": "ha", "ha_status_topic": ""},
             "passive_listening": {"stale_after_s": 20},
-            "home_assistant": {"bank_completeness": "partial"},
+            "home_assistant": {"clean_orphaned_discovery": True},
             "diagnostics": {"log_level": "debug"},
         })
         s = Settings.model_validate(flat)
@@ -146,7 +145,7 @@ class TestGroupedOptions:
         assert s.gateway_port == 4196
         assert s.passive
         assert s.stale_after_s == 20
-        assert s.bank_completeness is BankCompleteness.PARTIAL
+        assert s.clean_orphaned_discovery is True
         assert s.log_level is LogLevel.DEBUG
 
     def test_flat_key_wins_over_group_default(self) -> None:
@@ -157,6 +156,16 @@ class TestGroupedOptions:
             "connection": {"gateway_host": "192.168.1.100"},
         })
         assert flat["gateway_host"] == "192.168.8.153"
+
+    def test_retired_options_are_ignored(self) -> None:
+        """3.2: the old dashboard's options, grouped or flat, no longer reach Settings."""
+        flat = flatten_options({
+            "dashboard_cells": 8,
+            "home_assistant": {"install_dashboard": False, "dashboard_cells": 16,
+                               "bank_completeness": "partial"},
+        })
+        assert flat == {"install_dashboard": False}
+        assert Settings.model_validate(flat).install_dashboard is False
 
     def test_unknown_option_in_group_rejected(self) -> None:
         with pytest.raises(ValueError, match="unknown option"):

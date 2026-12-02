@@ -53,13 +53,14 @@ from zoneinfo import ZoneInfo
 from aiomqtt import Client as MqttClient
 from aiomqtt import Will
 
-from jkbms2mqtt import __version__, dashboard
+from jkbms2mqtt import __version__
 from jkbms2mqtt.bank_mqtt import BankPublisher, LiveTracker
 from jkbms2mqtt.bms_runner import BmsRunner
 from jkbms2mqtt.capacity import profile_for
 from jkbms2mqtt.catalog import Catalog, CatalogEvent
 from jkbms2mqtt.catalog_mqtt import CATALOG_SET_TOPIC, CatalogPublisher
 from jkbms2mqtt.config import Settings, load_settings
+from jkbms2mqtt.dashboard_bbc import note_legacy_files
 from jkbms2mqtt.dashboard_sync import DashboardSync, Debouncer
 from jkbms2mqtt.entities import writable_by_command_topic_suffix
 from jkbms2mqtt.frontend_install import install_frontend
@@ -159,8 +160,9 @@ def open_catalog(
 
     Pack numbers are allocated above the highest one in ``high_water`` (which
     survives a restore of an older snapshot) and every allocation is recorded
-    there. In active polling with an explicit ``bms_ids`` the packs at other
-    addresses are not expected (``Catalog.restrict_expected``).
+    there. With an explicit ``bms_ids`` (both topologies) the packs at other
+    addresses are not expected (``Catalog.restrict_expected``): they leave the
+    bank totals and the Battery Bank dashboard, and stay in the catalog.
     """
     marks = high_water or HighWater()
     writer: StoreWriter | None = None
@@ -182,7 +184,7 @@ def open_catalog(
     marks.forget_unknown({p.pack_id for p in catalog.packs()})
     catalog.raise_next_number(marks.max_pack_number + 1)
     catalog.seed([*known, *settings.bms_ids])
-    if not settings.passive and settings.bms_ids:
+    if settings.bms_ids:
         catalog.restrict_expected(settings.bms_ids)
     attach_high_water(catalog, marks)
     if writer is not None:
@@ -876,8 +878,6 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
                 return  # never shrink to nothing; see PassiveListener.check_stale
             if settings.auto_discover:
                 save_known_packs(ids)
-            if settings.install_dashboard:
-                _install_dashboard(settings, ids)
 
         listener = PassiveListener(
             settings=settings,
@@ -1045,9 +1045,6 @@ async def _run_mode(  # pragma: no cover - top-level glue
 ) -> None:
     if settings.passive:
         logger.info("mode: passive_listening — receive only, nothing is ever transmitted")
-        initial = settings.bms_ids or load_known_packs()
-        if settings.install_dashboard and initial:
-            _install_dashboard(settings, initial)
         sessions = 0
 
         async def session() -> None:
@@ -1064,8 +1061,6 @@ async def _run_mode(  # pragma: no cover - top-level glue
     ids = await _resolve_active_ids(settings, shutdown_event)
     if not ids:
         return
-    if settings.install_dashboard:
-        _install_dashboard(settings, ids)
 
     client = build_client(settings)
     await connect_with_backoff(client)
@@ -1082,32 +1077,6 @@ async def _run_mode(  # pragma: no cover - top-level glue
         )
     finally:
         client.close()
-
-
-def _install_dashboard(  # pragma: no cover - add-on glue
-    settings: Settings, ids: list[int], config_dir: Path = HA_CONFIG_DIR
-) -> None:
-    """Write the auto-install dashboard + package into the HA config dir.
-
-    Best-effort: a write failure (e.g. the homeassistant_config map is absent in
-    a standalone container) is logged, never fatal. Uses one cell count for the
-    whole bank. The dashboard is tier-agnostic: its rows switch between a
-    setting's read-only twin and its control from the bridge's tier sensors,
-    so a tier change needs no regeneration.
-    """
-    cells = {n: settings.dashboard_cells for n in ids}
-    strict = settings.bank_completeness.value == "strict"
-    try:
-        dash_path, pkg_path = dashboard.install(config_dir, ids, cells, strict=strict)
-    except OSError as exc:
-        logger.warning("install_dashboard: could not write dashboard files: %s", exc)
-        return
-    logger.info(
-        "install_dashboard: wrote %s and %s — see DOCS.md for the one-time "
-        "configuration.yaml block to show it in the sidebar",
-        dash_path,
-        pkg_path,
-    )
 
 
 def _sync_bbc(sync: DashboardSync, *, force: bool = False) -> None:  # pragma: no cover - add-on glue
@@ -1143,6 +1112,7 @@ async def _battery_bank_compact(  # pragma: no cover - add-on glue
     )
     detach = sync.attach()
     try:
+        note_legacy_files(config_dir)
         _sync_bbc(sync, force=True)
         await install_frontend(config_dir, DATA_DIR, __version__)
         while True:

@@ -65,8 +65,8 @@ jobs:
       - run: npm test
 
   dashboards:
-    # Lint the dashboard generator, assert the committed artifacts are in sync
-    # with it, and assert the dashboard references exactly the entities the
+    # Lint the Battery Bank sample generator, assert the committed sample is in
+    # sync with it, and assert the dashboard references exactly the entities the
     # bridge publishes — so entity drift fails the build.
     runs-on: ubuntu-latest
     permissions:
@@ -87,15 +87,14 @@ jobs:
       - run: pip install -e ./jkbms2mqtt[dev] pyyaml
       - name: Lint generator + checker
         run: ruff check --config jkbms2mqtt/pyproject.toml dashboards/generate.py dashboards/check_entities.py
-      # Writes the legacy dashboard + package and the Battery Bank Compact
-      # dashboard (dashboards/out/battery_bank_compact.yaml).
-      - name: Assert committed dashboard artifacts are in sync with the generator
+      # Writes the Battery Bank dashboard sample (dashboards/out/battery_bank_compact.yaml).
+      - name: Assert the committed dashboard sample is in sync with the generator
         run: |
           python dashboards/generate.py --bms-ids 1,2,3,4,5,6 --cells 16
-          git diff --exit-code dashboards/out dashboards/packages
+          git diff --exit-code dashboards/out
           # git diff ignores untracked files: a generated artefact that was
           # never committed must fail too.
-          test -z "$(git status --porcelain dashboards/out dashboards/packages)"
+          test -z "$(git status --porcelain dashboards/out)"
       - name: Assert dashboard entities match the bridge's entity table
         run: |
           python dashboards/check_entities.py

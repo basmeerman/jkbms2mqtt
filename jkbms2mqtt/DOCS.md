@@ -112,10 +112,8 @@ the groups automatically on the first start (logged as `options migration`).
 
 | Option | Default | Notes |
 |---|---|---|
-| `install_dashboard` | `true` | Write a ready-made Lovelace dashboard + bank-aggregates package into `<config>/jkbms2mqtt/`. See [Dashboard](#dashboard). |
-| `dashboard_cells` | `16` | Cells per pack on that dashboard. |
+| `install_dashboard` | `true` | Install the Battery Bank dashboard (`<config>/jkbms2mqtt/battery_bank_compact.yaml` + its cards) and keep it in step with the packs. See [Battery Bank dashboard](#battery-bank-dashboard). |
 | `clean_orphaned_discovery` | `false` | On startup, clear retained discovery configs of packs this add-on no longer serves. See [Removing a pack](#removing-a-pack). |
-| `bank_completeness` | `strict` | `strict`: the bank totals (power, current, minimum SoC, maximum temperature) become unavailable while any pack has no current value, and the bank alarm is unavailable rather than "off" when it cannot see every pack — a reported alarm always shows. `partial`: total whichever packs report. |
 
 **Capacity estimate** (`capacity_profile`)
 
@@ -158,66 +156,14 @@ Devices appear under **Settings → Devices** as `BMS_<address>` — `BMS_1`,
 `jkbms2mqtt` shows the mode (`sensor.jkbms2mqtt_mode`) and the two write tiers. Each device exposes the full set of entities
 documented in [docs/ENTITIES.md](docs/ENTITIES.md).
 
-## Dashboard
-
-With `install_dashboard: true` (the default) the add-on writes a complete
-multi-pack Lovelace dashboard and a bank-aggregates package into your Home
-Assistant config directory every time it starts:
-
-```
-<config>/jkbms2mqtt/dashboard.yaml
-<config>/jkbms2mqtt/packages/jkbms_aggregates.yaml
-```
-
-It is generated for the packs the add-on serves — your `bms_ids`, or with
-`bms_ids: auto` the packs it has found (remembered in the add-on's data, so a
-restart rebuilds it before any traffic) — and `dashboard_cells`. When passive
-listening finds a new pack, both files are rewritten straight away; reload
-**Developer tools → YAML → Template entities** and refresh the browser to pick
-up the change. In passive listening the Controls section says why every setting
-is read-only, and the Nameplate card explains why it stays empty.
-
-Home Assistant can't let an add-on register a dashboard for you, so there is a
-small one-time setup:
-
-**1. Install the frontend cards** (once) via [HACS](https://hacs.xyz/) → Frontend,
-then restart HA: **Mushroom**, **entity-progress-card**, **stack-in-card**.
-(Gauges, graphs and the SoC gauge are built-in cards.)
-
-**2. Add this block to `configuration.yaml`** (once), then restart HA:
-
-```yaml
-homeassistant:
-  packages: !include_dir_named jkbms2mqtt/packages
-lovelace:
-  dashboards:
-    jk-bms:  # Home Assistant requires a hyphen in a dashboard url path
-      mode: yaml
-      title: JK-BMS
-      icon: mdi:battery
-      show_in_sidebar: true
-      filename: jkbms2mqtt/dashboard.yaml
-```
-
-A **JK-BMS** dashboard then appears in the sidebar and *self-updates* — change
-`bms_ids` and restart the add-on, and it regenerates with no
-re-paste. Its **Controls** section always shows every setting's current value:
-as editable controls for a tier that is on, as read-only rows otherwise.
-
-> **Upgrading from a build before 2.2.0:** Home Assistant never renames an
-> entity it has already registered, so an older install keeps ids such as
-> `sensor.bms_1_total_pack_voltage` or `sensor.bms_1_device_total_voltage`,
-> while this dashboard expects `sensor.bms_1_total_voltage`. Run
-> `scripts/rename_entities.py` once to migrate — see
-> [MIGRATION.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/MIGRATION.md#entity-ids).
-
-To opt out entirely, set `install_dashboard: false`; nothing is written.
-
 ## Battery Bank dashboard
 
-Battery Bank (called *Battery Bank Compact* before 3.1; its url path
-`battery-bank-compact` and file name are unchanged) is a second, compact
-dashboard (Bank, Overview, Capacity and one page per pack). Its cards are a small JavaScript module that ships
+With `install_dashboard: true` (the default) the add-on installs **Battery
+Bank**, its dashboard: Bank, Overview, Capacity and one page per pack. (Called
+*Battery Bank Compact* before 3.1; its url path `battery-bank-compact` and
+file name are unchanged. Up to 3.1 the add-on also wrote an older *JK-BMS*
+dashboard; see [MIGRATION.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/MIGRATION.md)
+"3.1 → 3.2" to remove it.) Its cards are a small JavaScript module that ships
 inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
 
 ### What the add-on does automatically, on every start
@@ -240,12 +186,39 @@ inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
   browser to see a change.
 
 All of this follows `install_dashboard`; with `install_dashboard: false` the
-add-on writes neither dashboard nor the module.
+add-on writes neither the dashboard nor the module. Files an add-on before 3.2
+wrote (`dashboard.yaml`, `packages/jkbms_aggregates.yaml`) are never changed or
+deleted; while they exist the log says so once at start.
+
+### Which packs it shows
+
+The dashboard shows every pack of the bank: each pack in the
+[catalog](#pack-catalog) that is *expected* and not archived, in bus-address
+order (the master first), on the Bank rows, the Overview and Capacity cards
+and as its own page.
+
+- **A pack is added** — a new address heard in passive listening, found by
+  the active scan, or listed in `bms_ids` and read: it gets the next pack id
+  and, about five seconds later, its row, cards and page.
+- **A pack is taken out of `bms_ids`** (an explicit list, either topology): at
+  the next start it is *not expected* and leaves the dashboard and the bank
+  totals. The catalog keeps it with its history; list the address again and it
+  comes back under the same pack id.
+- **A pack stops reporting** (a listed pack, or any pack with `bms_ids: auto`):
+  it stays, marked *stale* and later *not seen for a long time*, and the bank
+  totals show a subtotal (`5/6`) rather than silently counting fewer packs.
+  To retire a pack for good, **Archive** it (see *Pack catalog*); it then
+  leaves the dashboard.
+
+Its entity ids follow the pack's device name (`BMS_<address>`); the cell rows
+follow each pack's own cell count.
 
 ### One-time steps
 
-**1. Add the dashboard to `configuration.yaml`** (next to the JK-BMS one if
-you have it), then restart Home Assistant:
+Home Assistant can't let an add-on register a YAML dashboard for you, so there
+is a small one-time setup.
+
+**1. Add the dashboard to `configuration.yaml`**, then restart Home Assistant:
 
 ```yaml
 lovelace:
@@ -286,15 +259,6 @@ it always loads the module version the add-on installed last:
 The message stops once the resource is present. After an add-on update with
 this loader, refresh the browser twice (the first load may come from the
 browser's offline cache).
-
-### Keeping both dashboards
-
-The JK-BMS dashboard (`dashboard.yaml`) and Battery Bank are separate
-files with separate sidebar entries; keep both blocks under
-`lovelace: dashboards:` as long as you like. Battery Bank does not use
-Mushroom, stack-in-card or entity-progress-card; those are only needed by the
-JK-BMS dashboard. To drop either one, remove its block and restart Home
-Assistant.
 
 ### Rollback
 
@@ -363,17 +327,18 @@ if `passive_listening` is combined with `enable_basic_writes` or
 for `stale_after_s` goes *unavailable* while the others stay current. After a
 restart every pack starts unavailable until its first frame (a few seconds),
 so a pack that died while the add-on was down never shows old values as
-current. With `bank_completeness: strict` the bank totals go unavailable
-while a pack is missing, rather than silently totalling fewer packs.
+current. The bank totals go unknown while a pack is missing (with a `5/6`
+subtotal), rather than silently totalling fewer packs.
 
 **Remembered packs.** With `bms_ids: auto` the packs found are remembered, so
-the dashboard is complete straight after a restart. A remembered pack that
-stays silent for an hour while the other packs keep reporting is forgotten —
-dropped from the dashboard and the
-bank totals — and comes back by itself when it is heard again. Its entities
-stay (unavailable) until `clean_orphaned_discovery` removes them. A pack listed
-in `bms_ids` is never forgotten. The pack catalog keeps a forgotten pack (see
-*Pack catalog*).
+every pack is announced straight after a restart. A remembered pack that
+stays silent for an hour while the other packs keep reporting is forgotten by
+the listener — its discovery is no longer republished — and comes back by
+itself when it is heard again. Its entities stay (unavailable) until
+`clean_orphaned_discovery` removes them. A pack listed in `bms_ids` is never
+forgotten. The pack catalog keeps a forgotten pack, so it stays on the Battery
+Bank dashboard and in the bank totals as not reporting until you archive it
+(see *Pack catalog*).
 
 ## Moving a pack to another address
 
@@ -440,10 +405,11 @@ address order, so `p001` is the master and the order never depends on which
 pack happened to send first. Packs are shown by bus address (the master
 first); a pack added later takes its place by address.
 
-With an explicit `bms_ids` in active polling, a pack whose address is no
-longer listed is *not expected*: it stays in the catalog with its history,
-is left out of the bank totals, and its sensors are not announced again.
-Listing the address again makes it expected again.
+With an explicit `bms_ids` (active polling and, since 3.2, passive listening),
+a pack whose address is no longer listed is *not expected*: it stays in the
+catalog with its history, is left out of the bank totals and off the Battery
+Bank dashboard, and its usage sensors are not announced again. Listing the
+address again makes it expected again, under the same pack id.
 
 The catalog **never forgets** a pack. A pack that goes silent stays, marked as
 *stale* (no data for `stale_after_s`) and later *not seen for a long time*
@@ -541,9 +507,9 @@ On the bridge device: `sensor.jkbms2mqtt_bank_charged_energy`,
 plus the live bank sensors (`sensor.jkbms2mqtt_bank_state_of_charge`,
 `_bank_current`, `_bank_voltage`, …), which are computed by the add-on from
 the packs whose data is current: a missing pack makes a bank total unknown and
-shows the subtotal with `5/6`-style coverage. These replace the template
-sensors of the generated `jkbms_aggregates.yaml` package, which still works in
-3.0 but is deprecated and will be removed in a later release.
+shows the subtotal with `5/6`-style coverage. They replace the template
+sensors of the `jkbms_aggregates.yaml` package that add-ons before 3.2 wrote
+(see MIGRATION.md "3.1 → 3.2").
 
 **Recorder (optional).** The `capacity_estimate` sensors carry their run list
 and trend as attributes (bounded, under 12 kB; they change only when a result

@@ -51,9 +51,10 @@ class Freshness(str, Enum):
   readings of a deferred address are ignored). Packs known before traffic are created at once.
 - `pack_id` numbers are never reused: allocation starts above `max(db next_pack_number, highest
   number in /config/bbc_highwater.json + 1)`; every allocation is written to that file (C2).
-- Expected: with an explicit `bms_ids` in active polling (`restrict_expected`), a pack whose open
-  binding's address is not listed is `expected = false`, `archived = false` (history kept, not in
-  bank totals, its usage sensors not announced again); `auto` and passive listening: unchanged.
+- Expected: with an explicit `bms_ids` (`restrict_expected`; active polling, and since 3.2 passive
+  listening too), a pack whose open binding's address is not listed is `expected = false`,
+  `archived = false` (history kept, not in bank totals, its usage sensors not announced again, not
+  on the dashboard — C6 shows expected, non-archived packs only, PLAN §10.5); `auto`: unchanged.
 - The catalog **never forgets**. `FORGET_AFTER_S` keeps affecting only the transport set (which
   packs get discovery republished), never catalog membership.
 - Actions (B4): `archive(pack_id)`, `unarchive(pack_id)`, `rename(pack_id, name)`,
@@ -152,7 +153,7 @@ HA entities on the bridge device (object ids, entity ids `sensor.jkbms2mqtt_bank
 `bank_max_temperature` (°C, attr pack), `bank_nominal_energy` (kWh), `bank_packs_current`
 (count, attr `expected`), `bank_alarm_packs` (count), `bank_direction` (enum). Unknown → payload
 `None`. Subtotals as attributes (`subtotal`, `subtotal_packs`). Published at most once per 5 s,
-not retained. Legacy HA template package stays (deprecated) in 3.0.
+not retained. Legacy HA template package stayed (deprecated) in 3.0-3.1; no longer written since 3.2.
 
 ## C4 Settings metadata (`settings_meta.py`, pure data)
 
@@ -237,10 +238,13 @@ navigate: true                  # false on the pack's own detail page
 ## C6 Dashboard (`dashboard_bbc.py`)
 - File `/homeassistant/jkbms2mqtt/battery_bank_compact.yaml`, YAML-mode dashboard, title
   "Battery Bank" (3.1; was "Battery Bank Compact"), url path `battery-bank-compact`. Views in order: `bank`, `overview`,
-  `capacity`, then `pack-<pack_id>` for every non-archived pack in catalog order. No subviews.
+  `capacity`, then `pack-<pack_id>` for every non-archived, expected pack in catalog order (3.2:
+  a pack configured out of an explicit `bms_ids` is left out; PLAN §10.5). No subviews.
 - Only `custom:bbc-*` custom cards; everything else native (`history-graph` ≤ 8 entities,
   `entities`, `markdown`, `vertical-stack`, `grid`). Never a mushroom/stack-in/entity-progress card.
 - Regenerated on catalog change. Written atomically; previous file kept as `.prev`.
+- 3.2: the only dashboard `install_dashboard` writes. The pre-3.2 `dashboard.yaml` and
+  `packages/jkbms_aggregates.yaml` are never written, changed or deleted (PLAN §10.1-2).
 
 ## C7 Energy and capacity (phase 2/3, pure modules)
 - `energy.py`: `Sample(t_utc, t_mono, voltage_v, current_a, soc_pct, source_seq)`;

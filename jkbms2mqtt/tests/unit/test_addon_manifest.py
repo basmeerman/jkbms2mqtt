@@ -16,7 +16,6 @@ import yaml
 
 from jkbms2mqtt.config import (
     OPTION_GROUPS,
-    BankCompleteness,
     LogLevel,
     Settings,
     Topology,
@@ -61,9 +60,6 @@ def test_choice_lists_match_the_enums() -> None:
     schema = MANIFEST["schema"]
     assert _choices(schema["bus"]["topology"]) == {t.value for t in Topology}
     assert _choices(schema["connection"]["transport"]) == {t.value for t in Transport}
-    assert _choices(schema["home_assistant"]["bank_completeness"]) == {
-        b.value for b in BankCompleteness
-    }
     assert _choices(schema["diagnostics"]["log_level"]) == {lv.value for lv in LogLevel}
 
 

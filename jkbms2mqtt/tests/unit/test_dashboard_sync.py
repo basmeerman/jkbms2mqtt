@@ -13,7 +13,8 @@ from typing import Any
 import yaml
 
 from jkbms2mqtt import dashboard_bbc as bbc
-from jkbms2mqtt.catalog import Catalog, CatalogEvent, CatalogState
+from jkbms2mqtt.bank_mqtt import LiveTracker
+from jkbms2mqtt.catalog import Catalog, CatalogEvent, CatalogState, Freshness
 from jkbms2mqtt.dashboard_bbc import DashboardNominal
 from jkbms2mqtt.dashboard_sync import (
     REGEN_DEBOUNCE_S,
@@ -228,3 +229,120 @@ def test_detach_stops_listening() -> None:
     clock.now += 60
     assert sync.step() is False
     assert rec.calls == []
+
+
+# -- Dynamic packs: added / configured out / stops reporting (3.2) ----------------------------
+
+
+def _file_sync(cat: Catalog, clock: Clock, tmp: Path) -> DashboardSync:
+    """A sync writing the real file, as the add-on's ``_battery_bank_compact`` does."""
+    sync = DashboardSync(catalog=cat, config_dir=tmp, debouncer=Debouncer(clock=clock), stale_after_s=15)
+    sync.attach()
+    return sync
+
+
+def _shown(tmp: Path) -> dict[str, list[str]]:
+    """Pack ids per place on the written dashboard: tabs, bank rows, overview and capacity cards."""
+    tree = yaml.safe_load((tmp / "jkbms2mqtt" / bbc.FILE_NAME).read_text())
+    bank, overview, capacity = (v["cards"][0]["cards"] for v in tree["views"][:3])
+    return {
+        "tabs": [v["path"].removeprefix("pack-") for v in tree["views"][3:]],
+        "bank": [p["pack_id"] for p in bank[0]["packs"]],
+        "overview": [p["pack_id"] for p in overview[0]["packs"]],
+        "capacity": [c["pack"]["pack_id"] for c in capacity if "pack" in c],
+    }
+
+
+def _everywhere(*pack_ids: str) -> dict[str, list[str]]:
+    return {k: list(pack_ids) for k in ("tabs", "bank", "overview", "capacity")}
+
+
+def _restart(cat: Catalog, *, bms_ids: list[int]) -> Catalog:
+    """A new process on the saved catalog with an explicit bms_ids, as ``app.open_catalog``."""
+    new = catalog(cat.state())
+    new.seed(bms_ids)                       # no-op: seeding happens once (C1)
+    new.restrict_expected(bms_ids)
+    return new
+
+
+def test_dynamic_pack_added_auto(tmp_path: Path) -> None:
+    """DISC-01: with bms_ids auto a newly confirmed address becomes p003 and, once the burst
+    settled, gets a tab, a bank row, an overview and a capacity card; the bank expects it."""
+    clock = Clock()
+    cat = seeded(1, 2)
+    sync = _file_sync(cat, clock, tmp_path)
+    assert sync.sync() is True
+    assert _shown(tmp_path) == _everywhere("p001", "p002")
+
+    cat.confirm(5)
+    assert sync.step() is False             # debounced
+    clock.now += REGEN_DEBOUNCE_S
+    assert sync.step() is True
+    assert _shown(tmp_path) == _everywhere("p001", "p002", "p003")
+    assert LiveTracker(cat).summary(0.0).packs_expected == 3
+
+
+def test_dynamic_pack_added_to_explicit_bms_ids(tmp_path: Path) -> None:
+    """An address added to an explicit bms_ids after the first start is not seeded again; it
+    becomes a pack (expected) on its first confirmation and the dashboard follows."""
+    clock = Clock()
+    cat = _restart(seeded(1, 2), bms_ids=[1, 2, 3])
+    assert [p.pack_id for p in cat.packs()] == ["p001", "p002"]
+    sync = _file_sync(cat, clock, tmp_path)
+    sync.sync()
+    pack = cat.confirm(3, defer=False)
+    assert pack is not None and pack.expected
+    clock.now += REGEN_DEBOUNCE_S
+    assert sync.step() is True
+    assert _shown(tmp_path) == _everywhere("p001", "p002", "p003")
+
+
+def test_dynamic_pack_configured_out_leaves_and_comes_back(tmp_path: Path) -> None:
+    """3.2: a pack whose address is taken out of an explicit bms_ids leaves the dashboard (tab,
+    bank row, cards) and the bank's expected count at the next start; the catalog keeps it
+    (not archived, same pack_id), and listing the address again brings it back."""
+    clock = Clock()
+    first = seeded(1, 2, 3)
+    _file_sync(first, clock, tmp_path).sync()
+    assert _shown(tmp_path) == _everywhere("p001", "p002", "p003")
+
+    cat = _restart(first, bms_ids=[1, 3])
+    sync = _file_sync(cat, clock, tmp_path)
+    assert sync.sync() is True              # the start always writes once
+    assert _shown(tmp_path) == _everywhere("p001", "p003")
+    assert LiveTracker(cat).summary(0.0).packs_expected == 2
+    kept = cat.pack("p002")
+    assert (kept.expected, kept.archived, kept.bus_address) == (False, False, 2)
+
+    cat.restrict_expected([1, 2, 3])       # listed again (a restart does the same)
+    clock.now += REGEN_DEBOUNCE_S
+    assert sync.step() is True
+    assert _shown(tmp_path) == _everywhere("p001", "p002", "p003")
+
+
+def test_dynamic_pack_stops_reporting_stays(tmp_path: Path) -> None:
+    """Spec §8 / DATA-02: a pack that stops reporting stays on the dashboard (the cards show it
+    not current) and in the bank's expected count; the catalog never forgets it, and freshness
+    changes never rewrite the file. Only an explicit archive (B4) takes it off."""
+    clock = Clock()
+    cat = seeded(1, 2)
+    sync = _file_sync(cat, clock, tmp_path)
+    sync.sync()
+    live = decode_realtime([0] * RT_BLOCK_WORDS)
+    for address in (1, 2):
+        cat.seen(address, 0.0, T0)
+        cat.on_sample(address, 0.0, T0, live)
+    for t in (10.0, 400.0, 7200.0):         # only BMS_1 keeps reporting
+        cat.seen(1, t, T0)
+        cat.tick(t)
+        clock.now += 60
+        assert sync.step() is False
+    assert cat.freshness("p002", 7200.0) is Freshness.NOT_SEEN
+    assert _shown(tmp_path) == _everywhere("p001", "p002")
+    summary = LiveTracker(cat).summary(7200.0)
+    assert (summary.packs_current, summary.packs_expected) == (1, 2)
+
+    cat.archive("p002")
+    clock.now += REGEN_DEBOUNCE_S
+    assert sync.step() is True
+    assert _shown(tmp_path) == _everywhere("p001")

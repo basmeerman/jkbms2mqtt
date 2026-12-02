@@ -66,13 +66,13 @@ def test_rename_script_imports_without_bridge_dependencies() -> None:
     assert "OK" in result.stdout
 
 
-def test_dashboard_generator_imports_without_pydantic() -> None:
-    """The generator needs PyYAML, but not the bridge's config/MQTT layer."""
+def test_entity_ids_import_with_the_standard_library_only() -> None:
+    """The entity-id derivation needs neither PyYAML nor the bridge's config/MQTT layer."""
     result = _run(
-        blocked={"pydantic", "aiomqtt", "pymodbus"},
+        blocked={"pydantic", "yaml", "aiomqtt", "pymodbus"},
         body=(
-            "from jkbms2mqtt import dashboard\n"
-            "assert dashboard.build_dashboard([1], {1: 16})['views']\n"
+            "from jkbms2mqtt import entity_ids\n"
+            "assert entity_ids.sensor(0, 'total_voltage').startswith('sensor.bms_0_')\n"
         ),
     )
     assert result.returncode == 0, result.stderr

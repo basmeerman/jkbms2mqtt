@@ -78,6 +78,17 @@ class TestMigratedOptions:
         after = Settings.model_validate(flatten_options(out))
         assert after == before
 
+    def test_retired_options_are_not_carried_over(self) -> None:
+        """3.2: dashboard_cells / bank_completeness, flat or grouped, are dropped."""
+        out = migrated_options({
+            "mqtt_host": "b", "dashboard_cells": 8, "bank_completeness": "partial",
+            "home_assistant": {"install_dashboard": False, "dashboard_cells": 16,
+                               "bank_completeness": "strict"},
+        })
+        assert out is not None
+        assert out["home_assistant"] == {"install_dashboard": False}
+        assert Settings.model_validate(flatten_options(out)).install_dashboard is False
+
     def test_group_given_as_non_dict_is_rebuilt(self) -> None:
         out = migrated_options({"mqtt_host": "b", "mqtt": None})
         assert out is not None

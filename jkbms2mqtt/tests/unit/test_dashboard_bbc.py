@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 import yaml
 
-from jkbms2mqtt import dashboard as legacy
 from jkbms2mqtt import dashboard_bbc as bbc
+from jkbms2mqtt import entity_ids as eid
 from jkbms2mqtt.bank_entities import BANK_ENTITIES
 from jkbms2mqtt.dashboard_bbc import DashboardNominal, DashboardPack
 from jkbms2mqtt.protocol.jk_modbus import MAX_CELLS
@@ -126,9 +126,21 @@ def test_archived_excluded_and_catalog_order() -> None:
     ]
     tree = bbc.build_bbc(packs)
     assert [v["path"] for v in tree["views"][3:]] == ["pack-p003", "pack-p001"]
-    assert "p002" not in legacy.dump_yaml(tree)
+    assert "p002" not in bbc.dump_yaml(tree)
     overview = cards_of(tree["views"][1])[0]
     assert [p["pack_id"] for p in overview["packs"]] == ["p003", "p001"]
+
+
+def test_not_expected_pack_left_out_everywhere() -> None:
+    """3.2: a pack configured out of an explicit bms_ids (expected = False) gets no bank row,
+    no overview or capacity card and no tab; it is not in the header either."""
+    packs = [pack("p001", 1, sort_key=1), pack("p002", 2, sort_key=2, expected=False)]
+    tree = bbc.build_bbc(packs)
+    assert [v["path"] for v in tree["views"]] == ["bank", "overview", "capacity", "pack-p001"]
+    for view in tree["views"][:3]:
+        assert "p002" not in bbc.dump_yaml(view)
+    assert "# packs: p001=BMS_1\n" in bbc.render_bbc(packs)
+    assert [p.pack_id for p in bbc.active_packs(packs)] == ["p001"]
 
 
 def test_same_route_on_all_three_overview_pages() -> None:
@@ -171,45 +183,45 @@ def test_bms_0_keeps_address_zero() -> None:
 
 
 def test_entity_ids_follow_device_name() -> None:
-    """Ids come from the pack's device name via the legacy derivation helpers."""
+    """Ids come from the pack's device name via ``entity_ids``."""
     p = DashboardPack(pack_id="p001", name="Rack A", bus_address=3, bms_name="Rack_3", role="slave")
     e = bbc.pack_entities(p)
-    assert e["soc"] == legacy.device_ent("sensor", "Rack_3", "soc_percentage") == "sensor.rack_3_state_of_charge"
-    # Default device names give exactly the legacy dashboard's ids.
-    assert bbc.pack_entities(pack(addr=4))["voltage"] == legacy.sensor(4, "total_voltage")
+    assert e["soc"] == eid.device_ent("sensor", "Rack_3", "soc_percentage") == "sensor.rack_3_state_of_charge"
+    # Default device names give the BMS_<n> ids.
+    assert bbc.pack_entities(pack(addr=4))["voltage"] == eid.sensor(4, "total_voltage")
 
 
 def test_pack_entities_semantics() -> None:
     """UI-02 / spec §4: Balance is the switch setting, balancing the live state; no alarm guess."""
     e = bbc.pack_entities(pack(addr=2))
-    assert e["balance"] == legacy.setting(2, "balance_switch", writable=False)
-    assert e["balancing"] == legacy.binsensor(2, "switch_balance")
-    assert e["charge"] == legacy.binsensor(2, "switch_charge")
-    assert e["discharge"] == legacy.binsensor(2, "switch_discharge")
+    assert e["balance"] == eid.setting(2, "balance_switch", writable=False)
+    assert e["balancing"] == eid.binsensor(2, "switch_balance")
+    assert e["charge"] == eid.binsensor(2, "switch_charge")
+    assert e["discharge"] == eid.binsensor(2, "switch_discharge")
     assert e["alarm"] is None and e["availability"] is None
-    assert e["alarms_text"] == legacy.sensor(2, "alarms")
-    assert e["probes"] == [legacy.sensor(2, f"probe_{i}_temp") for i in range(1, 6)]
-    assert e["cells"][0] == legacy.sensor(2, "cell_1_volt")
+    assert e["alarms_text"] == eid.sensor(2, "alarms")
+    assert e["probes"] == [eid.sensor(2, f"probe_{i}_temp") for i in range(1, 6)]
+    assert e["cells"][0] == eid.sensor(2, "cell_1_volt")
     # 3.1: BMS cell statistics for the Bank header / pack rows.
     assert (e["cell_min"], e["cell_max"], e["cell_min_no"], e["cell_max_no"]) == (
         "sensor.bms_2_minimum_cell_voltage", "sensor.bms_2_maximum_cell_voltage",
         "sensor.bms_2_lowest_cell_number", "sensor.bms_2_highest_cell_number")
-    assert e["cell_min"] == legacy.sensor(2, "cell_voltage_min_value")
-    assert e["cell_max_no"] == legacy.sensor(2, "cell_voltage_max_number")
-    assert e["wire_resistance"][-1] == legacy.sensor(2, "cell_16_ohm")
+    assert e["cell_min"] == eid.sensor(2, "cell_voltage_min_value")
+    assert e["cell_max_no"] == eid.sensor(2, "cell_voltage_max_number")
+    assert e["wire_resistance"][-1] == eid.sensor(2, "cell_16_ohm")
 
 
 def test_setting_entities_twins() -> None:
     """SET-04: controls are the existing number/switch entities; read-only twins beside them."""
     p = pack(addr=1)
     assert bbc.setting_entities(p, "cell_voltage_overvoltage_protection") == (
-        legacy.setting(1, "cell_voltage_overvoltage_protection", writable=False),
-        legacy.setting(1, "cell_voltage_overvoltage_protection", writable=True),
+        eid.setting(1, "cell_voltage_overvoltage_protection", writable=False),
+        eid.setting(1, "cell_voltage_overvoltage_protection", writable=True),
     )
     ro, ctl = bbc.setting_entities(p, "smart_sleep_switch")
     assert ro.startswith("binary_sensor.bms_1_") and ctl.startswith("switch.bms_1_")
     with pytest.raises(KeyError):
-        legacy.device_packed_bit("BMS_1", "charging_switch", writable=False)
+        eid.device_packed_bit("BMS_1", "charging_switch", writable=False)
 
 
 def test_bank_entity_ids() -> None:
@@ -324,7 +336,7 @@ def test_capacity_page_bank_aggregation_on_top() -> None:
 def test_bank_capacity_ids_from_publisher_table() -> None:
     """C8: bank ids follow the bridge device name + the published entity names."""
     for e in BANK_USAGE_ENTITIES:
-        assert bbc.bank_entity(e.object_id) == f"sensor.jkbms2mqtt_{legacy._ha_slugify(e.name)}"
+        assert bbc.bank_entity(e.object_id) == f"sensor.jkbms2mqtt_{eid.ha_slugify(e.name)}"
     assert {f"bank_{k}" for k in bbc.CAPACITY_KEYS} <= {e.object_id for e in BANK_USAGE_ENTITIES}
 
 
@@ -336,7 +348,7 @@ def test_pack_usage_entities() -> None:
     assert e["usage_24h"] == f"sensor.jkbms2mqtt_{pid}_usage_24h"
     assert e["charged_energy"] == f"sensor.jkbms2mqtt_{pid}_charged_energy"
     assert e["discharged_energy"] == f"sensor.jkbms2mqtt_{pid}_discharged_energy"
-    assert e["soh"] == legacy.sensor(0, "soh_percentage") == "sensor.bms_0_state_of_health"
+    assert e["soh"] == eid.sensor(0, "soh_percentage") == "sensor.bms_0_state_of_health"
     # The pack identity drives the id, never the address, the device or the display name.
     renamed = DashboardPack(pack_id="p007", name="Rack A", bus_address=3, bms_name="Rack_3", role="slave")
     assert bbc.usage_entity(renamed, "usage_24h") == "sensor.jkbms2mqtt_p007_usage_24h"
@@ -386,11 +398,11 @@ def test_history_graphs() -> None:
     assert [e["entity"] for e in graphs["State of charge"]["entities"]] == ["sensor.bms_1_state_of_charge"]
     # Min/max (~3.3 V) and delta (~mV) on separate axes, or the delta is a flat line.
     assert {e["entity"] for e in graphs["Cell voltages"]["entities"]} == {
-        legacy.sensor(1, k) for k in ("cell_voltage_min_value", "cell_voltage_max_value")}
+        eid.sensor(1, k) for k in ("cell_voltage_min_value", "cell_voltage_max_value")}
     assert [e["entity"] for e in graphs["Cell voltage delta"]["entities"]] == [
-        legacy.sensor(1, "cell_voltage_delta")]
+        eid.sensor(1, "cell_voltage_delta")]
     temps = {e["entity"] for e in graphs["Temperatures"]["entities"]}
-    assert legacy.sensor(1, "mos_temp") in temps and legacy.sensor(1, "probe_5_temp") in temps
+    assert eid.sensor(1, "mos_temp") in temps and eid.sensor(1, "probe_5_temp") in temps
     assert all(e["name"] for g in graphs.values() for e in g["entities"])
 
 
@@ -433,8 +445,8 @@ def test_setting_row_tiers_and_controls() -> None:
     ovp = bbc.setting_row(p, next(m for m in SETTINGS_META
                                   if m.source_key == "cell_voltage_overvoltage_protection"))
     assert ovp["tier"] == "safety"
-    assert ovp["control_entity"] == legacy.setting(1, "cell_voltage_overvoltage_protection", writable=True)
-    assert ovp["readonly_entity"] == legacy.setting(1, "cell_voltage_overvoltage_protection", writable=False)
+    assert ovp["control_entity"] == eid.setting(1, "cell_voltage_overvoltage_protection", writable=True)
+    assert ovp["readonly_entity"] == eid.setting(1, "cell_voltage_overvoltage_protection", writable=False)
     assert ovp["pack_entity"] == "sensor.bms_1_total_voltage"
     charging = bbc.setting_row(p, SETTINGS_META[0])
     assert charging["tier"] == "basic" and "unit" not in charging
@@ -469,7 +481,7 @@ def test_settings_is_one_entities_card_with_sections() -> None:
         "safety_writes_entity": "binary_sensor.jkbms2mqtt_safety_writes"}
     assert card["entities"][1] == {"type": "section", "label": "Status"}
     # No row of any kind carries a per-row passive-listening reason.
-    assert "Passive listening" not in legacy.dump_yaml(card)
+    assert "Passive listening" not in bbc.dump_yaml(card)
 
 
 def test_unverified_switches_have_no_control() -> None:
@@ -489,13 +501,13 @@ def test_unverified_switches_have_no_control() -> None:
 def test_every_diagnostic_on_every_pack_page() -> None:
     """SET-01: the 12 spec diagnostics and every extra field are on each pack page."""
     view = dash([0, 1])["views"][4]
-    text = legacy.dump_yaml(view)
+    text = bbc.dump_yaml(view)
     rows = _rows(cards_of(view))
     names = {r.get("name") for r in rows} | {r.get("label") for r in rows} | {r.get("text") for r in rows}
     for meta in DIAGNOSTICS_META:
         if meta.per_cell:
             for k in range(1, 17):
-                assert legacy.sensor(1, meta.source_key.format(n=k)) in text
+                assert eid.sensor(1, meta.source_key.format(n=k)) in text
         elif meta.verified:
             assert bbc.readonly_entity(bbc.packs_from_ids([0, 1])[1], meta.source_key) in text
             assert meta.label in names
@@ -599,6 +611,26 @@ def test_install_writes_atomically_and_keeps_prev(tmp_path: Path) -> None:
     assert legacy_file.read_text() == "legacy\n"
     assert sorted(p.name for p in path.parent.iterdir()) == [
         "battery_bank_compact.yaml", "battery_bank_compact.yaml.prev", "dashboard.yaml"]
+
+
+def test_legacy_files_noted_never_touched(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """3.2: the pre-3.2 dashboard.yaml / aggregates package are logged once (pointing at
+    MIGRATION.md) and left exactly as they are; nothing is logged without them."""
+    caplog.set_level("INFO", logger="jkbms2mqtt.dashboard_bbc")
+    assert bbc.note_legacy_files(tmp_path) == []
+    assert not caplog.records
+
+    base = tmp_path / "jkbms2mqtt"
+    (base / "packages").mkdir(parents=True)
+    (base / "dashboard.yaml").write_text("old\n")
+    (base / "packages" / "jkbms_aggregates.yaml").write_text("pkg\n")
+    found = bbc.note_legacy_files(tmp_path)
+    assert found == [base / "dashboard.yaml", base / "packages" / "jkbms_aggregates.yaml"]
+    (record,) = caplog.records
+    assert record.levelname == "INFO" and "MIGRATION.md" in record.getMessage()
+    bbc.install_bbc(tmp_path, bbc.packs_from_ids([1]))
+    assert (base / "dashboard.yaml").read_text() == "old\n"
+    assert (base / "packages" / "jkbms_aggregates.yaml").read_text() == "pkg\n"
 
 
 def test_write_without_prev(tmp_path: Path) -> None:
