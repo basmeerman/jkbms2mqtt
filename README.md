@@ -1,6 +1,6 @@
 # jkbms2mqtt — JK-BMS battery monitoring for Home Assistant
 
-![JK-BMS dashboard — bank overview](dashboards/docs/batterybank_overview.png)
+![Battery Bank dashboard — bank page](docs/bbc/screenshots/Bank_light.png)
 
 Bring your **JK-BMS battery bank into Home Assistant**. This add-on reads every
 pack over RS485 (Modbus) and publishes live data to MQTT with auto-discovery —
@@ -14,13 +14,11 @@ from Home Assistant.
 
 - **Every pack as a Home Assistant device** — all entities auto-discovered, no
   YAML to write.
-- **A ready-made multi-pack dashboard** the add-on writes for you and keeps in
-  sync: a bank summary (total power/current, hottest pack, lowest SoC, alarms)
-  plus a detail page per pack with cells, temperatures, and history.
-- **Battery Bank** (new in 3.0, formerly *Battery Bank Compact*) — a second, compact dashboard (Bank,
-  Overview, Capacity and one page per pack) whose cards ship inside the add-on:
-  no HACS cards, no CDN. It follows the add-on's pack catalog, so a new pack
-  gets its page without any YAML.
+- **The Battery Bank dashboard**, written and kept in sync by the add-on: Bank,
+  Overview, Capacity and one page per pack, with cells, temperatures, settings
+  and history. Its cards ship inside the add-on — no HACS cards, no CDN. It
+  follows the add-on's pack catalog, so a new pack gets its page without any
+  YAML.
 - **Bank figures, measured usage and capacity estimate** — the add-on computes
   bank SoC, current and spreads itself, integrates charged / discharged energy
   per pack, and estimates each pack's capacity from natural discharges, stored
@@ -31,7 +29,7 @@ from Home Assistant.
 
 |  |  |
 |---|---|
-| ![Per-pack detail](dashboards/docs/bms_1a.png) | ![Controls and history](dashboards/docs/bms_1b.png) |
+| ![Overview](docs/bbc/screenshots/Overview_light.png) | ![Pack page](docs/bbc/screenshots/Pack_03_light.png) |
 
 ## Requirements
 
@@ -70,40 +68,36 @@ In the add-on **Configuration** (options are grouped, each with a description):
 
   `bms_ids: auto` (default) finds the packs; or list the bus addresses, e.g.
   `1,2,3,4,5,6` or `0,2,3,4,5,6`.
-- **Home Assistant** — leave `install_dashboard: true` (default); set
-  `dashboard_cells` to your pack size if it isn't 16.
+- **Home Assistant** — leave `install_dashboard: true` (default).
 
 **Start** the add-on. Within a poll cycle, **Settings → Devices** lists
 `BMS_<address>` for every pack with all their entities — no dashboard YAML
 needed for this.
 
-### 3. Install the dashboard cards (once)
+### 3. Show the dashboard (one-time config block)
 
-Via [HACS](https://hacs.xyz/) → Frontend, install **Mushroom**,
-**entity-progress-card**, **stack-in-card**, then **restart Home Assistant**.
-
-### 4. Show the dashboard (one-time config block)
-
-The add-on has already written `<config>/jkbms2mqtt/dashboard.yaml` +
-`packages/jkbms_aggregates.yaml`. Add this to `configuration.yaml` and restart HA:
+The add-on has already written `<config>/jkbms2mqtt/battery_bank_compact.yaml`
+and installed its cards. Add this to `configuration.yaml` and restart HA:
 
 ```yaml
-homeassistant:
-  packages: !include_dir_named jkbms2mqtt/packages
 lovelace:
   dashboards:
-    jk-bms:  # Home Assistant requires a hyphen in a dashboard url path
+    battery-bank-compact:
       mode: yaml
-      title: JK-BMS
-      icon: mdi:battery
+      title: Battery Bank
+      icon: mdi:home-battery
       show_in_sidebar: true
-      filename: jkbms2mqtt/dashboard.yaml
+      filename: jkbms2mqtt/battery_bank_compact.yaml
 ```
 
-A **JK-BMS** dashboard appears in the sidebar — bank summary + a tile per pack,
-each linking to a detail page. Change `bms_ids` later and restart the add-on (with `auto`, passive listening adds a new pack by itself; active polling finds it at the next start);
-the dashboard regenerates with no re-paste. Toggling a write tier needs no
-regeneration at all: each settings row follows the bridge's tier sensors.
+A **Battery Bank** dashboard appears in the sidebar. It follows the packs the
+add-on knows: a new pack gets its page by itself, a pack you take out of
+`bms_ids` leaves it at the next start, and a pack that stops reporting stays,
+marked as not reporting. Refresh the browser to see a change. See the
+[manual](jkbms2mqtt/DOCS.md#battery-bank-dashboard) for the rare extra steps.
+
+> **Upgrading from 3.1 or earlier?** The old *JK-BMS* dashboard is no longer
+> generated — see [MIGRATION.md](MIGRATION.md) "3.1 → 3.2" to remove it.
 
 > **Upgrading from a build before 2.2.0?** Home Assistant never renames an
 > entity it has already registered, so your ids may still read
@@ -122,8 +116,8 @@ That's it. To make settings editable, enable `enable_basic_writes` /
 - 📖 [Add-on manual](jkbms2mqtt/DOCS.md) — wiring, every config option,
   the dashboard, writes, troubleshooting. (Also shown in HA's add-on
   *Documentation* tab.)
-- 📊 [Dashboards](dashboards/README.md) — what the dashboard shows, manual
-  install, and customising it.
+- 📊 [Battery Bank dashboard](jkbms2mqtt/DOCS.md#battery-bank-dashboard) —
+  setup, what it shows, how it follows your packs.
 
 **Reference**
 - [Entity reference](jkbms2mqtt/docs/ENTITIES.md) — every published entity, its

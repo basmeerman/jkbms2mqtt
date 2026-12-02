@@ -54,7 +54,9 @@ src/jkbms2mqtt/
 ├── packs.py           # remembered pack set + active-mode bus scan
 ├── passive_listener.py # native-bus frames → MQTT state (passive listening)
 ├── passive_source.py  # receive-only TCP / serial byte sources
-├── dashboard.py       # Lovelace dashboard generator (auto-install + CLI)
+├── dashboard_bbc.py   # Battery Bank dashboard generator
+├── dashboard_sync.py  # regenerates it when the pack catalog changes
+├── entity_ids.py      # Home Assistant entity ids from the entity table
 ├── entities.py        # declarative entity table → MQTT topic suffixes
 ├── mqtt.py            # HA Discovery payload + state-message builders
 ├── transport.py       # pymodbus client factory + connect-with-backoff

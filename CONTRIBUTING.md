@@ -11,7 +11,7 @@ The single entry point for working *on* jkbms2mqtt. Using it instead? See the
 ├── CONTRIBUTING.md      # this file
 ├── MIGRATION.md         # MQTT topic naming + write-tier policy
 ├── repository.yaml      # Home Assistant add-on repository manifest
-├── dashboards/          # Lovelace dashboard generator, sample output, docs
+├── dashboards/          # Battery Bank sample output + CI entity-drift guard
 └── jkbms2mqtt/          # the add-on + the Python package
     ├── config.yaml      # add-on options schema (HA Supervisor)
     ├── Dockerfile       # supervisor builds this image locally
@@ -48,7 +48,7 @@ Quality gates (all run in CI — see `.github/workflows/ci.yml`):
 
 CI jobs: **lint** (ruff + mypy), **test** (pytest + 100% coverage),
 **dashboards** (lint the generator, assert the committed sample is in sync, and
-the entity-drift check across every write-tier combination), and
+the entity-drift check), and
 **docker-build** (validates the supervisor's local-build path).
 
 ## Architecture
@@ -58,16 +58,15 @@ the `pymodbus` transport model, and the source-tree map.
 
 ## Dashboards
 
-The dashboard is generated, not hand-maintained. The generator lives in the
-package (`src/jkbms2mqtt/dashboard.py`); the add-on imports it to auto-install
-on startup, and `dashboards/generate.py` is a thin CLI wrapper.
+The Battery Bank dashboard is generated, not hand-maintained. The generator
+lives in the package (`src/jkbms2mqtt/dashboard_bbc.py`, entity ids from
+`entity_ids.py`); the add-on regenerates it from the pack catalog
+(`dashboard_sync.py`), and `dashboards/generate.py` writes the committed sample.
 
-- [`dashboards/README.md`](dashboards/README.md) — usage and entity ids.
-- [`dashboards/PLAN.md`](dashboards/PLAN.md) — design of record.
-- [`dashboards/TESTPLAN.md`](dashboards/TESTPLAN.md) — the live-HA verification
-  procedure.
+- [`dashboards/README.md`](dashboards/README.md) — sample, CI guard, entity ids.
+- [`docs/bbc/`](docs/bbc/) — spec, plan and contracts of record.
 - `dashboards/check_entities.py` — reconciles the dashboard's entity references
-  against the bridge's entity table, in every write-tier combination, so any
+  against the bridge's entity table, per pack page, so any
   added/removed/renamed entity fails the build.
 
 Entity ids are derived, not written down: Home Assistant slugifies the device

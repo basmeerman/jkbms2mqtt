@@ -4,14 +4,15 @@ Titled "Battery Bank" since 3.1 (formerly "Battery Bank Compact"); the url
 path ``battery-bank-compact``, the routes and the file name stay unchanged so
 existing links and ``lovelace:`` blocks keep working.
 
-A YAML-mode Lovelace dashboard, written next to the legacy ``dashboard.yaml``
-(which this module never touches) as ``<config>/jkbms2mqtt/battery_bank_compact.yaml``.
+A YAML-mode Lovelace dashboard, written as ``<config>/jkbms2mqtt/battery_bank_compact.yaml``
+when ``install_dashboard`` is on (the only dashboard the add-on writes since 3.2; the old
+JK-BMS ``dashboard.yaml`` of earlier versions is never touched).
 
 Views, in order (spec §2, NAV-01/02): ``bank``, ``overview``, ``capacity``,
-then one ``pack-<pack_id>`` view per non-archived pack in catalog order. Pack
-pages are ordinary visible views, never ``subview``. The only custom cards are
-the add-on's own ``custom:bbc-*`` elements (OPS-01); everything else is a
-native card.
+then one ``pack-<pack_id>`` view per pack of the bank (``active_packs``: not
+archived, expected) in catalog order. Pack pages are ordinary visible views,
+never ``subview``. The only custom cards are the add-on's own ``custom:bbc-*``
+elements (OPS-01); everything else is a native card.
 
 Every view is a ``panel`` view holding one native ``vertical-stack``:
 
@@ -22,8 +23,8 @@ Every view is a ``panel`` view holding one native ``vertical-stack``:
   diagnostics can never be laid out side by side (SET-06);
 - the last card of the stack is the view's Color legend (VIS-07).
 
-Entity ids are derived with the legacy generator's helpers
-(``dashboard.device_ent`` / ``device_setting`` / ``device_packed_bit``) from
+Entity ids are derived with ``entity_ids.device_ent`` / ``device_setting`` /
+``device_packed_bit`` from
 the entity table and the pack's device name, so ``BMS_0`` yields
 ``…bms_0_…`` (DISC-02). ``dashboards/check_entities.py`` verifies every id.
 
@@ -33,13 +34,16 @@ the bridge's runtime dependencies (issue #24).
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 
-from jkbms2mqtt import dashboard as legacy
+import yaml
+
+from jkbms2mqtt import entity_ids
 from jkbms2mqtt.bank_entities import BANK_ENTITIES
 from jkbms2mqtt.entities import (
     BRIDGE_DEVICE_NAME,
@@ -63,10 +67,32 @@ from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, 
 
 Card = dict[str, Any]
 
+
+class _Block(str):
+    """A string emitted as a YAML literal block scalar (``|``)."""
+
+
+def _block_representer(dumper: yaml.Dumper, data: _Block) -> yaml.ScalarNode:
+    return dumper.represent_scalar("tag:yaml.org,2002:str", str(data), style="|")
+
+
+yaml.add_representer(_Block, _block_representer)
+
+
+def dump_yaml(data: object) -> str:
+    """Clean static YAML: source order, unicode kept, block scalars for ``_Block``."""
+    return yaml.dump(data, sort_keys=False, allow_unicode=True, width=100)
+
 TITLE: Final = "Battery Bank"
 URL_PATH: Final = "battery-bank-compact"
 FILE_NAME: Final = "battery_bank_compact.yaml"
 PREV_SUFFIX: Final = ".prev"
+# What an add-on before 3.2 wrote next to it (the old JK-BMS dashboard and the
+# deprecated bank template package). Never written, changed or deleted since:
+# a ``lovelace:`` / ``packages:`` include may still point at them.
+LEGACY_FILES: Final = ("dashboard.yaml", "packages/jkbms_aggregates.yaml")
+
+logger = logging.getLogger(__name__)
 # Native history-graph entity limit in the current HA documentation (spec §6, HIST-02).
 MAX_HISTORY_ENTITIES: Final = 8
 DEFAULT_STALE_AFTER_S: Final = 15
@@ -148,17 +174,25 @@ def packs_from_ids(ids: Iterable[int], cells: Mapping[int, int] | int = MAX_CELL
 
 
 def active_packs(packs: Iterable[DashboardPack]) -> list[DashboardPack]:
-    """Non-archived packs in stable catalog order (``sort_key``, then ``pack_id``)."""
-    return sorted((p for p in packs if not p.archived), key=lambda p: (p.sort_key, p.pack_id))
+    """The packs the dashboard shows, in stable catalog order (``sort_key``, then ``pack_id``).
+
+    Every pack of the bank: not archived and expected. A pack configured out of an
+    explicit ``bms_ids`` is not expected (``Catalog.restrict_expected``) and leaves the
+    dashboard with the next regeneration; the catalog keeps it, so listing its address
+    again brings it back under the same ``pack_id``. A pack that merely stops reporting
+    stays expected, and so stays on the dashboard as not current (spec §8, DATA-02).
+    """
+    return sorted((p for p in packs if p.expected and not p.archived),
+                  key=lambda p: (p.sort_key, p.pack_id))
 
 
 # --------------------------------------------------------------------------- #
 # Entity ids.
 # --------------------------------------------------------------------------- #
 
-MODE_ENTITY: Final = legacy.MODE_SENSOR
-BASIC_WRITES_ENTITY: Final = legacy.tier_sensor(WriteTier.BASIC)
-SAFETY_WRITES_ENTITY: Final = legacy.tier_sensor(WriteTier.SAFETY)
+MODE_ENTITY: Final = entity_ids.MODE_SENSOR
+BASIC_WRITES_ENTITY: Final = entity_ids.tier_sensor(WriteTier.BASIC)
+SAFETY_WRITES_ENTITY: Final = entity_ids.tier_sensor(WriteTier.SAFETY)
 
 
 def bank_entity(object_id: str) -> str:
@@ -169,7 +203,7 @@ def bank_entity(object_id: str) -> str:
     """
     names = {e.object_id: e.name for e in BANK_ENTITIES}
     names.update({e.object_id: e.name for e in BANK_USAGE_ENTITIES})
-    return f"sensor.{BRIDGE_DEVICE_NAME}_{legacy._ha_slugify(names[object_id])}"
+    return f"sensor.{BRIDGE_DEVICE_NAME}_{entity_ids.ha_slugify(names[object_id])}"
 
 
 def usage_entity(pack: DashboardPack, object_id: str) -> str:
@@ -224,16 +258,16 @@ _PASSIVE_ABSENT_NAMEPLATE: Final = tuple(e.object_id for e in FIXED_SENSORS)
 def readonly_entity(pack: DashboardPack, key: str) -> str:
     """Entity id of a read-only field (``cell_<n>_…`` included) of ``pack``."""
     domain = _READ_ONLY_DOMAIN.get(key, "sensor")
-    return legacy.device_ent(domain, pack.bms_name, key)
+    return entity_ids.device_ent(domain, pack.bms_name, key)
 
 
 def setting_entities(pack: DashboardPack, source_key: str) -> tuple[str, str]:
     """``(read-only twin, control)`` entity ids of one setting of ``pack``."""
     if source_key in _PACKED_BIT_KEYS:
-        return (legacy.device_packed_bit(pack.bms_name, source_key, writable=False),
-                legacy.device_packed_bit(pack.bms_name, source_key, writable=True))
-    return (legacy.device_setting(pack.bms_name, source_key, writable=False),
-            legacy.device_setting(pack.bms_name, source_key, writable=True))
+        return (entity_ids.device_packed_bit(pack.bms_name, source_key, writable=False),
+                entity_ids.device_packed_bit(pack.bms_name, source_key, writable=True))
+    return (entity_ids.device_setting(pack.bms_name, source_key, writable=False),
+            entity_ids.device_setting(pack.bms_name, source_key, writable=True))
 
 
 def pack_entities(pack: DashboardPack) -> Card:
@@ -316,7 +350,7 @@ def legend(variant: str, fields: Sequence[str] | None = None) -> Card:
 
 
 def _markdown(text: str) -> Card:
-    return {"type": "markdown", "content": legacy._Block(text if text.endswith("\n") else text + "\n")}
+    return {"type": "markdown", "content": _Block(text if text.endswith("\n") else text + "\n")}
 
 
 def _history_group(title: str, rows: Sequence[tuple[str, str]]) -> Card:
@@ -587,7 +621,7 @@ def _header(packs: Sequence[DashboardPack]) -> str:
 
 def render_bbc(packs: Iterable[DashboardPack], *, stale_after_s: int = DEFAULT_STALE_AFTER_S) -> str:
     packs = list(packs)
-    return _header(active_packs(packs)) + legacy.dump_yaml(build_bbc(packs, stale_after_s=stale_after_s))
+    return _header(active_packs(packs)) + dump_yaml(build_bbc(packs, stale_after_s=stale_after_s))
 
 
 # --------------------------------------------------------------------------- #
@@ -627,8 +661,26 @@ def install_bbc(config_dir: Path, packs: Iterable[DashboardPack], *,
                 stale_after_s: int = DEFAULT_STALE_AFTER_S) -> Path:
     """Write ``<config>/jkbms2mqtt/battery_bank_compact.yaml`` (C6), keeping ``.prev``.
 
-    Leaves the legacy ``dashboard.yaml`` and the aggregates package alone.
+    Leaves every other file there alone, including the ``dashboard.yaml`` and
+    ``packages/`` an add-on before 3.2 wrote (MIGRATION.md "3.1 → 3.2").
     """
     path = Path(config_dir) / "jkbms2mqtt" / FILE_NAME
     write_bbc(path, packs, keep_prev=True, stale_after_s=stale_after_s)
     return path
+
+
+def note_legacy_files(config_dir: Path) -> list[Path]:
+    """Log once which pre-3.2 dashboard files are still there; returns them.
+
+    The add-on leaves them alone (deleting one would break a Home Assistant
+    configuration that still includes it); MIGRATION.md says how to remove them.
+    """
+    base = Path(config_dir) / "jkbms2mqtt"
+    found = [base / name for name in LEGACY_FILES if (base / name).exists()]
+    if found:
+        logger.info(
+            "install_dashboard: the old JK-BMS dashboard is no longer generated; %s "
+            "left untouched — see MIGRATION.md \"3.1 → 3.2\" to remove it",
+            ", ".join(str(p) for p in found),
+        )
+    return found

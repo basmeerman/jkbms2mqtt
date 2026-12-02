@@ -4,6 +4,52 @@ This document describes the MQTT topic naming convention used by `jkbms2mqtt`
 and the write-tier safety policy. It is also the reference for anyone porting
 dashboards or automations from another JK-BMS-to-MQTT solution.
 
+## 3.1 → 3.2
+
+3.2.0 makes Battery Bank the add-on's only dashboard. The bridge, its
+entities, the bank sensors and MQTT topics are unchanged.
+
+- **`install_dashboard` now means the Battery Bank dashboard.** The add-on
+  no longer writes the old *JK-BMS* dashboard (`<config>/jkbms2mqtt/dashboard.yaml`)
+  or the deprecated bank template package
+  (`<config>/jkbms2mqtt/packages/jkbms_aggregates.yaml`). It does **not**
+  delete them either: your `configuration.yaml` may still include them, and
+  deleting a file Home Assistant includes would break its configuration check.
+  While they are there the add-on logs one line at start pointing here.
+  Remove them yourself, in this order:
+
+  1. Move any automation or card that still uses the package's template
+     sensors (*JKBMS Bank Total Power*, *JKBMS Bank Total Current*, *JKBMS
+     Bank Min SoC*, *JKBMS Bank Max Temp*, *JKBMS Any Alarm*) to the add-on's
+     own bank sensors (`sensor.jkbms2mqtt_bank_*`).
+  2. In `configuration.yaml`, delete the JK-BMS dashboard block under
+     `lovelace: dashboards:` (the one with
+     `filename: jkbms2mqtt/dashboard.yaml`, usually `jk-bms:`), and the line
+     `packages: !include_dir_named jkbms2mqtt/packages` (or any other
+     `packages:` include of `jkbms2mqtt/packages`). Keep the
+     `battery-bank-compact:` block.
+  3. **Developer tools → YAML → Check configuration**, then restart Home
+     Assistant.
+  4. Delete `<config>/jkbms2mqtt/dashboard.yaml` and the folder
+     `<config>/jkbms2mqtt/packages/`. Leave `battery_bank_compact.yaml` (and
+     its `.prev`) alone; the add-on writes those.
+
+  The HACS cards the JK-BMS dashboard needed (Mushroom, entity-progress-card,
+  stack-in-card) are no longer needed by this add-on; uninstall them only if
+  nothing else of yours uses them.
+- **Options `dashboard_cells` and `bank_completeness` are gone.** They only
+  shaped the old dashboard and its template package. A stored value is
+  ignored; the Configuration tab no longer shows them. Battery Bank takes each
+  pack's cell count from the pack itself, and the add-on's bank sensors always
+  make a figure unknown while a pack is missing, with a `5/6`-style subtotal
+  (what `strict` did).
+- **A pack taken out of `bms_ids` leaves the dashboard**, now also in passive
+  listening: it is *not expected* — out of the bank totals and off the Battery
+  Bank dashboard after the next start — while the catalog keeps it and its
+  history. Listing the address again brings it back under the same pack id.
+  A listed pack that stops reporting stays on the dashboard, shown as not
+  reporting; to retire one for good use **Archive** (manual, *Pack catalog*).
+
 ## 3.0 → 3.1
 
 3.1.0 changes the look of the add-on's own dashboard only; the bridge, its

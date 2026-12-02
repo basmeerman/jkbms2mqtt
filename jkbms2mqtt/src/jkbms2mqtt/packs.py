@@ -1,8 +1,8 @@
 """Which packs the bridge serves: remembered set and active bus scan.
 
 With ``bms_ids: auto`` the packs are found rather than configured. The set is
-remembered in ``/data`` so that a restart (a) generates the dashboard for every
-pack straight away, before any traffic, and (b) does not lose a pack that
+remembered in ``/data`` so that a restart (a) announces every pack straight
+away, before any traffic, and (b) does not lose a pack that
 happens to be silent at that moment.
 """
 

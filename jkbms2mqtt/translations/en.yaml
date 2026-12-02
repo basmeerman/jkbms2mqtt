@@ -95,18 +95,12 @@ configuration:
     fields:
       install_dashboard:
         name: Install dashboard
-        description: Write the JK-BMS dashboard and bank sensors into the Home Assistant config folder.
-      dashboard_cells:
-        name: Cells per pack on dashboard
-        description: Cell rows shown per pack.
+        description: >-
+          Install the Battery Bank dashboard into the Home Assistant config folder
+          and keep it in step with the packs the add-on knows.
       clean_orphaned_discovery:
         name: Remove orphaned entities
         description: At startup, remove entities of packs this add-on no longer serves.
-      bank_completeness:
-        name: Bank totals when a pack is missing
-        description: >-
-          strict = bank totals become unavailable while any pack is missing;
-          partial = total the packs that report.
   capacity_profile:
     name: Capacity estimate
     description: >-

@@ -1,6 +1,6 @@
 ---
 name: jkbms2mqtt
-version: "3.1.0"
+version: "3.2.0"
 slug: jkbms2mqtt
 description: JK-BMS to MQTT bridge using the standard RS485 Modbus V1.0 / V1.1 protocol
 url: https://github.com/basmeerman/jkbms2mqtt
@@ -24,7 +24,7 @@ services:
 map:
   - share:rw
   # Write access to the HA config dir (/homeassistant) so the add-on can
-  # auto-install the Lovelace dashboard + package (install_dashboard option).
+  # install the Battery Bank dashboard and its frontend module (install_dashboard).
   - homeassistant_config:rw
   # The add-on's own folder (/config here, /addon_configs/<slug> on the
   # host): a daily database snapshot that survives an uninstall.
@@ -70,9 +70,7 @@ options:
     ha_status_topic: homeassistant/status
   home_assistant:
     install_dashboard: true
-    dashboard_cells: 16
     clean_orphaned_discovery: false
-    bank_completeness: strict
   capacity_profile:
     start_soc_min: 95
     end_soc_max: 15
@@ -116,9 +114,7 @@ schema:
     ha_status_topic: str
   home_assistant:
     install_dashboard: bool
-    dashboard_cells: int(1,32)
     clean_orphaned_discovery: bool
-    bank_completeness: list(strict|partial)
   # Capacity estimate run criteria; end < start and min_drop <= start - end
   # are checked at startup.
   capacity_profile:

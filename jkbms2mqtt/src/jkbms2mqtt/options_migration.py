@@ -27,7 +27,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
-from jkbms2mqtt.config import LEGACY_KEYS, LEGACY_TOPOLOGY, OPTION_GROUPS
+from jkbms2mqtt.config import LEGACY_KEYS, LEGACY_TOPOLOGY, OPTION_GROUPS, RETIRED_OPTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def migrated_options(raw: dict[str, Any]) -> dict[str, Any] | None:
     Starts from the groups as they are (Home Assistant's defaults on the first
     start), overlays every flat key that is still present, and drops the flat
     keys. Values keep their stored form; only the renamed ``topology`` value
-    is translated.
+    is translated. ``RETIRED_OPTIONS`` (flat or grouped) are not carried over.
     """
     legacy = {k: v for k, v in raw.items() if k in LEGACY_KEYS}
     if not legacy:
@@ -61,7 +61,10 @@ def migrated_options(raw: dict[str, Any]) -> dict[str, Any] | None:
     out: dict[str, Any] = {}
     for group, options in OPTION_GROUPS.items():
         current = raw.get(group)
-        values: dict[str, Any] = dict(current) if isinstance(current, dict) else {}
+        values: dict[str, Any] = (
+            {k: v for k, v in current.items() if k not in RETIRED_OPTIONS}
+            if isinstance(current, dict) else {}
+        )
         for option, field in options.items():
             if field in legacy:
                 values[option] = legacy[field]

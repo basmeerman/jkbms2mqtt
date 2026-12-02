@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""CI guard: the dashboard must reference exactly the bridge's published entities.
+"""CI guard: the Battery Bank dashboard must reference exactly the bridge's entities.
 
 The bridge's entity table (``jkbms2mqtt.entities``) is the source of truth for
-what gets published. This script enumerates that table, then enumerates every
-entity the generated dashboard + aggregates package reference, reconciles the
-two at the ``(domain, object_id)`` level, and fails the build on any drift:
+what gets published. This script enumerates that table, then every entity id
+anywhere in the generated Battery Bank dashboard (``dashboard_bbc``), and fails
+the build on any drift, per pack:
 
-- a verified bridge entity the dashboard does NOT surface (coverage gap), or
-- a dashboard reference with no matching bridge entity (stale / typo'd ref).
+- each pack-device id must name an entity the bridge publishes for that pack,
+  each bridge-device id (``*.jkbms2mqtt_*``) one of the bridge's own entities
+  (mode, write tiers, bank sensors, bank usage and capacity);
+- every verified pack entity and every per-pack usage/capacity entity
+  (contract C8) must appear on every pack page, every bank usage/capacity
+  entity on the Capacity page, and DC power must not appear at all (spec UI-01).
 
 So if someone adds, removes, or renames an entity in ``entities.py`` /
 ``jk_settings.py`` without updating the dashboard, the build goes red.
@@ -15,23 +19,15 @@ So if someone adds, removes, or renames an entity in ``entities.py`` /
 Every setting is published twice — a read-only ``sensor`` / ``binary_sensor``
 twin and a ``number`` / ``switch`` control — and both exist whatever the write
 tiers are set to: a tier gates the control's *availability*, not its existence.
-The dashboard shows both, one per conditional row, so the check is tier-free.
+The pack page shows both, so the check is tier-free.
 
-Entity ids come from the entity names via Home Assistant's slug rule, so a
-description edit changes an id. This check works on object ids and therefore
-catches *set* drift, not slug drift; for that, run
-``out/verify-entities.jinja`` against a live instance.
+Entity ids come from the entity names via Home Assistant's slug rule
+(``jkbms2mqtt.entity_ids``), so a description edit changes an id. This check
+works on object ids and therefore catches *set* drift, not slug drift.
 
-The Battery Bank dashboard (``dashboard_bbc``) is checked the same
-way, per pack and for every entity id anywhere in its YAML tree: each pack-
-device id must name an entity the bridge publishes for that pack, each
-bridge-device id (``*.jkbms2mqtt_*``) one of the bridge's own entities (mode,
-write tiers, bank sensors, bank usage and capacity), every verified pack entity
-and every per-pack usage/capacity entity (contract C8) must appear on every pack
-page, every bank usage/capacity entity on the Capacity page, and DC power must
-not appear at all (spec UI-01). It is generated for packs at addresses 0..6, so
-BMS_0 is covered (DISC-02). The per-pack C8 entities belong to the pack identity,
-not the address: ``sensor.jkbms2mqtt_<pack_id>_<object_id>`` (the discovery
+The dashboard is generated for packs at addresses 0..6, so BMS_0 is covered
+(DISC-02). The per-pack C8 entities belong to the pack identity, not the
+address: ``sensor.jkbms2mqtt_<pack_id>_<object_id>`` (the discovery
 ``default_entity_id``, ``jkbms2mqtt.usage_entities.pack_entity_id``); each pack
 page must show its own pack's and no other pack's.
 
@@ -44,8 +40,7 @@ import re
 import sys
 from pathlib import Path
 
-from jkbms2mqtt import dashboard as generate  # slug table + card builders (the real generator)
-from jkbms2mqtt import dashboard_bbc
+from jkbms2mqtt import dashboard_bbc, entity_ids
 from jkbms2mqtt.bank_entities import BANK_ENTITIES
 from jkbms2mqtt.entities import (
     BRIDGE_DEVICE_NAME,
@@ -69,10 +64,6 @@ from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, 
 HERE = Path(__file__).parent
 # Cell count the committed sample is generated with (see the header of the YAML).
 CELLS = 16
-# Verified bridge entities intentionally not shown on the dashboard, if any.
-# Empty today — every verified entity is surfaced. Add "(domain, object_id)"
-# tuples here (with a reason) to consciously exclude one.
-ALLOW_MISSING: set[tuple[str, str]] = set()
 # Published per-pack entities the Battery Bank pack page intentionally
 # leaves out: the lifetime Ah counters. Spec §5 shows energy in kWh and Ah only
 # for separately named BMS capacity data; the kWh twins are on the page.
@@ -89,8 +80,8 @@ _ENTITY_ID = re.compile(rf"^({_DOMAINS})\.[a-z0-9_]+$")
 _IDENTITY_REF = re.compile(r"^sensor\.jkbms2mqtt_p\d{3,}_[a-z0-9_]+$")
 # Addresses the Battery Bank check generates (BMS_0 included).
 BBC_IDS = tuple(range(0, 7))
-# entity-id slug -> object_id, the reverse of the generator's slug table.
-_BY_SLUG = {slug: object_id for object_id, slug in generate.SLUG.items()}
+# entity-id slug -> object_id, the reverse of the slug table.
+_BY_SLUG = {slug: object_id for object_id, slug in entity_ids.SLUG.items()}
 
 
 def bridge_entities() -> set[tuple[str, str]]:
@@ -125,24 +116,6 @@ def bridge_entities() -> set[tuple[str, str]]:
     return out
 
 
-def dashboard_entities() -> set[tuple[str, str]]:
-    """Every (domain, object_id) the dashboard + package reference.
-
-    Scans BMS_1 references; the bank aggregates (``*.jkbms_*``) don't match the
-    ``bms_1_`` prefix and are correctly ignored.
-    """
-    texts = [
-        generate.dump_yaml(generate.build_dashboard([1], {1: CELLS})),
-        generate.dump_yaml(generate.aggregates_package([1])),
-    ]
-    out: set[tuple[str, str]] = set()
-    for text in texts:
-        for domain, n, slug in _REF.findall(text):
-            if n == "1":
-                out.add((domain, _BY_SLUG.get(slug, slug)))
-    return out
-
-
 def identity_entities(pack_id: str) -> set[str]:
     """Entity ids of one pack identity's usage/capacity sensors (C8), as published."""
     return {pack_entity_id(pack_id, e.object_id) for e in PACK_USAGE_ENTITIES}
@@ -150,7 +123,7 @@ def identity_entities(pack_id: str) -> set[str]:
 
 def bank_usage_entities() -> set[str]:
     """Entity ids of the bank usage/capacity sensors on the bridge device (C8)."""
-    slug = generate._ha_slugify
+    slug = entity_ids.ha_slugify
     return {f"sensor.{BRIDGE_DEVICE_NAME}_{slug(e.name)}" for e in BANK_USAGE_ENTITIES}
 
 
@@ -165,7 +138,7 @@ def unverified_twins() -> set[tuple[str, str]]:
 
 def bridge_device_entities() -> set[str]:
     """Entity ids on the bridge's own device: mode, write tiers, bank sensors (C3, C8)."""
-    slug = generate._ha_slugify
+    slug = entity_ids.ha_slugify
     out = {f"sensor.{BRIDGE_DEVICE_NAME}_{slug(BRIDGE_MODE_NAME)}"}
     out |= {f"binary_sensor.{BRIDGE_DEVICE_NAME}_{slug(t.name)}" for t in BRIDGE_TIER_SENSORS}
     out |= {f"sensor.{BRIDGE_DEVICE_NAME}_{slug(e.name)}" for e in BANK_ENTITIES}
@@ -223,7 +196,7 @@ def _check_bbc() -> bool:
             (m.group(1), _BY_SLUG.get(m.group(3), m.group(3)))
             for eid in _entity_ids(view) if (m := _REF.fullmatch(eid)) and m.group(2) == str(pack.bus_address)
         }
-        for domain, oid in sorted(published - excluded - ALLOW_MISSING - BBC_ALLOW_MISSING - shown):
+        for domain, oid in sorted(published - excluded - BBC_ALLOW_MISSING - shown):
             problems.append(f"    + {domain}.<bms>_{oid} — published, not on page {view['path']}")
         on_page = {eid for eid in _entity_ids(view) if _IDENTITY_REF.fullmatch(eid)}
         allowed_missing = {pack_entity_id(pack.pack_id, o) for _, o in BBC_ALLOW_MISSING}
@@ -241,33 +214,13 @@ def _check_bbc() -> bool:
     return False
 
 
-def _check() -> bool:
-    bridge = bridge_entities()
-    dash = dashboard_entities()
-
-    missing = sorted(bridge - dash - ALLOW_MISSING)  # bridge has, dashboard lacks
-    unknown = sorted(dash - bridge)  # dashboard refs, bridge doesn't publish
-
-    if not missing and not unknown:
-        print(f"OK: dashboard references all {len(bridge)} verified entities, no extras.")
-        return True
-
-    print("DRIFT:")
-    for domain, oid in missing:
-        print(f"    + {domain}.<bms>_{oid} — published, not on the dashboard")
-    for domain, oid in unknown:
-        print(f"    - {domain}.<bms>_{oid} — on the dashboard, not published")
-    return False
-
-
 def main() -> int:
-    ok = _check()
-    if _check_bbc() and ok:
+    if _check_bbc():
         return 0
     print(
-        "\nFix: update the generator (card builders in jkbms2mqtt/dashboard.py) to match "
-        "the bridge's entity table, regenerate, and commit. If an omission is "
-        "intentional, add it to ALLOW_MISSING with a reason."
+        "\nFix: update the generator (jkbms2mqtt/dashboard_bbc.py) to match the "
+        "bridge's entity table, regenerate, and commit. If an omission is "
+        "intentional, add it to BBC_ALLOW_MISSING with a reason."
     )
     return 1
 

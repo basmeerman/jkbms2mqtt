@@ -64,8 +64,8 @@ from zoneinfo import ZoneInfo
 
 from jkbms2mqtt.capacity import SOC_DC_ESTIMATE_V1, RunDetector, RunResult, SocDcEstimateV1
 from jkbms2mqtt.catalog import Binding, Catalog, CatalogError
-from jkbms2mqtt.dashboard import device_ent
 from jkbms2mqtt.energy import EnergyTotals, Integrator, Sample, bucketize
+from jkbms2mqtt.entity_ids import device_ent
 from jkbms2mqtt.ha_statistics import HOUR, floor_hour, pack_statistic_id
 from jkbms2mqtt.ha_ws import HaWebSocket
 from jkbms2mqtt.store import AggRow, ImportRow, RunRow, Store, day_key, month_key
@@ -140,7 +140,7 @@ class ImportRequest:
 
 
 def default_entities(bms_name: str) -> EntityMap:
-    """The pack's own sensors, named as Home Assistant names them (``dashboard.device_ent``)."""
+    """The pack's own sensors, named as Home Assistant names them (``entity_ids.device_ent``)."""
     keys = ("total_voltage", "total_current", "soc_percentage")
     return EntityMap(*(device_ent("sensor", bms_name, key) for key in keys))
 

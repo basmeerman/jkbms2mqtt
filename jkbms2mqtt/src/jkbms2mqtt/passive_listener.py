@@ -70,9 +70,9 @@ PacksChangedFn = Callable[[list[int]], None]
 # Status frames needed before an unlisted address becomes a pack.
 CONFIRM_FRAMES = 2
 # With bms_ids auto, a found pack that stays silent this long is forgotten:
-# dropped from the remembered set and the dashboard, so a removed pack does
-# not hold the bank totals unavailable forever. Heard again, it comes back.
-# The catalog never forgets: this affects the transport set only.
+# dropped from the remembered set (its discovery is no longer republished).
+# Heard again, it comes back. The catalog never forgets: this affects the
+# transport set only; the dashboard and bank totals follow the catalog.
 FORGET_AFTER_S = 3600.0
 
 REJECTION = (
@@ -248,7 +248,7 @@ class PassiveListener:
         forgotten = False
         # Forget only while the bus demonstrably works: some pack is current.
         # A gateway or bus outage silences every pack at once and must not
-        # wipe the remembered set and the dashboard.
+        # wipe the remembered set.
         bus_alive = any(
             p.confirmed and p.last_frame is not None
             and now - p.last_frame <= self.settings.stale_after_s

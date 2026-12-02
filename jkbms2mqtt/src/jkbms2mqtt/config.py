@@ -60,12 +60,6 @@ MAX_BUS_ADDRESS = 15
 
 
 @unique
-class BankCompleteness(str, Enum):
-    STRICT = "strict"
-    PARTIAL = "partial"
-
-
-@unique
 class LogLevel(str, Enum):
     DEBUG = "debug"
     INFO = "info"
@@ -126,13 +120,10 @@ class Settings(BaseModel):
     log_level: LogLevel = LogLevel.INFO
     recording_enabled: bool = False
 
-    # Auto-install the Lovelace dashboard + bank-aggregates package into the HA
-    # config dir on startup (writes to <config>/jkbms2mqtt/). Default on for a
-    # near-zero-setup experience; needs the homeassistant_config map. See DOCS.md.
+    # Install the Battery Bank dashboard into the HA config dir and keep it in
+    # step with the pack catalog (<config>/jkbms2mqtt/battery_bank_compact.yaml
+    # + its frontend module). Default on; needs the homeassistant_config map.
     install_dashboard: bool = True
-    # Cells per pack used when generating that dashboard (homogeneous bank). Mixed
-    # banks: leave at the max; unused cell rows simply show Unavailable.
-    dashboard_cells: Annotated[int, Field(ge=1, le=32)] = 16
 
     # On startup, clear retained discovery configs of packs that are no longer
     # in bms_ids (a decommissioned pack, or a changed bms_name_prefix), which
@@ -140,10 +131,6 @@ class Settings(BaseModel):
     # only temporarily left out of bms_ids would lose its device, area and
     # names. (One add-on instance per broker is supported.) See DOCS.md.
     clean_orphaned_discovery: bool = False
-
-    # Bank totals on the generated dashboard when a pack has no current value:
-    # "strict" makes them unavailable, "partial" totals the packs that report.
-    bank_completeness: BankCompleteness = BankCompleteness.STRICT
 
     # Capacity estimate profile (spec §10 step 2): a run starts at SoC >=
     # start, ends at SoC <= end and drops at least min_drop percentage points.
@@ -283,9 +270,7 @@ OPTION_GROUPS: dict[str, dict[str, str]] = {
     },
     "home_assistant": {
         "install_dashboard": "install_dashboard",
-        "dashboard_cells": "dashboard_cells",
         "clean_orphaned_discovery": "clean_orphaned_discovery",
-        "bank_completeness": "bank_completeness",
     },
     "capacity_profile": {
         "start_soc_min": "capacity_start_soc_min",
@@ -304,6 +289,11 @@ LEGACY_KEYS: frozenset[str] = frozenset(
     field for group in OPTION_GROUPS.values() for field in group.values()
 )
 
+# Options removed with the old JK-BMS dashboard in 3.2 (they only shaped that
+# dashboard and its template package). A stored value — grouped, or flat from
+# 2.5.x — is ignored, never an error: the Supervisor may still hand it over.
+RETIRED_OPTIONS: frozenset[str] = frozenset({"dashboard_cells", "bank_completeness"})
+
 
 def flatten_options(raw: dict[str, object]) -> dict[str, object]:
     """Map grouped options onto the flat ``Settings`` fields.
@@ -311,7 +301,8 @@ def flatten_options(raw: dict[str, object]) -> dict[str, object]:
     A flat (2.5.x) key wins over the same option inside a group. Home
     Assistant fills groups an unmigrated install has never seen with their
     defaults, so on that first start the flat key is the user's own value and
-    the group's is not. Unknown keys pass through, for ``Settings`` to reject.
+    the group's is not. Unknown keys pass through, for ``Settings`` to reject;
+    ``RETIRED_OPTIONS`` are dropped.
     """
     out: dict[str, object] = {}
     for key, value in raw.items():
@@ -321,11 +312,11 @@ def flatten_options(raw: dict[str, object]) -> dict[str, object]:
         for option, field in group.items():
             if option in value:
                 out[field] = value[option]
-        unknown = set(value) - set(group)
+        unknown = set(value) - set(group) - RETIRED_OPTIONS
         if unknown:
             raise ValueError(f"unknown option(s) in {key}: {sorted(unknown)}")
     for key, value in raw.items():
-        if key not in OPTION_GROUPS or not isinstance(value, dict):
+        if (key not in OPTION_GROUPS or not isinstance(value, dict)) and key not in RETIRED_OPTIONS:
             out[key] = value
     return out
 

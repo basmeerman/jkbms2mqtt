@@ -23,8 +23,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from jkbms2mqtt.dashboard import device_ent
 from jkbms2mqtt.energy import EnergyTotals
+from jkbms2mqtt.entity_ids import device_ent
 from jkbms2mqtt.ha_statistics import export_statistics
 from jkbms2mqtt.import_mqtt import IMPORT_REPORT_TOPIC, ImportState
 from jkbms2mqtt.store import Store, StorePaths, StoreWriter

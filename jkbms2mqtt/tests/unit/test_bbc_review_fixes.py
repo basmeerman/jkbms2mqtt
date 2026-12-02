@@ -543,10 +543,21 @@ async def test_7_explicit_bms_ids_drop_other_packs_from_the_bank(tmp_path: Path)
     writer.close()
 
 
-def test_7_auto_and_passive_keep_every_pack_expected(tmp_path: Path) -> None:
-    for settings in (Settings(), Settings(topology=Topology.PASSIVE_LISTENING, bms_ids=[1])):
+def test_7_auto_keeps_every_pack_expected(tmp_path: Path) -> None:
+    for settings in (Settings(), Settings(topology=Topology.PASSIVE_LISTENING)):
         catalog, _ = open_catalog(settings, known=[1, 3], open_store=_no_store, utc=lambda: T0)
         assert all(p.expected for p in catalog.packs())
+
+
+def test_7_passive_explicit_bms_ids_drop_other_packs(tmp_path: Path) -> None:
+    """3.2: passive listening with an explicit bms_ids restricts the expected packs too (it
+    ignores the other addresses anyway), so a configured-out pack leaves the bank totals and
+    the Battery Bank dashboard; the catalog keeps it, not archived."""
+    settings = Settings(topology=Topology.PASSIVE_LISTENING, bms_ids=[0, 1])
+    catalog, _ = open_catalog(settings, known=[0, 1, 3], open_store=_no_store, utc=lambda: T0)
+    by_address = {p.bus_address: p for p in catalog.packs()}
+    assert [(by_address[a].expected, by_address[a].archived) for a in (0, 1, 3)] == [
+        (True, False), (True, False), (False, False)]
 
 
 def _no_store() -> Store:
