@@ -11,7 +11,7 @@ rejection and never reach a bus.
 
 Both modes share one ``Catalog`` for the life of the process, persisted in
 the SQLite ``Store`` and published on MQTT by a ``CatalogPublisher`` per
-session. Two more process-wide catalog sample sinks feed Battery Bank Compact:
+session. Two more process-wide catalog sample sinks feed Battery Bank:
 a ``LiveTracker`` (bank sensors, published by a ``BankPublisher`` per session)
 and the ``UsagePipeline`` (energy, capacity runs; published by a
 ``UsagePublisher`` per session). Every session is a new energy source, so the
@@ -94,7 +94,7 @@ logger = logging.getLogger(__name__)
 HA_CONFIG_DIR = Path("/homeassistant")
 # The add-on's persistent storage (frontend install state lives here).
 DATA_DIR = Path("/data")
-# How often the Battery Bank Compact dashboard checks for a settled catalog change.
+# How often the Battery Bank dashboard checks for a settled catalog change.
 DASHBOARD_CHECK_S = 1.0
 
 
@@ -1111,7 +1111,7 @@ def _install_dashboard(  # pragma: no cover - add-on glue
 
 
 def _sync_bbc(sync: DashboardSync, *, force: bool = False) -> None:  # pragma: no cover - add-on glue
-    """One (debounced) Battery Bank Compact regeneration; failures are logged, never fatal."""
+    """One (debounced) Battery Bank regeneration; failures are logged, never fatal."""
     try:
         written = sync.sync() if force else sync.step()
     except OSError as exc:
@@ -1132,7 +1132,7 @@ def _sync_bbc(sync: DashboardSync, *, force: bool = False) -> None:  # pragma: n
 async def _battery_bank_compact(  # pragma: no cover - add-on glue
     settings: Settings, catalog: Catalog, config_dir: Path = HA_CONFIG_DIR
 ) -> None:
-    """Battery Bank Compact: install the frontend module once, then keep the
+    """Battery Bank: install the frontend module once, then keep the
     dashboard in step with the catalog (regenerated on structure changes,
     debounced). Runs beside the bridge, so a slow Home Assistant API never
     delays monitoring; ``install_frontend`` logs and never raises.

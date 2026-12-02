@@ -405,7 +405,7 @@ export function renderPackCapacity(hass, pack, { navigate = true, detail = false
   const nominal = m.nominalKwh === null ? [] : [{ from: null, to: null, kwh: m.nominalKwh }];
   const card = `
 <article class="card cap" data-pack-id="${esc(pack.pack_id)}" data-mode="pack"${detail ? ' data-detail="1"' : ""}>
-  <header class="head"><h3 class="name">${esc(pack.name)}</h3><span class="status secondary" data-status="${esc(m.status)}">${esc(m.status)}</span></header>
+  <header class="head"><h3 class="name sect-h">${esc(detail ? "Capacity" : pack.name)}</h3><span class="status secondary" data-status="${esc(m.status)}">${esc(m.status)}</span></header>
   ${packHeadlineHtml(hass, m)}
   <section class="usagesec"><h4>Usage</h4>${usage24Html(hass, st(e.usage_24h), now)}${periodUsageHtml(hass, period, usage, lifetime)}</section>
   ${selector ? periodSelectorHtml(period) : ""}
@@ -460,7 +460,7 @@ export function renderBankCapacity(hass, config, { period, usage, now, selector 
 
   return `
 <section class="card cap capbank" data-mode="bank">
-  <header class="head"><h2>${esc(config.title ?? "Battery bank capacity")}</h2><span class="status secondary" data-status="${esc(statusText)}">${esc(statusText)} · ${esc(avail)}</span></header>
+  <header class="head"><h2 class="sect-h">${esc(config.title ?? "Battery bank capacity")}</h2><span class="status secondary" data-status="${esc(statusText)}">${esc(statusText)} · ${esc(avail)}</span></header>
   <div class="ctiles head6">
     ${tile("Estimated bank capacity", valueHtml(kwh(m.total, hass, totalReason), { cls: "cyan" }), { key: "bank_estimate" })}
     ${tile("Nominal bank capacity", valueHtml(kwh(m.nominal, hass, "Not received")), { key: "bank_nominal" })}
@@ -498,13 +498,12 @@ export class BbcCapacityCard extends PeriodFollower {
   static get styles() {
     return `${PACK_CSS}${PERIOD_CSS}${TREND_CSS}
 .cap { display: flex; flex-direction: column; gap: 12px; container-type: inline-size; container-name: pack; }
-.capbank h2 { font-size: 1.2em; }
 .status { font-size: 0.85em; }
 .ctiles { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .ctiles.head3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @container pack (max-width: 460px) { .ctiles.head3 { grid-template-columns: 1fr; } }
 .subv { display: block; font-size: 0.8em; }
-h4 { font-size: 0.95em; }
+h4, .histsel h3 { font-size: var(--bbc-h-sub); font-weight: 600; }
 h5 { margin: 0; font-size: 0.85em; font-weight: 600; color: var(--bbc-text-secondary); }
 .usagesec, .usage, .lifetime, .histsel, .trendsec, .annual, .runs, .monthly, .bmsvals { display: flex; flex-direction: column; gap: 6px; }
 .prov, .periodline, .small { font-size: 0.85em; }

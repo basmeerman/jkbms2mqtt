@@ -21,7 +21,7 @@ test("DATA-04: a missing cell is not counted as 0 V", () => {
   assert.ok(Math.abs(a.avg - 3.33) < 1e-9, "avg over valid cells only");
 });
 
-test("DATA-04: all valid values equal → no extremes, text MIN = MAX", () => {
+test("DATA-04: all valid values equal → no colour and no marker text", () => {
   const a = c.analyzeCells([3.33, 3.33, 3.33, null]);
   assert.equal(a.allEqual, true);
   assert.deepEqual(a.minIdx, []);
@@ -31,8 +31,9 @@ test("DATA-04: all valid values equal → no extremes, text MIN = MAX", () => {
     "sensor.b": S("3.330", { unit_of_measurement: "V" }),
   });
   const html = c.renderCellGrid(hass, ["sensor.a", "sensor.b"]);
-  assert.match(html, /MIN = MAX 3\.330 V/);
+  assert.match(html, /All cells 3\.330 V/);
   assert.doesNotMatch(html, /class="cell (min|max)"/);
+  assert.doesNotMatch(html, /MIN|MAX|lowest|highest/);
 });
 
 test("grid columns: 16 → 2×8 wide / 4×4 narrow; other counts scale", () => {
@@ -43,7 +44,7 @@ test("grid columns: 16 → 2×8 wide / 4×4 narrow; other counts scale", () => {
 });
 
 for (const n of [8, 16, 24]) {
-  test(`DATA-04: ${n} cells render with source numbering and MIN/MAX text`, () => {
+  test(`DATA-04: ${n} cells render with source numbering; lowest blue / highest red without MIN/MAX text`, () => {
     const pack = packConfig(3, { cells: n });
     const e = pack.entities;
     const over = {};
@@ -56,14 +57,28 @@ for (const n of [8, 16, 24]) {
     assert.equal(cells.length, n);
     assert.equal(cells[0].getAttribute("data-cell"), "1");
     assert.ok(cells[0].classList.contains("min"));
-    assert.match(cells[0].textContent, /MIN/);
-    // Missing last cell: rendered as a dash, never as 0 V and never MAX.
+    // 3.1: colour only on screen; the role is in aria-label / title.
+    assert.doesNotMatch(cells[0].textContent, /MIN|MAX/);
+    assert.equal(cells[0].textContent, "013.300");
+    assert.match(cells[0].getAttribute("aria-label"), /lowest$/);
+    assert.match(cells[0].getAttribute("title"), /lowest/);
+    // Missing last cell: rendered as a dash, never as 0 V and never highest.
     const last = cells[n - 1];
     assert.ok(last.classList.contains("missing"));
     assert.match(last.textContent, /—/);
     assert.doesNotMatch(last.textContent, /0\.000|MAX/);
-    assert.ok(cells[n - 2].classList.contains("max"), "the highest *valid* cell is MAX");
+    assert.ok(cells[n - 2].classList.contains("max"), "the highest *valid* cell is marked");
+    assert.match(cells[n - 2].getAttribute("aria-label"), /highest$/);
+    assert.equal(cells[1].getAttribute("aria-label"), null, "plain cells carry no role");
+    assert.doesNotMatch(el.shadowRoot.querySelector(".cells").textContent, /MIN|MAX/);
     assert.match(text(el), new RegExp(`1 of ${n} cells not received`));
     cleanup();
   });
 }
+
+test("3.1: lowest cell has a blue border, highest a red border", () => {
+  const css = c.CELLS_CSS;
+  assert.match(css, /\.cell\.min \{ border: 2px solid var\(--bbc-blue\); \}/);
+  assert.match(css, /\.cell\.max \{ border: 2px solid var\(--bbc-red\); \}/);
+  assert.doesNotMatch(css, /--bbc-green/);
+});

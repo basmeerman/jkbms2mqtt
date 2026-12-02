@@ -231,13 +231,12 @@ export class BbcCapacityPeriod extends PeriodFollower {
   static get styles() {
     return `${PERIOD_CSS}
 .pcard { display: flex; flex-direction: column; gap: 8px; }
-.pcard h3 { font-size: 1.05em; }
 .note { font-size: 0.85em; }`;
   }
 
   renderHtml() {
     const title = this._config.title ?? "Capacity history";
-    return `<section class="card pcard"><h3>${esc(title)}</h3>${periodSelectorHtml(this.period)}<p class="note secondary">Applies to every capacity trend and period usage on this page. The current estimate does not change with the period.</p></section>`;
+    return `<section class="card pcard"><h3 class="sect-h">${esc(title)}</h3>${periodSelectorHtml(this.period)}<p class="note secondary">Applies to every capacity trend and period usage on this page. The current estimate does not change with the period.</p></section>`;
   }
 
   getCardSize() {

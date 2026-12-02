@@ -1144,7 +1144,7 @@ def main(default_dir: Path | None = None) -> int:
     ap.add_argument("--package-out", default=str(here / "packages" / "jkbms_aggregates.yaml"))
     ap.add_argument("--verify-out", default=str(here / "out" / "verify-entities.jinja"))
     ap.add_argument("--bbc-out", default=str(here / "out" / "battery_bank_compact.yaml"),
-                    help="Battery Bank Compact dashboard (packs p001… in address order)")
+                    help="Battery Bank dashboard (packs p001… in address order)")
     args = ap.parse_args()
 
     ids = parse_ids(args.bms_ids)

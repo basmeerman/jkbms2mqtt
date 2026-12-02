@@ -81,7 +81,6 @@ export class BbcHistoryCard extends BbcElement {
   static get styles() {
     return `${PERIOD_CSS}
 .hist { display: flex; flex-direction: column; gap: 10px; }
-.hist h3 { font-size: 1.05em; }
 .graphs { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
 .graphs > * { min-width: 0; }
 .note { font-size: 0.85em; }
@@ -130,7 +129,7 @@ export class BbcHistoryCard extends BbcElement {
           .map((g) => `<a href="/history?entity_id=${esc(g.entities.map(entityId).join(","))}">${esc(g.title || "History")}</a>`)
           .join("")}</div>`
       : "";
-    return `<section class="card hist"><h3>${esc(title)}</h3>${selector}${fallback}<div class="graphs"></div><p class="note secondary">${esc(AGGREGATION_NOTE)}</p></section>`;
+    return `<section class="card hist"><h3 class="sect-h">${esc(title)}</h3>${selector}${fallback}<div class="graphs"></div><p class="note secondary">${esc(AGGREGATION_NOTE)}</p></section>`;
   }
 
   afterRender() {

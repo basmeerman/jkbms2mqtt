@@ -17,7 +17,7 @@ from Home Assistant.
 - **A ready-made multi-pack dashboard** the add-on writes for you and keeps in
   sync: a bank summary (total power/current, hottest pack, lowest SoC, alarms)
   plus a detail page per pack with cells, temperatures, and history.
-- **Battery Bank Compact** (new in 3.0) — a second, compact dashboard (Bank,
+- **Battery Bank** (new in 3.0, formerly *Battery Bank Compact*) — a second, compact dashboard (Bank,
   Overview, Capacity and one page per pack) whose cards ship inside the add-on:
   no HACS cards, no CDN. It follows the add-on's pack catalog, so a new pack
   gets its page without any YAML.

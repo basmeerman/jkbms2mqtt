@@ -53,13 +53,21 @@ function states(over = {}) {
 
 const editable = (el) => el.shadowRoot.querySelector("[data-editor]") !== null;
 const reason = (el) => el.shadowRoot.querySelector("[data-reason]")?.textContent;
+/** 3.1: the full read-only reason stays on the value as its tooltip. */
+const fullReason = (el) => el.shadowRoot.querySelector("[data-readonly]")?.getAttribute("title");
+/** A section-wide reason: not printed under the row, only in its tooltip. */
+function sectionWide(el, text) {
+  assert.equal(reason(el), undefined, "no per-row subtext for a section-wide reason");
+  assert.equal(fullReason(el), text);
+}
 
 test("SET-02: passive listening is read-only even when the control entity exists", () => {
   const hass = fakeHass(states({ [MODE]: S("passive_listening") }));
   for (const cfg of [OVP, CHARGING]) {
     const el = mount("bbc-setting-row", cfg, hass);
     assert.equal(editable(el), false);
-    assert.equal(reason(el), "Passive listening — read-only");
+    sectionWide(el, "Passive listening — read-only");
+    assert.doesNotMatch(text(el), /Passive listening/);
     assert.equal(el.shadowRoot.querySelectorAll("input, button.act").length, 0);
   }
   assert.equal(hass.calls.length, 0);
@@ -76,7 +84,7 @@ test("SET-03: unknown/unavailable tier or mode → read-only row that stays visi
     for (const [k, v] of Object.entries(over)) if (v === undefined) delete st[k];
     const el = mount("bbc-setting-row", OVP, fakeHass(st));
     assert.equal(editable(el), false);
-    assert.equal(reason(el), "Write permission unknown");
+    sectionWide(el, "Write permission unknown");
     assert.match(text(el), /Cell overvoltage protection/);
     assert.match(text(el), /3\.650 V/, "read-only value still shown");
   }
@@ -84,9 +92,9 @@ test("SET-03: unknown/unavailable tier or mode → read-only row that stays visi
 
 test("tier off / pack not current give their own reasons", () => {
   let el = mount("bbc-setting-row", OVP, fakeHass(states({ [SAFETY]: S("off") })));
-  assert.equal(reason(el), "Safety writes off");
+  sectionWide(el, "Safety writes off");
   el = mount("bbc-setting-row", CHARGING, fakeHass(states({ [BASIC]: S("off") })));
-  assert.equal(reason(el), "Basic writes off");
+  sectionWide(el, "Basic writes off");
   el = mount("bbc-setting-row", OVP, fakeHass(states({ [RO]: S("unavailable") })));
   assert.equal(reason(el), "Pack not current");
   assert.match(text(el), /Unavailable · V/);
@@ -177,5 +185,5 @@ test("row re-renders only for its own entities", () => {
   hass = hass.set({ [SAFETY]: S("off") });
   el.hass = hass;
   assert.equal(el.renderCount, n + 1);
-  assert.equal(reason(el), "Safety writes off");
+  assert.equal(fullReason(el), "Safety writes off");
 });

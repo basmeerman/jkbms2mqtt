@@ -1,4 +1,4 @@
-"""Keep the Battery Bank Compact dashboard in step with the pack catalog (contract C6).
+"""Keep the Battery Bank dashboard in step with the pack catalog (contract C6).
 
 Pure parts, tested without I/O:
 

@@ -65,19 +65,32 @@ test("tokens map to HA theme variables with fallbacks (spec §7 table)", () => {
 
 const legend = await mod("legend.js");
 
-test("VIS-07: every variant shows the exact Color legend texts", () => {
+test("VIS-07: every variant shows its Color legend with the exact item texts", () => {
   for (const variant of ["bank", "overview", "capacity", "pack"]) {
     const el = mount("bbc-legend-card", { variant }, fakeHass({}));
     const t = text(el);
+    assert.match(t, /Legend/);
     assert.match(t, /Color legend/);
-    for (const [label, explanation] of legend.COLOR_LEGEND) {
+    const items = legend.colorLegend(variant);
+    assert.ok(items.length > 0);
+    assert.equal(el.shadowRoot.querySelectorAll(".colors li").length, items.length);
+    for (const [label, explanation] of items) {
       assert.ok(t.includes(label), `${variant}: ${label}`);
       assert.ok(t.includes(explanation), `${variant}: ${explanation}`);
     }
-    assert.ok(t.includes("MIN and MAX identify relative cell voltages. Alarms have a separate labeled indicator."));
+    for (const [label] of legend.COLOR_LEGEND.filter((i) => !items.some(([l]) => l === i[0]))) {
+      assert.ok(!t.includes(label), `${variant}: ${label} does not apply`);
+    }
+    assert.doesNotMatch(t, /\bMIN\b|\bMAX\b/);
   }
-  // The ten spec §7 items plus the direction colours (Discharging · orange).
-  assert.equal(legend.COLOR_LEGEND.length, 11);
+  // Cell items + note only where a cell grid is shown.
+  const has = (v, l) => legend.colorLegend(v).some(([x]) => x === l);
+  for (const v of ["overview", "pack"]) assert.ok(has(v, "Lowest cell · blue border") && has(v, "Highest cell · red border"));
+  for (const v of ["bank", "capacity"]) assert.ok(!has(v, "Lowest cell · blue border"));
+  assert.match(text(mount("bbc-legend-card", { variant: "pack" }, fakeHass({}))), /Blue and red cell borders mark the lowest and highest/);
+  assert.doesNotMatch(text(mount("bbc-legend-card", { variant: "bank" }, fakeHass({}))), /cell borders/);
+  // The spec §7 items, the direction colour and the 3.1 accepted-run colour.
+  assert.equal(legend.COLOR_LEGEND.length, 12);
 });
 
 test("bank legend explains SoC weighting; capacity has the full Field legend; pack the status semantics", () => {

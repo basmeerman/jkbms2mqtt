@@ -1,7 +1,7 @@
 {
   "name": "jkbms2mqtt-frontend-dev",
   "private": true,
-  "description": "Dev-only tooling for the Battery Bank Compact frontend module (src/jkbms2mqtt/frontend). The add-on image never needs Node.",
+  "description": "Dev-only tooling for the Battery Bank frontend module (src/jkbms2mqtt/frontend). The add-on image never needs Node.",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -236,7 +236,7 @@ navigate: true                  # false on the pack's own detail page
 
 ## C6 Dashboard (`dashboard_bbc.py`)
 - File `/homeassistant/jkbms2mqtt/battery_bank_compact.yaml`, YAML-mode dashboard, title
-  "Battery Bank Compact", url path `battery-bank-compact`. Views in order: `bank`, `overview`,
+  "Battery Bank" (3.1; was "Battery Bank Compact"), url path `battery-bank-compact`. Views in order: `bank`, `overview`,
   `capacity`, then `pack-<pack_id>` for every non-archived pack in catalog order. No subviews.
 - Only `custom:bbc-*` custom cards; everything else native (`history-graph` ≤ 8 entities,
   `entities`, `markdown`, `vertical-stack`, `grid`). Never a mushroom/stack-in/entity-progress card.
