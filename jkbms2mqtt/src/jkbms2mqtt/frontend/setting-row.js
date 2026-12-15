@@ -157,6 +157,22 @@ export class BbcSettingRow extends BbcElement {
     this._status = null; // {kind: "sent"|"readback"|"error", text, ro}
     this._focusInput = false;
     this._readbackTimer = null;
+    // Delegated listeners, attached once: renders patch the existing nodes
+    // (base.js morph), so per-render listeners would pile up.
+    const root = this.shadowRoot;
+    root.addEventListener("click", (ev) => this._onRowClick(ev));
+    root.addEventListener("input", (ev) => {
+      if (ev.target?.tagName === "INPUT") this._draft = ev.target.value;
+    });
+    root.addEventListener("focusin", (ev) => {
+      if (ev.target?.tagName === "INPUT") this._focusInput = true;
+    });
+    root.addEventListener("focusout", (ev) => {
+      if (ev.target?.tagName === "INPUT") this._focusInput = false;
+    });
+    root.addEventListener("keydown", (ev) => {
+      if (ev.target?.tagName === "INPUT" && ev.key === "Enter") this._request("apply");
+    });
   }
 
   static get styles() {
@@ -263,30 +279,28 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
     return `${cur}<span class="edit" data-editor="number"><input type="number" inputmode="decimal" aria-label="${esc(c.label)}" value="${esc(val)}"${attr("min")}${attr("max")}${attr("step")}>${unit ? `<span class="secondary">${esc(unit)}</span>` : ""}<button type="button" class="act" data-action="apply">Apply</button></span>`;
   }
 
+  _onRowClick(ev) {
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [ev.target];
+    const el = path.find((n) => n?.getAttribute?.("data-action"));
+    if (!el || el.disabled) return;
+    const action = el.getAttribute("data-action");
+    if (action === "more-info") fireMoreInfo(this, this._config.readonly_entity ?? this._config.control_entity);
+    else if (el.classList?.contains("act")) this._request(action);
+  }
+
   afterRender() {
-    const root = this.shadowRoot;
-    root.querySelector('[data-action="more-info"]')?.addEventListener("click", () =>
-      fireMoreInfo(this, this._config.readonly_entity ?? this._config.control_entity),
-    );
-    const input = root.querySelector("input");
-    if (input) {
-      input.addEventListener("input", () => {
-        this._draft = input.value;
-      });
-      input.addEventListener("focus", () => {
-        this._focusInput = true;
-      });
-      input.addEventListener("blur", () => {
-        this._focusInput = false;
-      });
-      input.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") this._request("apply");
-      });
-      if (this._focusInput) input.focus();
-    }
-    for (const btn of root.querySelectorAll("button.act")) {
-      btn.addEventListener("click", () => this._request(btn.getAttribute("data-action")));
-    }
+    // The input survives a render (patched in place), so focus is kept as is;
+    // only a newly created input gets the focus back. Never re-focus an
+    // already focused input: focus() scrolls it into view on iOS.
+    const input = this.shadowRoot.querySelector("input");
+    if (!input) return;
+    const focused = this.shadowRoot.activeElement === input;
+    // A patched input keeps a value the user typed; when it is not being
+    // edited, show the rendered value (draft or the control state) like a
+    // freshly created input would.
+    const shown = input.getAttribute("value") ?? "";
+    if (!focused && input.value !== shown) input.value = shown;
+    if (this._focusInput && !focused) input.focus();
   }
 
   _setStatus(status) {
