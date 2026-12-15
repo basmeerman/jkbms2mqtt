@@ -106,3 +106,11 @@ The MQTT ingest format is **not** an alternate name for existing published topic
 - Pin ESPHome external component commit and run on-hardware V15.41 pilot for true field/time semantics.
 
 **Current implementation status:** ESPHome producer prototype & wire contract documented. **Receiver not implemented, no production-ready six-pack ingestion claim.**
+
+## Experimental **six connections on one ESP32-WROOM-32E**
+
+[jk-pb-v15-ble-six-experimental.yaml](jk-pb-v15-ble-six-experimental.yaml) declares all six addresses `0,2,3,4,5,6`, six explicit `ble_client` instances, `esp32_ble.max_connections: 6`, 10s per-client JK throttling, and six independent v1 input MQTT topics. Define the six confidential `bms_0_mac`, `bms_2_mac`, `bms_3_mac`, `bms_4_mac`, `bms_5_mac`, `bms_6_mac` secrets locally.
+
+**This is an experimental resource-stress configuration, NOT a validated supported six-pack firmware.** Modern ESPHome BLE stack defaults to three connection slots, configurable up to nine; official documentation warns memory use increases sharply and generally recommends no more than five connections. The ESP32-WROOM-32E in your LOLIN D32 has no PSRAM by default. Compile, boot and observe free heap/reboots, BLE connection uptime, message throughput, Wi-Fi stability and watchdog logs **before** using six-client mode for time-sensitive O12 tests. Simultaneous per-BMS samples are not guaranteed and may be staggered.
+
+Reference: https://esphome.io/components/esp32_ble/ and https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/ble/ble-multiconnection-guide.html . **Preferred reliable path:** one BMS per ESP32, or two/three clients per ESP32 after validating those separately; for simultaneous six-pack diagnostic measurements, at least two gateways may be more stable. A Raspberry Pi Zero W can be an alternative BLE host but requires a separate collector implementation and its own stability tests.
