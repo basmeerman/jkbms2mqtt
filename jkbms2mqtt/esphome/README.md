@@ -1,5 +1,7 @@
 # ESPHome BLE source for JK-PB: architecture and six-pack pilot
 
+> **Coding-agent handoff:** [PLAN.md](PLAN.md) (work packages, implementation order, acceptance and regressions) · [SPEC.md](SPEC.md) (requirements, ingress schema, ownership, safety, testing). Both are design documents; the BLE receiver is not implemented. Start with WP0 and do not merge PR #44 until acceptance criteria pass.
+
 **Status: prototype on feature branch; NOT production-integrated.** The configuration in [jk-pb-v15-ble-ingest.yaml](jk-pb-v15-ble-ingest.yaml) is a ready-to-customize **read-only BLE→MQTT telemetry producer**. The jkbms2mqtt Python service **does not currently subscribe** to the new ingest namespace. This branch is **not** a working alternative transport until the receiver, tests and end-to-end commissioning are completed. Do not disable your working master/CAN and existing jkbms2mqtt monitoring on the basis of this branch.
 
 ## Goal
