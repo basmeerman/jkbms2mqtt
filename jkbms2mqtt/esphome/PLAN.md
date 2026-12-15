@@ -1,5 +1,8 @@
 # BLE/ESPHome source — implementation plan
 
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
 **Status:** design/agent handoff, revised 2026-12-15 to cover gated BLE BMS management. Read [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) and [TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md](TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md) for expanded requirements; the existing ESPHome prototypes remain read-only. **Branch:** `feature/esphome-ble-ingest`; draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44). **No production rollout authorized by this document.**
 
 ## 1. User goal and non-goals
