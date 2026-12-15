@@ -1,0 +1,141 @@
+# ESPHome read-only JK-PB (V15.x) BLE -> MQTT ingest source for jkbms2mqtt.
+# One BMS per ESP32 is the verified starting point; repeat for addresses 0,2,3,4,5,6.
+# IMPORTANT: This is a producer-only prototype. The Python bridge does not yet
+# subscribe to ingest/v1 packets; do not disable its working serial/TCP source.
+substitutions:
+  device_name: "jk-ble-3"
+  friendly_name: "JK BLE BMS 3"
+  bus_address: "3"
+  bms_mac: "AA:BB:CC:DD:EE:FF"  # Replace with the real BLE MAC of BMS 3
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  comment: "Read-only JK PB V15.41 BLE telemetry, diagnostic MQTT upstream"
+
+esp32:
+  board: lolin_d32
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  logs:
+    esp32_ble_tracker: WARN
+    esp32_ble_client: WARN
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+ota:
+  platform: esphome
+
+# No native HA API: MQTT is upstream transport, not a second HA device tree.
+# Discovery is OFF: the existing jkbms2mqtt bridge owns all BMS_N topics/discovery.
+mqtt:
+  id: mqtt_upstream
+  broker: !secret mqtt_host
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  discovery: false
+  topic_prefix: "jkble-nodes/${device_name}"
+
+external_components:
+  - source: github://syssi/esphome-jk-bms@main
+    refresh: 1d
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+
+ble_client:
+  - mac_address: ${bms_mac}
+    id: ble_bms
+
+jk_bms_ble:
+  - ble_client_id: ble_bms
+    protocol_version: JK02_32S
+    throttle: 5s
+    id: jk_ble
+
+# No button, switch, number or select entities: no BMS commands exposed.
+sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_ble
+    total_voltage:
+      name: "Total voltage"
+      id: pack_voltage
+      internal: true
+    current:
+      name: "Pack current"
+      id: pack_current
+      internal: true
+    state_of_charge:
+      name: "SoC"
+      id: pack_soc
+      internal: true
+    capacity_remaining:
+      name: "Remaining capacity"
+      id: pack_remaining
+      internal: true
+    min_cell_voltage:
+      name: "Minimum cell voltage"
+      id: cell_min
+      internal: true
+    max_cell_voltage:
+      name: "Maximum cell voltage"
+      id: cell_max
+      internal: true
+    charge_status_id:
+      name: "Charge status ID"
+      id: charge_state_id
+      internal: true
+    charge_status_time_elapsed:
+      name: "Charge status elapsed"
+      id: charge_elapsed
+      internal: true
+
+text_sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_ble
+    charge_status:
+      name: "Charge status"
+      id: charge_state
+      internal: true
+    software_version:
+      name: "Firmware"
+      id: firmware
+      internal: true
+    hardware_version:
+      name: "Hardware"
+      id: hardware
+      internal: true
+
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(pack_voltage).has_state() && id(pack_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/${bus_address}/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = ${bus_address};
+                  root["uptime_ms"] = millis();
+                  if (id(pack_voltage).has_state()) root["total_voltage_v"] = id(pack_voltage).state;
+                  if (id(pack_current).has_state()) root["total_current_a"] = id(pack_current).state;
+                  if (id(pack_soc).has_state()) root["soc_percentage"] = id(pack_soc).state;
+                  if (id(pack_remaining).has_state()) root["remaining_capacity_ah"] = id(pack_remaining).state;
+                  if (id(cell_min).has_state()) root["cell_voltage_min_v"] = id(cell_min).state;
+                  if (id(cell_max).has_state()) root["cell_voltage_max_v"] = id(cell_max).state;
+                  if (id(charge_state_id).has_state()) root["charge_status_id"] = id(charge_state_id).state;
+                  if (id(charge_elapsed).has_state()) root["charge_status_elapsed_s"] = id(charge_elapsed).state;
+                  if (id(charge_state).has_state()) root["charge_status"] = id(charge_state).state.c_str();
+                  if (id(firmware).has_state()) root["firmware_version"] = id(firmware).state.c_str();
+                  if (id(hardware).has_state()) root["hardware_version"] = id(hardware).state.c_str();
