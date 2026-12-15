@@ -1,6 +1,6 @@
 # Implementation status — PR #44 / `feature/esphome-ble-ingest`
 
-**Assessed:** 2026-12-15. **Authoritative requirements:** [`OWNER_DECISIONS_V3.md`](OWNER_DECISIONS_V3.md)
+**Assessed:** 2026-12-15. **Step 0 (sync) done 2026-12-15:** remote docs merged, `main` merged, `ble_ingest.py` lint/type/coverage fixed, legacy-contract snapshot generated (BLE code not yet active, so it captures the pre-BLE contract), full suite green; pushed to `feature/esphome-ble-ingest`. **Authoritative requirements:** [`OWNER_DECISIONS_V3.md`](OWNER_DECISIONS_V3.md)
 (on `origin/feature/esphome-ble-ingest`), which supersedes conflicting text in
 `PLAN.md`, `SPEC.md`, `MANAGEMENT_SPEC.md` and `TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md`.
 

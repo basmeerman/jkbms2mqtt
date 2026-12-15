@@ -76,3 +76,48 @@ def test_master_address_zero():
 def test_invalid_json_rejected():
     with pytest.raises(BleIngestError):
         parse_ble_sample(TOPIC, b"not-json")
+
+
+def test_oversized_message_rejected():
+    with pytest.raises(BleIngestError, match="too large"):
+        parse_ble_sample(TOPIC, "x" * 8193)
+
+
+def test_non_object_root_rejected():
+    with pytest.raises(BleIngestError, match="object"):
+        parse_ble_sample(TOPIC, "[1, 2]")
+
+
+@pytest.mark.parametrize("value", ["55.1", True, None])
+def test_non_numeric_metric_rejected(value):
+    with pytest.raises(BleIngestError, match="must be a number"):
+        parse_ble_sample(TOPIC, sample(total_voltage_v=value))
+
+
+@pytest.mark.parametrize("key", ["charge_status", "firmware_version", "hardware_version"])
+@pytest.mark.parametrize("value", [3, "x" * 101])
+def test_invalid_text_field_rejected(key, value):
+    with pytest.raises(BleIngestError, match=f"invalid {key}"):
+        parse_ble_sample(TOPIC, sample(**{key: value}))
+
+
+@pytest.mark.parametrize("missing", ["total_voltage_v", "soc_percentage"])
+def test_minimum_telemetry_required(missing):
+    data = json.loads(sample())
+    del data[missing]
+    with pytest.raises(BleIngestError, match="minimum telemetry"):
+        parse_ble_sample(TOPIC, json.dumps(data))
+
+
+def test_cell_min_above_max_rejected():
+    with pytest.raises(BleIngestError, match="exceeds max"):
+        parse_ble_sample(TOPIC, sample(cell_voltage_min_v=3.5, cell_voltage_max_v=3.4))
+
+
+def test_cell_min_max_ordered_and_text_fields_kept():
+    result = parse_ble_sample(
+        TOPIC,
+        sample(cell_voltage_min_v=3.4, cell_voltage_max_v=3.5, firmware_version="V15.41", hardware_version="V15A"),
+    )
+    assert result.fields["cell_voltage_min_v"] == 3.4
+    assert result.fields["firmware_version"] == "V15.41"

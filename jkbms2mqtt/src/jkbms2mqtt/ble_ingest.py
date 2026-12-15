@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
 
 TOPIC_RE = re.compile(r"^jkbms2mqtt/ingest/ble/v1/(0|[1-9]|1[0-5])/state$")
 FIELD_LIMITS: Mapping[str, tuple[float, float]] = {
@@ -70,7 +70,7 @@ def parse_ble_sample(topic: str, raw: bytes | str, *, retained: bool = False) ->
     uptime = value.get("uptime_ms")
     if type(uptime) is not int or uptime < 0:
         raise BleIngestError("invalid uptime")
-    parsed: dict[str, float | str] = {}
+    numbers: dict[str, float] = {}
     for key, (low, high) in FIELD_LIMITS.items():
         if key not in value:
             continue
@@ -82,7 +82,8 @@ def parse_ble_sample(topic: str, raw: bytes | str, *, retained: bool = False) ->
             raise BleIngestError(f"{key} out of range")
         if key == "charge_status_id" and not num.is_integer():
             raise BleIngestError("charge_status_id must be integer")
-        parsed[key] = num
+        numbers[key] = num
+    parsed: dict[str, float | str] = dict(numbers)
     for key in ("charge_status", "firmware_version", "hardware_version"):
         if key in value:
             v = value[key]
@@ -91,7 +92,7 @@ def parse_ble_sample(topic: str, raw: bytes | str, *, retained: bool = False) ->
             parsed[key] = v
     if "total_voltage_v" not in parsed or "soc_percentage" not in parsed:
         raise BleIngestError("minimum telemetry missing")
-    if ("cell_voltage_min_v" in parsed and "cell_voltage_max_v" in parsed
-            and parsed["cell_voltage_min_v"] > parsed["cell_voltage_max_v"]):
+    if ("cell_voltage_min_v" in numbers and "cell_voltage_max_v" in numbers
+            and numbers["cell_voltage_min_v"] > numbers["cell_voltage_max_v"]):
         raise BleIngestError("min cell voltage exceeds max")
     return BleSample(address=address, uptime_ms=uptime, fields=parsed)
