@@ -1,5 +1,8 @@
 # BLE BMS management — complete monitoring, settings and safe command specification
 
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
 **Specification version:** 0.2 (2026-12-15)  
 **Status:** implementation handoff; firmware behavior, memory footprint and safety must be validated before enabling writes.  
 **Related:** [PLAN.md](PLAN.md), [SPEC.md](SPEC.md), [README.md](README.md), draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44).
