@@ -60,6 +60,14 @@ jk_bms_ble:
     id: jk_ble
 
 # No button, switch, number or select entities: no BMS commands exposed.
+binary_sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_ble
+    online_status:
+      name: "BLE connected"
+      id: ble_online
+      internal: true
+
 sensor:
   - platform: jk_bms_ble
     jk_bms_ble_id: jk_ble
@@ -117,7 +125,7 @@ interval:
     then:
       - if:
           condition:
-            lambda: 'return id(pack_voltage).has_state() && id(pack_soc).has_state();'
+            lambda: 'return id(ble_online).has_state() && id(ble_online).state && id(pack_voltage).has_state() && id(pack_soc).has_state();'
           then:
             - mqtt.publish_json:
                 topic: "jkbms2mqtt/ingest/ble/v1/${bus_address}/state"
