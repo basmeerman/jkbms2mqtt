@@ -1,6 +1,6 @@
-# BLE/ESPHome source — functional and technical specification (v0.1)
+# BLE/ESPHome source — functional and technical specification (v0.2)
 
-**Date:** 2026-12-15. **State:** proposed specification; not an operationally validated feature. See [PLAN.md](PLAN.md) for milestones and acceptance tests. The code agent MUST use this contract for implementation decisions, updating it when tests establish a safer or more precise alternative.
+**Date:** 2026-12-15. **State:** proposed specification; not an operationally validated feature. See [PLAN.md](PLAN.md) for milestones and acceptance tests, and **[MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md)** for complete BLE data, BMS setting readback, dashboard editing, audited BLE commands, and multi-interface coexistence. The code agent MUST use this contract for implementation decisions, updating it when tests establish a safer or more precise alternative.
 
 ## 1. Scope, terminology and device mappings
 
@@ -22,7 +22,7 @@ Initial target: six JK-PB2A16S20P, HW V15A, FW V15.41 as documented but firmware
 | F02 | Must | BLE telemetry ingest through MQTT, not through direct ESP-to-legacy-MQTT topics. |
 | F03 | Must | Single bridge owns all legacy `BMS_n/...` and HA discovery unique IDs. |
 | F04 | Must | Enable BLE **primary** OR **diagnostic sidecar** for chosen pack IDs. |
-| F05 | Must | No BLE-originated BMS write paths, configuration modifications, SoC-reset commands or inverter controls. |
+| F05 | Must | BLE management **disabled by default**; when explicitly authorized, supported BMS setting writes are routed through the bridge's centrally controlled command path, verified and audited. No direct ESPHome HA control bypass, automatic SoC resets or inverter controls. |
 | F06 | Must | Six target addresses map to persistent pack identity and survive reconnect/transport change. |
 | F07 | Must | Phase `Bulk/Absorption/Float` and time elapsed (s) reported with source and freshness if supported on device. |
 | F08 | Must | MQTT credentials/MAC mappings are secrets, never committed to public repository or discovery payloads. |
@@ -100,7 +100,7 @@ All values are illustrative (not measured) and do NOT establish that V15.41 alwa
 
 ### Additional data needed for *full BLE primary* parity
 
-The initial producer contains only O12 diagnostic subset. The agent must inventory **all** existing fields used by `mqtt.py` / `entities.py`, dashboard, catalog, bank and usage, then extend producer + normalized model to include cells 1–16, balance, alarm bits, temperatures, pack capacity, charge/discharge flags, and other supported values. Unsupported BLE fields remain unknown; coverage disclosed to users. No fabricated zero placeholders.
+The initial read-only producer contains only O12 diagnostic subset. The **expanded scope explicitly requires all verified BLE fields, BMS settings, BLE command capability and UI controls**, per [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md). The agent must inventory **all** existing fields used by `mqtt.py` / `entities.py`, dashboard, catalog, bank and usage, then extend producer + normalized model to include cells 1–16, balance, alarm bits, temperatures, pack capacity, charge/discharge flags, and other supported values. Unsupported BLE fields remain unknown; coverage disclosed to users. No fabricated zero placeholders.
 
 ## 5. Lifecycle, freshness and availability
 
@@ -114,9 +114,9 @@ The initial producer contains only O12 diagnostic subset. The agent must invento
 
 ## 6. Write/security policies
 
-1. ESPHome config intentionally contains NO JK number/switch/select/button entities and NO service actions that send BMS settings or resets. The upstream BLE library must still send normal status retrieval requests.
-2. Python BLE receiver is data-only, no `WriteExecutor` path or command subscriptions.
-3. If BLE becomes primary, `enable_basic_writes` and `enable_safety_writes` MUST NOT grant write permissions through BLE; discovery controls remain disabled or unavailable.
+1. **Existing diagnostic ESPHome prototypes** intentionally contain NO JK number/switch/select/button entities and no write commands. The expanded feature requires an **opt-in, authenticated BLE command executor**, never unguarded ESPHome HA control entities; see MANAGEMENT_SPEC.md. BLE retrieval still exchanges normal requests.
+2. Python BLE **telemetry receiver** stays data-only; introduce a **separate, gated management command handler** that uses central permissions, per-pack serialization, request/ack/readback and audit. Do not simply forward untrusted MQTT payloads into BLE writes.
+3. Independent `enable_ble_management` must default **off** and cannot be implicitly enabled by `enable_basic_writes` / `enable_safety_writes`. When explicitly enabled, reuse or strengthen tier gating and verified per-command capability with a clear physical-pack route; critical actions need separate approval.
 4. Broker ACL recommended: `esp_jk_ble_3` publish `jkbms2mqtt/ingest/ble/v1/3/state`, no publish `BMS_3/#` or `homeassistant/#`, no `/set` subscribed. Bridge credentials retain normal output rights.
 5. MAC addresses alone are not authorization (can be spoofed); broker principal/ACL and topic membership are part of trust model.
 6. Firmware upgrades/settings experiments are out of scope. Never change JK master/slave topology, Victron CAN CVL or ESS settings to satisfy BLE tests.
@@ -141,7 +141,7 @@ The initial producer contains only O12 diagnostic subset. The agent must invento
 | T05 | F04 | Primary sample enters catalog+output once; no duplicate from raw MQTT message replay |
 | T06 | F09 | ESP reboot/seq reset, stale samples, missing fields, disconnect, multiple source claims |
 | T07 | F01, F03 | Snapshot existing HA discovery topics/unique IDs with BLE disabled and enabled |
-| T08 | F05 | Assert no ESPHome `number/button/switch/select`, no BLE write service or command topic |
+| T08 | F05 | With BLE management disabled, assert no BLE writes are possible; when enabled, authorized settings only, command allowlist, role/tier gates, readback and audit; critical actions blocked by default |
 | T09 | F12, F13 | Hardware compile, BLE link success, free heap/stability, Wi-Fi+MQTT transitions |
 | T10 | F01, F04 | HA restart and broker restart, correct republish and unavailable behavior |
 | T11 | F15 | Another producer speaking same protocol (synthetic or Pi BLE) without source-specific publisher |
@@ -162,3 +162,8 @@ Related research in user's `basmeerman/thuisaccu` repository: `99_dossier/30_o12
 - Support matrix across JK-PB V14/V15/V19 BLE protocol variants; start validated V15.41, do not generalize without testing.
 
 **No files in this spec authorize software or battery settings to be deployed.** This is a reviewed-handoff target for the code agent.
+
+
+## 11. Expanded BLE management specification (normative)
+
+**[MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) is authoritative** for requirements M01–M18: complete BLE field inventory (including settings and supported-command bitmap), read/write capability matrix, v2 command/ack/settings contract, bridge-controlled opt-in writes with fresh readback and audit, hazard tiers, drift handling for external JK app writes, and dashboard-wide settings availability. Where an earlier section of this document refers to BLE as strictly read-only, interpret that as **the default mode and the current prototype**, not a permanent exclusion of explicitly guarded BMS management. BLE can be used in parallel with Cerbo and JK RS485 for monitoring, but safe concurrent writes and protection of inverter communications must be verified; no universal guarantee is implied.
