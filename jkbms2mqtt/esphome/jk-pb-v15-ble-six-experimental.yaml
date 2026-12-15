@@ -1,0 +1,570 @@
+# EXPERIMENTAL: six simultaneous JK-PB BLE clients on ONE ESP32-WROOM-32E.
+# ESPHome 2026 supports configured BLE slots >3, but six on a non-PSRAM ESP32
+# is NOT validated and may exhaust RAM or destabilize WiFi/BLE. See README.
+esphome:
+  name: jk-ble-bank6
+  friendly_name: "JK BLE Bank 6"
+
+esp32:
+  board: lolin_d32
+  framework:
+    type: esp-idf
+
+esp32_ble:
+  max_connections: 6
+
+logger:
+  level: WARN
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+ota:
+  platform: esphome
+
+mqtt:
+  broker: !secret mqtt_host
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  discovery: false
+  topic_prefix: jkble-nodes/jk-ble-bank6
+
+external_components:
+  - source: github://syssi/esphome-jk-bms@main
+    refresh: 1d
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+
+ble_client:
+  - mac_address: !secret bms_0_mac
+    id: ble_0
+  - mac_address: !secret bms_2_mac
+    id: ble_2
+  - mac_address: !secret bms_3_mac
+    id: ble_3
+  - mac_address: !secret bms_4_mac
+    id: ble_4
+  - mac_address: !secret bms_5_mac
+    id: ble_5
+  - mac_address: !secret bms_6_mac
+    id: ble_6
+
+jk_bms_ble:
+  - ble_client_id: ble_0
+    protocol_version: JK02_32S
+    throttle: 10s
+    id: jk_0
+  - ble_client_id: ble_2
+    protocol_version: JK02_32S
+    throttle: 10s
+    id: jk_2
+  - ble_client_id: ble_3
+    protocol_version: JK02_32S
+    throttle: 10s
+    id: jk_3
+  - ble_client_id: ble_4
+    protocol_version: JK02_32S
+    throttle: 10s
+    id: jk_4
+  - ble_client_id: ble_5
+    protocol_version: JK02_32S
+    throttle: 10s
+    id: jk_5
+  - ble_client_id: ble_6
+    protocol_version: JK02_32S
+    throttle: 10s
+    id: jk_6
+
+# No buttons/switches/numbers: no BMS write controls.
+binary_sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_0
+    online_status:
+      name: "BMS 0 BLE online"
+      id: online_0
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_2
+    online_status:
+      name: "BMS 2 BLE online"
+      id: online_2
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_3
+    online_status:
+      name: "BMS 3 BLE online"
+      id: online_3
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_4
+    online_status:
+      name: "BMS 4 BLE online"
+      id: online_4
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_5
+    online_status:
+      name: "BMS 5 BLE online"
+      id: online_5
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_6
+    online_status:
+      name: "BMS 6 BLE online"
+      id: online_6
+      internal: true
+
+sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_0
+    total_voltage:
+      name: "BMS 0 total_voltage"
+      id: b0_v
+      internal: true
+    current:
+      name: "BMS 0 current"
+      id: b0_a
+      internal: true
+    state_of_charge:
+      name: "BMS 0 state_of_charge"
+      id: b0_soc
+      internal: true
+    capacity_remaining:
+      name: "BMS 0 capacity_remaining"
+      id: b0_ah
+      internal: true
+    min_cell_voltage:
+      name: "BMS 0 min_cell_voltage"
+      id: b0_min
+      internal: true
+    max_cell_voltage:
+      name: "BMS 0 max_cell_voltage"
+      id: b0_max
+      internal: true
+    charge_status_id:
+      name: "BMS 0 charge_status_id"
+      id: b0_phase
+      internal: true
+    charge_status_time_elapsed:
+      name: "BMS 0 charge_status_time_elapsed"
+      id: b0_elapsed
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_2
+    total_voltage:
+      name: "BMS 2 total_voltage"
+      id: b2_v
+      internal: true
+    current:
+      name: "BMS 2 current"
+      id: b2_a
+      internal: true
+    state_of_charge:
+      name: "BMS 2 state_of_charge"
+      id: b2_soc
+      internal: true
+    capacity_remaining:
+      name: "BMS 2 capacity_remaining"
+      id: b2_ah
+      internal: true
+    min_cell_voltage:
+      name: "BMS 2 min_cell_voltage"
+      id: b2_min
+      internal: true
+    max_cell_voltage:
+      name: "BMS 2 max_cell_voltage"
+      id: b2_max
+      internal: true
+    charge_status_id:
+      name: "BMS 2 charge_status_id"
+      id: b2_phase
+      internal: true
+    charge_status_time_elapsed:
+      name: "BMS 2 charge_status_time_elapsed"
+      id: b2_elapsed
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_3
+    total_voltage:
+      name: "BMS 3 total_voltage"
+      id: b3_v
+      internal: true
+    current:
+      name: "BMS 3 current"
+      id: b3_a
+      internal: true
+    state_of_charge:
+      name: "BMS 3 state_of_charge"
+      id: b3_soc
+      internal: true
+    capacity_remaining:
+      name: "BMS 3 capacity_remaining"
+      id: b3_ah
+      internal: true
+    min_cell_voltage:
+      name: "BMS 3 min_cell_voltage"
+      id: b3_min
+      internal: true
+    max_cell_voltage:
+      name: "BMS 3 max_cell_voltage"
+      id: b3_max
+      internal: true
+    charge_status_id:
+      name: "BMS 3 charge_status_id"
+      id: b3_phase
+      internal: true
+    charge_status_time_elapsed:
+      name: "BMS 3 charge_status_time_elapsed"
+      id: b3_elapsed
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_4
+    total_voltage:
+      name: "BMS 4 total_voltage"
+      id: b4_v
+      internal: true
+    current:
+      name: "BMS 4 current"
+      id: b4_a
+      internal: true
+    state_of_charge:
+      name: "BMS 4 state_of_charge"
+      id: b4_soc
+      internal: true
+    capacity_remaining:
+      name: "BMS 4 capacity_remaining"
+      id: b4_ah
+      internal: true
+    min_cell_voltage:
+      name: "BMS 4 min_cell_voltage"
+      id: b4_min
+      internal: true
+    max_cell_voltage:
+      name: "BMS 4 max_cell_voltage"
+      id: b4_max
+      internal: true
+    charge_status_id:
+      name: "BMS 4 charge_status_id"
+      id: b4_phase
+      internal: true
+    charge_status_time_elapsed:
+      name: "BMS 4 charge_status_time_elapsed"
+      id: b4_elapsed
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_5
+    total_voltage:
+      name: "BMS 5 total_voltage"
+      id: b5_v
+      internal: true
+    current:
+      name: "BMS 5 current"
+      id: b5_a
+      internal: true
+    state_of_charge:
+      name: "BMS 5 state_of_charge"
+      id: b5_soc
+      internal: true
+    capacity_remaining:
+      name: "BMS 5 capacity_remaining"
+      id: b5_ah
+      internal: true
+    min_cell_voltage:
+      name: "BMS 5 min_cell_voltage"
+      id: b5_min
+      internal: true
+    max_cell_voltage:
+      name: "BMS 5 max_cell_voltage"
+      id: b5_max
+      internal: true
+    charge_status_id:
+      name: "BMS 5 charge_status_id"
+      id: b5_phase
+      internal: true
+    charge_status_time_elapsed:
+      name: "BMS 5 charge_status_time_elapsed"
+      id: b5_elapsed
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_6
+    total_voltage:
+      name: "BMS 6 total_voltage"
+      id: b6_v
+      internal: true
+    current:
+      name: "BMS 6 current"
+      id: b6_a
+      internal: true
+    state_of_charge:
+      name: "BMS 6 state_of_charge"
+      id: b6_soc
+      internal: true
+    capacity_remaining:
+      name: "BMS 6 capacity_remaining"
+      id: b6_ah
+      internal: true
+    min_cell_voltage:
+      name: "BMS 6 min_cell_voltage"
+      id: b6_min
+      internal: true
+    max_cell_voltage:
+      name: "BMS 6 max_cell_voltage"
+      id: b6_max
+      internal: true
+    charge_status_id:
+      name: "BMS 6 charge_status_id"
+      id: b6_phase
+      internal: true
+    charge_status_time_elapsed:
+      name: "BMS 6 charge_status_time_elapsed"
+      id: b6_elapsed
+      internal: true
+
+text_sensor:
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_0
+    charge_status:
+      name: "BMS 0 charge status"
+      id: b0_status
+      internal: true
+    hardware_version:
+      name: "BMS 0 hardware version"
+      id: b0_hw
+      internal: true
+    software_version:
+      name: "BMS 0 software version"
+      id: b0_sw
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_2
+    charge_status:
+      name: "BMS 2 charge status"
+      id: b2_status
+      internal: true
+    hardware_version:
+      name: "BMS 2 hardware version"
+      id: b2_hw
+      internal: true
+    software_version:
+      name: "BMS 2 software version"
+      id: b2_sw
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_3
+    charge_status:
+      name: "BMS 3 charge status"
+      id: b3_status
+      internal: true
+    hardware_version:
+      name: "BMS 3 hardware version"
+      id: b3_hw
+      internal: true
+    software_version:
+      name: "BMS 3 software version"
+      id: b3_sw
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_4
+    charge_status:
+      name: "BMS 4 charge status"
+      id: b4_status
+      internal: true
+    hardware_version:
+      name: "BMS 4 hardware version"
+      id: b4_hw
+      internal: true
+    software_version:
+      name: "BMS 4 software version"
+      id: b4_sw
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_5
+    charge_status:
+      name: "BMS 5 charge status"
+      id: b5_status
+      internal: true
+    hardware_version:
+      name: "BMS 5 hardware version"
+      id: b5_hw
+      internal: true
+    software_version:
+      name: "BMS 5 software version"
+      id: b5_sw
+      internal: true
+  - platform: jk_bms_ble
+    jk_bms_ble_id: jk_6
+    charge_status:
+      name: "BMS 6 charge status"
+      id: b6_status
+      internal: true
+    hardware_version:
+      name: "BMS 6 hardware version"
+      id: b6_hw
+      internal: true
+    software_version:
+      name: "BMS 6 software version"
+      id: b6_sw
+      internal: true
+
+# Sample emission only while the matching BLE client is connected.
+# Ingest is NOT yet consumed by the Python bridge: prototype only.
+interval:
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(online_0).has_state() && id(online_0).state && id(b0_v).has_state() && id(b0_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/0/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = 0;
+                  root["uptime_ms"] = millis();
+                  if (id(b0_v).has_state()) root["total_voltage_v"] = id(b0_v).state;
+                  if (id(b0_a).has_state()) root["total_current_a"] = id(b0_a).state;
+                  if (id(b0_soc).has_state()) root["soc_percentage"] = id(b0_soc).state;
+                  if (id(b0_ah).has_state()) root["remaining_capacity_ah"] = id(b0_ah).state;
+                  if (id(b0_min).has_state()) root["cell_voltage_min_v"] = id(b0_min).state;
+                  if (id(b0_max).has_state()) root["cell_voltage_max_v"] = id(b0_max).state;
+                  if (id(b0_phase).has_state()) root["charge_status_id"] = id(b0_phase).state;
+                  if (id(b0_elapsed).has_state()) root["charge_status_elapsed_s"] = id(b0_elapsed).state;
+                  if (id(b0_status).has_state()) root["charge_status"] = id(b0_status).state.c_str();
+                  if (id(b0_hw).has_state()) root["hardware_version"] = id(b0_hw).state.c_str();
+                  if (id(b0_sw).has_state()) root["firmware_version"] = id(b0_sw).state.c_str();
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(online_2).has_state() && id(online_2).state && id(b2_v).has_state() && id(b2_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/2/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = 2;
+                  root["uptime_ms"] = millis();
+                  if (id(b2_v).has_state()) root["total_voltage_v"] = id(b2_v).state;
+                  if (id(b2_a).has_state()) root["total_current_a"] = id(b2_a).state;
+                  if (id(b2_soc).has_state()) root["soc_percentage"] = id(b2_soc).state;
+                  if (id(b2_ah).has_state()) root["remaining_capacity_ah"] = id(b2_ah).state;
+                  if (id(b2_min).has_state()) root["cell_voltage_min_v"] = id(b2_min).state;
+                  if (id(b2_max).has_state()) root["cell_voltage_max_v"] = id(b2_max).state;
+                  if (id(b2_phase).has_state()) root["charge_status_id"] = id(b2_phase).state;
+                  if (id(b2_elapsed).has_state()) root["charge_status_elapsed_s"] = id(b2_elapsed).state;
+                  if (id(b2_status).has_state()) root["charge_status"] = id(b2_status).state.c_str();
+                  if (id(b2_hw).has_state()) root["hardware_version"] = id(b2_hw).state.c_str();
+                  if (id(b2_sw).has_state()) root["firmware_version"] = id(b2_sw).state.c_str();
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(online_3).has_state() && id(online_3).state && id(b3_v).has_state() && id(b3_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/3/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = 3;
+                  root["uptime_ms"] = millis();
+                  if (id(b3_v).has_state()) root["total_voltage_v"] = id(b3_v).state;
+                  if (id(b3_a).has_state()) root["total_current_a"] = id(b3_a).state;
+                  if (id(b3_soc).has_state()) root["soc_percentage"] = id(b3_soc).state;
+                  if (id(b3_ah).has_state()) root["remaining_capacity_ah"] = id(b3_ah).state;
+                  if (id(b3_min).has_state()) root["cell_voltage_min_v"] = id(b3_min).state;
+                  if (id(b3_max).has_state()) root["cell_voltage_max_v"] = id(b3_max).state;
+                  if (id(b3_phase).has_state()) root["charge_status_id"] = id(b3_phase).state;
+                  if (id(b3_elapsed).has_state()) root["charge_status_elapsed_s"] = id(b3_elapsed).state;
+                  if (id(b3_status).has_state()) root["charge_status"] = id(b3_status).state.c_str();
+                  if (id(b3_hw).has_state()) root["hardware_version"] = id(b3_hw).state.c_str();
+                  if (id(b3_sw).has_state()) root["firmware_version"] = id(b3_sw).state.c_str();
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(online_4).has_state() && id(online_4).state && id(b4_v).has_state() && id(b4_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/4/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = 4;
+                  root["uptime_ms"] = millis();
+                  if (id(b4_v).has_state()) root["total_voltage_v"] = id(b4_v).state;
+                  if (id(b4_a).has_state()) root["total_current_a"] = id(b4_a).state;
+                  if (id(b4_soc).has_state()) root["soc_percentage"] = id(b4_soc).state;
+                  if (id(b4_ah).has_state()) root["remaining_capacity_ah"] = id(b4_ah).state;
+                  if (id(b4_min).has_state()) root["cell_voltage_min_v"] = id(b4_min).state;
+                  if (id(b4_max).has_state()) root["cell_voltage_max_v"] = id(b4_max).state;
+                  if (id(b4_phase).has_state()) root["charge_status_id"] = id(b4_phase).state;
+                  if (id(b4_elapsed).has_state()) root["charge_status_elapsed_s"] = id(b4_elapsed).state;
+                  if (id(b4_status).has_state()) root["charge_status"] = id(b4_status).state.c_str();
+                  if (id(b4_hw).has_state()) root["hardware_version"] = id(b4_hw).state.c_str();
+                  if (id(b4_sw).has_state()) root["firmware_version"] = id(b4_sw).state.c_str();
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(online_5).has_state() && id(online_5).state && id(b5_v).has_state() && id(b5_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/5/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = 5;
+                  root["uptime_ms"] = millis();
+                  if (id(b5_v).has_state()) root["total_voltage_v"] = id(b5_v).state;
+                  if (id(b5_a).has_state()) root["total_current_a"] = id(b5_a).state;
+                  if (id(b5_soc).has_state()) root["soc_percentage"] = id(b5_soc).state;
+                  if (id(b5_ah).has_state()) root["remaining_capacity_ah"] = id(b5_ah).state;
+                  if (id(b5_min).has_state()) root["cell_voltage_min_v"] = id(b5_min).state;
+                  if (id(b5_max).has_state()) root["cell_voltage_max_v"] = id(b5_max).state;
+                  if (id(b5_phase).has_state()) root["charge_status_id"] = id(b5_phase).state;
+                  if (id(b5_elapsed).has_state()) root["charge_status_elapsed_s"] = id(b5_elapsed).state;
+                  if (id(b5_status).has_state()) root["charge_status"] = id(b5_status).state.c_str();
+                  if (id(b5_hw).has_state()) root["hardware_version"] = id(b5_hw).state.c_str();
+                  if (id(b5_sw).has_state()) root["firmware_version"] = id(b5_sw).state.c_str();
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(online_6).has_state() && id(online_6).state && id(b6_v).has_state() && id(b6_soc).has_state();'
+          then:
+            - mqtt.publish_json:
+                topic: "jkbms2mqtt/ingest/ble/v1/6/state"
+                qos: 0
+                retain: false
+                payload: |-
+                  root["schema_version"] = 1;
+                  root["source"] = "esphome-jk-pb-ble";
+                  root["address"] = 6;
+                  root["uptime_ms"] = millis();
+                  if (id(b6_v).has_state()) root["total_voltage_v"] = id(b6_v).state;
+                  if (id(b6_a).has_state()) root["total_current_a"] = id(b6_a).state;
+                  if (id(b6_soc).has_state()) root["soc_percentage"] = id(b6_soc).state;
+                  if (id(b6_ah).has_state()) root["remaining_capacity_ah"] = id(b6_ah).state;
+                  if (id(b6_min).has_state()) root["cell_voltage_min_v"] = id(b6_min).state;
+                  if (id(b6_max).has_state()) root["cell_voltage_max_v"] = id(b6_max).state;
+                  if (id(b6_phase).has_state()) root["charge_status_id"] = id(b6_phase).state;
+                  if (id(b6_elapsed).has_state()) root["charge_status_elapsed_s"] = id(b6_elapsed).state;
+                  if (id(b6_status).has_state()) root["charge_status"] = id(b6_status).state.c_str();
+                  if (id(b6_hw).has_state()) root["hardware_version"] = id(b6_hw).state.c_str();
+                  if (id(b6_sw).has_state()) root["firmware_version"] = id(b6_sw).state.c_str();
