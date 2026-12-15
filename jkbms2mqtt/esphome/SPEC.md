@@ -1,5 +1,8 @@
 # BLE/ESPHome source — functional and technical specification (v0.2)
 
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
 **Date:** 2026-12-15. **State:** proposed specification; not an operationally validated feature. See [PLAN.md](PLAN.md) for milestones and acceptance tests, and **[MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md)** for complete BLE data, BMS setting readback, dashboard editing, audited BLE commands, and multi-interface coexistence. The code agent MUST use this contract for implementation decisions, updating it when tests establish a safer or more precise alternative.
 
 ## 1. Scope, terminology and device mappings
