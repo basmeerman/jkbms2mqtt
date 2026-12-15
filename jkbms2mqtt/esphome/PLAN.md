@@ -1,6 +1,6 @@
 # BLE/ESPHome source — implementation plan
 
-**Status:** design/agent handoff, 2026-12-15. **Branch:** `feature/esphome-ble-ingest`; draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44). **No production rollout authorized by this document.**
+**Status:** design/agent handoff, revised 2026-12-15 to cover gated BLE BMS management. Read [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) for the expanded requirements; the existing ESPHome prototypes remain read-only. **Branch:** `feature/esphome-ble-ingest`; draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44). **No production rollout authorized by this document.**
 
 ## 1. User goal and non-goals
 
@@ -8,7 +8,7 @@ The repository's maintainer uses a coding agent to maintain **jkbms2mqtt**. This
 
 **Goal:** allow acquisition from (a) USB serial/RS485, (b) RTU-over-TCP gateway, (c) existing native passive JK master-slave listening, and (d) **JK-PB BLE through ESPHome/ESP32** using the **same** downstream Home Assistant MQTT entities, pack identity, bank, energy and history. BLE adds diagnostic `charge_status` and `charge_status_elapsed_s` not supported by the standard Modbus map.
 
-**Non-goals:** BMS configuration writes from BLE; BLE/CAN inverter control; replacing JK-master's operation; introducing a second HA device tree or parallel source of canonical bank energy; forced SoC resets; changing JK RCV/RFV/SOC100 settings; introducing new hardware requirements. Avoid a top-level rearchitecture unless required by tested contracts.
+**Non-goals:** BLE/CAN inverter control; replacing JK-master's operation; introducing a second HA device tree or parallel source of canonical bank energy; automatic forced SoC resets or automatic changes to JK RCV/RFV/SOC100; introducing new hardware requirements. **New goal:** comprehensive BLE readback and explicitly authorized BMS configuration writes, with read-before/write/read-after validation and audit. No hardware settings are changed as part of this design work. See [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md).
 
 ## 2. Reality check — current branch files
 
@@ -34,7 +34,7 @@ The repository's maintainer uses a coding agent to maintain **jkbms2mqtt**. This
 | D2 | ESPHome publishes only to a **separate, versioned ingress namespace** | Source isolation and strict ACLs |
 | D3 | ESP BLE should support **primary source** or **diagnostic sidecar** mode | Sidecar is needed for current active JK master; primary offers serial/TCP/BLE choice to users |
 | D4 | Exactly one **primary** telemetry source per physical pack at a time | Prevent two SoC/current samples from entering energy integrations twice |
-| D5 | BLE source is read-only at application layer; **no writes**, regardless of global write tier | Separate telemetry capability from control; native JK/CAN remains authoritative |
+| D5 | BLE remains **read-only by default**; optional BLE management uses the central bridge's strict write tiers, capabilities, confirmation and readback | Operator can manage BMS alongside native JK/Cerbo safely; no direct/unguarded ESPHome writes |
 | D6 | Stable pack identity `Catalog.pack_id` and address binding survive transport changes | Existing dashboards and history preserved |
 | D7 | Missing fields remain **unknown**, never filled with zero; sidecar data only decorates diagnostics | Avoid fabricated measurements / wrong bank totals |
 | D8 | Make BLE stale based on **actual fresh BLE frames**, not ESPHome's repeating cached state | Reliability/SoC correctness |
@@ -122,6 +122,21 @@ The repository's maintainer uses a coding agent to maintain **jkbms2mqtt**. This
 - [ ] CHANGELOG / version bump only after tested integration. PR remains draft until acceptance.
 - [ ] No changes to home battery physical commissioning dossier as a side effect of this feature.
 
+
+### WP7 — Complete BLE fields, settings and dashboard management (expanded requirement)
+
+**Read [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) before implementing.** BLE is not only another data source but a richer diagnostic and optional **management channel alongside native RS485/CAN**.
+
+- [ ] Exhaustively inventory all pinned `syssi/esphome-jk-bms` BLE V15 sensors, settings, `number`, `switch`, `select`, `text`, `button` and supported-command masks. Maintain `BLE_FIELD_MATRIX.md` with capabilities/firmware and field-to-existing-entity mappings.
+- [ ] Extend the v2 BLE ingest contract with telemetry, read-only settings, supported commands, freshness, alarms/logbook and device info; maintain single-publisher existing MQTT outputs.
+- [ ] Extend Battery Bank Compact Pack Detail with **all verified values/settings**, English main label + original JK app sublabel, one-column settings layout and light/dark theme behavior; display source and timestamp per field.
+- [ ] Add a **separately enabled** BLE write/management route from the *central bridge* to the ESPHome gateway; authenticate/authorize requested writes, compare expected state/revision, validate cross-setting constraints, serialize per pack, use idempotent request IDs, read back and audit. Do not expose direct ESPHome command entities to HA.
+- [ ] Manage conflicts: BLE reads/writes may coexist with Cerbo and master RS485 (subject to live validation), but external JK-app writes cannot be locked and require drift detection. No automatic desired-state pushes.
+- [ ] Keep dangerous operations (MOSFET off, emergency, firmware/comm protocol/address changes, calibration, shutdown/reboot/factory reset) outside ordinary setting edits, separately gated or not supported until rigorous bench verification and explicit operator approval.
+- [ ] Test safe reversible BLE writes under controlled conditions only after separate authorization; **do not change installed packs while implementing documents**.
+
+**Exit:** each verified BLE setting can be read under the existing pack identity, and supported low-risk edits are executed only after permission/preflight, with independently verified readback, complete audit and no disruption of JK master or Cerbo.
+
 ## 5. Acceptance criteria
 
 A1. One ESPHome JK-PB sample for BMS3 produces **exactly one** bridge-owned set of `BMS_3/...` state entities (primary mode) or *only* its extra phase/time diagnostics (sidecar), and no ESP-originated HA discovery.
@@ -138,7 +153,7 @@ A6. MQTT broker loss/restart, ESP reset, HA restart and BLE reconnect do not cre
 
 A7. Disabled feature preserves the entire legacy serial/TCP/passive behavior and all existing entity identities/topics.
 
-A8. No BLE BMS write/control capability, even if the add-on has `enable_basic_writes` toggled for a separate, native Modbus mode.
+A8. BLE management is off by default. When explicitly enabled it uses an independent BLE write permission, the central authorization gate, command support checks and verified read-after-write. Critical actions remain separately gated or unsupported.
 
 A9. Six-connection LOLIN D32 build is labelled experimental until actual heap and stability tests. A small-gateway deployment is documented as fallback.
 
@@ -148,7 +163,7 @@ A10. Add-on config, standalone Docker config, tests, docs and CI are updated con
 
 1. **Read** `esphome/README.md`, `esphome/SPEC.md` (if present), this plan, `ble_ingest.py`, `catalog.py`, `bms_runner.py`, `passive_listener.py`, `app.py`, `entities.py`, `mqtt.py`, `config.py`, `config.yaml`.
 2. Work only on `feature/esphome-ble-ingest`, do not merge. Make small commits by work package.
-3. Preserve existing source-specific safety behavior. Verify explicit write-prohibitions and config migrations.
+3. Preserve existing source-specific safety behavior. Read MANAGEMENT_SPEC.md and implement separate BLE management controls with fail-closed authorization, write serialization, pre/post readback, audit and configuration migrations.
 4. Implement tests with code, **actually run** them and report results; never label a generated YAML or app pipeline 'validated' before compile and hardware data.
 5. Present unresolved questions/observed firmware differences separately from decisions.
 6. Prefer iterative checkpoint commits and a clear PR description of implementation vs experiments.
