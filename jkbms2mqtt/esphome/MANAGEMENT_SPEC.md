@@ -1,5 +1,8 @@
 # BLE BMS management — complete monitoring, settings and safe command specification
 
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
 **Specification version:** 0.2 (2026-12-15)  
 **Status:** implementation handoff; firmware behavior, memory footprint and safety must be validated before enabling writes.  
 **Related:** [PLAN.md](PLAN.md), [SPEC.md](SPEC.md), [README.md](README.md), draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44).
@@ -191,3 +194,8 @@ Enhance Pack Detail with:
 - No modifications to live hardware settings under this documentation request.
 
 **Acceptance:** one maintainable stack where the operator can observe and, when explicitly enabled and safe, manage verified JK-BMS parameters through the existing UI while Cerbo and native RS485 continue their duties. Unsupported/critical actions must never be treated as ordinary editable settings.
+
+
+## Transport-aware fields, credentialed command routing and six-link BLE topology
+
+**Normative extension:** [TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md](TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md). Per-field availability/HA dashboard controls derive from selected serial/RS485, RTU/TCP, native passive or BLE primary/sidecar capability, real firmware support and sample freshness. Preserve the same output entities/history; unsupported/stale values must not silently become zero or current. Basic/safety write tiers remain independent; BLE management is a separately enabled, bridge-owned permission and command pathway, with private BMS password provisioning, per-pack serialization, freshness/expected-value checks, full read-after-write verification and audit. Passwords must never be MQTT retained states or HA entities. Comparison of six persistent BLE connections on one WROOM, rotating 1–2 links, and two ESP32s at 3+3 is required: measured heap and connection-cycle stress; no memory leak assumed without evidence. BLE coexistence with JK native RS485/Cerbo CAN must be confirmed on hardware.

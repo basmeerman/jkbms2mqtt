@@ -1,6 +1,9 @@
 # BLE/ESPHome source — implementation plan
 
-**Status:** design/agent handoff, revised 2026-12-15 to cover gated BLE BMS management. Read [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) for the expanded requirements; the existing ESPHome prototypes remain read-only. **Branch:** `feature/esphome-ble-ingest`; draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44). **No production rollout authorized by this document.**
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
+**Status:** design/agent handoff, revised 2026-12-15 to cover gated BLE BMS management. Read [MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) and [TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md](TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md) for expanded requirements; the existing ESPHome prototypes remain read-only. **Branch:** `feature/esphome-ble-ingest`; draft [PR #44](https://github.com/basmeerman/jkbms2mqtt/pull/44). **No production rollout authorized by this document.**
 
 ## 1. User goal and non-goals
 
@@ -137,6 +140,20 @@ The repository's maintainer uses a coding agent to maintain **jkbms2mqtt**. This
 
 **Exit:** each verified BLE setting can be read under the existing pack identity, and supported low-risk edits are executed only after permission/preflight, with independently verified readback, complete audit and no disruption of JK master or Cerbo.
 
+
+### WP8 — Transport-driven entity availability, private credentials and BLE topology (owner extension)
+
+**Normative:** [TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md](TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md).
+
+- [ ] Design per-field/per-source capability resolver for `usb_serial`, `tcp_gateway`, native `passive_listening` and BLE primary/sidecar. Preserve existing Home Assistant unique IDs and Recorder history. Fill only supported fresh fields; when unsupported or stale mark `unavailable`, not zero, while preserving historical entities.
+- [ ] Implement transport-driven Pack Detail settings sections and safe-tier write visibility. Basic and safety tiers remain separately configurable. BLE permission separate from legacy tiers; critical actions separate/prohibited. Keep setting controls disabled unless firmware, credential, BMS freshness and write route all validated.
+- [ ] Design and implement bridge-owned **privileged BMS credential provisioning**. ESP is only BLE transport adapter; do not expose device/settings password to retained MQTT, Home Assistant state/attributes, logs or repo. Analyze whether syssi V15 requires runtime password exchange and can do it securely; otherwise fail closed.
+- [ ] Implement authenticated bridge→MQTT→ESP→JK BLE command/ack/readback with per-pack serial queue, capability allowlist, expected-old-value + revision checking, replay suppression, unknown-outcome handling, audit and drift detection if JK app changed settings.
+- [ ] Evaluate six **persistent** BLE links on one LOLIN D32; compare one/two-slot **rotating** strategy and partitioned **3+3 persistent on two ESP32s**. Measure real heap/largest contiguous memory, 24h/7d stability, >=10k reconnect cycles for rotating mode, BLE frame recency, reconnect recovery and CAN/RS485 coexistence. Do not assume a memory leak exists; test explicitly.
+- [ ] Create `CAPABILITY_MATRIX.md` and `BLE_CONNECTION_BENCHMARK.md` with measurement evidence. No hardware claims without real measurements.
+
+**Exit:** transport-capability-driven dashboard works without entity churn, protected write route is explicit and audited, and BLE topology choice is grounded in repeatable measurements.
+
 ## 5. Acceptance criteria
 
 A1. One ESPHome JK-PB sample for BMS3 produces **exactly one** bridge-owned set of `BMS_3/...` state entities (primary mode) or *only* its extra phase/time diagnostics (sidecar), and no ESP-originated HA discovery.
@@ -161,7 +178,7 @@ A10. Add-on config, standalone Docker config, tests, docs and CI are updated con
 
 ## 6. Agent implementation instructions
 
-1. **Read** `esphome/README.md`, `esphome/SPEC.md` (if present), this plan, `ble_ingest.py`, `catalog.py`, `bms_runner.py`, `passive_listener.py`, `app.py`, `entities.py`, `mqtt.py`, `config.py`, `config.yaml`.
+1. **Read** `esphome/README.md`, `esphome/SPEC.md`, `esphome/MANAGEMENT_SPEC.md`, `esphome/TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md`, this plan, `ble_ingest.py`, `catalog.py`, `bms_runner.py`, `passive_listener.py`, `app.py`, `entities.py`, `mqtt.py`, `config.py`, `config.yaml`.
 2. Work only on `feature/esphome-ble-ingest`, do not merge. Make small commits by work package.
 3. Preserve existing source-specific safety behavior. Read MANAGEMENT_SPEC.md and implement separate BLE management controls with fail-closed authorization, write serialization, pre/post readback, audit and configuration migrations.
 4. Implement tests with code, **actually run** them and report results; never label a generated YAML or app pipeline 'validated' before compile and hardware data.

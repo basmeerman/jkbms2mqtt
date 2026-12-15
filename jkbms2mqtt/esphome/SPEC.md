@@ -1,5 +1,8 @@
 # BLE/ESPHome source — functional and technical specification (v0.2)
 
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
 **Date:** 2026-12-15. **State:** proposed specification; not an operationally validated feature. See [PLAN.md](PLAN.md) for milestones and acceptance tests, and **[MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md)** for complete BLE data, BMS setting readback, dashboard editing, audited BLE commands, and multi-interface coexistence. The code agent MUST use this contract for implementation decisions, updating it when tests establish a safer or more precise alternative.
 
 ## 1. Scope, terminology and device mappings
@@ -167,3 +170,8 @@ Related research in user's `basmeerman/thuisaccu` repository: `99_dossier/30_o12
 ## 11. Expanded BLE management specification (normative)
 
 **[MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md) is authoritative** for requirements M01–M18: complete BLE field inventory (including settings and supported-command bitmap), read/write capability matrix, v2 command/ack/settings contract, bridge-controlled opt-in writes with fresh readback and audit, hazard tiers, drift handling for external JK app writes, and dashboard-wide settings availability. Where an earlier section of this document refers to BLE as strictly read-only, interpret that as **the default mode and the current prototype**, not a permanent exclusion of explicitly guarded BMS management. BLE can be used in parallel with Cerbo and JK RS485 for monitoring, but safe concurrent writes and protection of inverter communications must be verified; no universal guarantee is implied.
+
+
+## Transport-aware fields, credentialed command routing and six-link BLE topology
+
+**Normative extension:** [TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md](TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md). Per-field availability/HA dashboard controls derive from selected serial/RS485, RTU/TCP, native passive or BLE primary/sidecar capability, real firmware support and sample freshness. Preserve the same output entities/history; unsupported/stale values must not silently become zero or current. Basic/safety write tiers remain independent; BLE management is a separately enabled, bridge-owned permission and command pathway, with private BMS password provisioning, per-pack serialization, freshness/expected-value checks, full read-after-write verification and audit. Passwords must never be MQTT retained states or HA entities. Comparison of six persistent BLE connections on one WROOM, rotating 1–2 links, and two ESP32s at 3+3 is required: measured heap and connection-cycle stress; no memory leak assumed without evidence. BLE coexistence with JK native RS485/Cerbo CAN must be confirmed on hardware.
