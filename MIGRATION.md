@@ -4,6 +4,13 @@ This document describes the MQTT topic naming convention used by `jkbms2mqtt`
 and the write-tier safety policy. It is also the reference for anyone porting
 dashboards or automations from another JK-BMS-to-MQTT solution.
 
+## 3.2.0 → 3.2.1
+
+Bug fix only; nothing to do. In the Home Assistant iPhone app the Battery
+Bank tabs no longer jump back up while you read them: a data update now
+patches the cards in place instead of rebuilding them. After the update,
+refresh the app (pull down) once so it loads the new module.
+
 ## 3.1 → 3.2
 
 3.2.0 makes Battery Bank the add-on's only dashboard. The bridge, its
