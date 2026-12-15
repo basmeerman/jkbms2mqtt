@@ -129,14 +129,21 @@ export class BbcHistoryCard extends BbcElement {
           .map((g) => `<a href="/history?entity_id=${esc(g.entities.map(entityId).join(","))}">${esc(g.title || "History")}</a>`)
           .join("")}</div>`
       : "";
-    return `<section class="card hist"><h3 class="sect-h">${esc(title)}</h3>${selector}${fallback}<div class="graphs"></div><p class="note secondary">${esc(AGGREGATION_NOTE)}</p></section>`;
+    return `<section class="card hist"><h3 class="sect-h">${esc(title)}</h3>${selector}${fallback}<div class="graphs" data-bbc-keep></div><p class="note secondary">${esc(AGGREGATION_NOTE)}</p></section>`;
   }
 
   afterRender() {
     const container = this.shadowRoot.querySelector(".graphs");
-    if (this._fallback) return;
+    if (this._fallback) {
+      if (container.firstChild) container.replaceChildren();
+      return;
+    }
     if (this._cardsHours === this.hours && this._cards.length) {
-      for (const card of this._cards) container.appendChild(card);
+      // `.graphs` is kept across renders (data-bbc-keep): the native graphs
+      // stay attached, so a render never makes them reconnect, re-fetch
+      // history and collapse to a loading height (iOS scroll jump, 3.2.1).
+      const attached = container.childNodes.length === this._cards.length && this._cards.every((c, i) => container.childNodes[i] === c);
+      if (!attached) container.replaceChildren(...this._cards);
       return;
     }
     this._build = this._buildCards(this.hours);

@@ -116,7 +116,12 @@ export class BbcElement extends HTMLElement {
     if (!this._config) return;
     applyMode(this, this._hass);
     for (const id of this.entityIds()) this._seen.set(id, this._hass?.states?.[id]);
-    this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.constructor.styles}</style>${this.renderHtml()}`;
+    // Patch the live tree instead of replacing it (3.2.1): a wholesale
+    // `innerHTML` swap on every data update detached every node — including
+    // the <style> — and made iOS WebKit lose the scroll position.
+    const tpl = document.createElement("template");
+    tpl.innerHTML = `<style>${BASE_CSS}${this.constructor.styles}</style>${this.renderHtml()}`;
+    morphChildren(this.shadowRoot, tpl.content);
     this.renderCount += 1;
     this._ticking = this.shadowRoot.querySelector("[data-ts]") !== null;
     this.afterRender();
@@ -166,6 +171,60 @@ export class BbcElement extends HTMLElement {
   getCardSize() {
     return 3;
   }
+}
+
+/**
+ * Make the children of `live` equal to the children of `next` (a parsed
+ * template fragment) while keeping every live node whose position, node type
+ * and tag still match: only changed text and attributes are written, and only
+ * subtrees whose shape changed are replaced. Unchanged markup therefore
+ * causes no DOM mutation at all, so the page never re-lays out (or loses its
+ * scroll position) on a data update that does not change what is shown.
+ *
+ * An element marked `data-bbc-keep` owns its children (e.g. the native
+ * history graphs): only its attributes are patched, never its content.
+ */
+export function morphChildren(live, next) {
+  const want = [...next.childNodes];
+  let cur = live.firstChild;
+  for (const node of want) {
+    if (cur && sameShape(cur, node)) {
+      patchNode(cur, node);
+      cur = cur.nextSibling;
+    } else if (cur) {
+      const after = cur.nextSibling;
+      live.replaceChild(node, cur);
+      cur = after;
+    } else {
+      live.appendChild(node);
+    }
+  }
+  while (cur) {
+    const after = cur.nextSibling;
+    live.removeChild(cur);
+    cur = after;
+  }
+}
+
+function sameShape(a, b) {
+  if (a.nodeType !== b.nodeType) return false;
+  if (a.nodeType !== 1) return true;
+  return a.namespaceURI === b.namespaceURI && a.localName === b.localName;
+}
+
+function patchNode(cur, node) {
+  if (cur.nodeType !== 1) {
+    if (cur.nodeValue !== node.nodeValue) cur.nodeValue = node.nodeValue;
+    return;
+  }
+  for (const { name } of [...cur.attributes]) {
+    if (!node.hasAttribute(name)) cur.removeAttribute(name);
+  }
+  for (const { name, value } of [...node.attributes]) {
+    if (cur.getAttribute(name) !== value) cur.setAttribute(name, value);
+  }
+  if (cur.hasAttribute("data-bbc-keep")) return;
+  morphChildren(cur, node);
 }
 
 /** Ask HA to open More info for an entity (documented `hass-more-info` event). */
