@@ -1,5 +1,8 @@
 # ESPHome BLE source for JK-PB: architecture and six-pack pilot
 
+> **OWNER DECISIONS v3 (authoritative, 2026-12-15):** Read **[OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md)** first. Exactly ONE `serial` / `tcp` / `bluetooth` data source per bridge instance; **NO BLE sidecar or data blending**. Bluetooth must supply all supported BLE measurements/settings/controls, with independently gated basic/safety/critical writes; six **permanent** BLE links on ONE LOLIN D32 are the test target (no scheduled rotation). Serial/TCP must also add missing RS485 V1.1 fields. Any earlier conflicting architecture text below is **superseded**; retained as historical design exploration, not implementation instructions.
+
+
 > **Coding-agent handoff:** [PLAN.md](PLAN.md) (phased development and tests) · [SPEC.md](SPEC.md) (functional/transport contract) · **[MANAGEMENT_SPEC.md](MANAGEMENT_SPEC.md)** (full BLE data, BMS setting readback, dashboard editing, gated writes, audit and safe coexistence with Cerbo and RS485). All are specifications; the BLE receiver and write executor are **not implemented**. Start with WP0 and do not merge PR #44 until acceptance criteria pass.
 
 **Status: prototype on feature branch; NOT production-integrated.** The configuration in [jk-pb-v15-ble-ingest.yaml](jk-pb-v15-ble-ingest.yaml) is a ready-to-customize **read-only BLE→MQTT telemetry producer**. The jkbms2mqtt Python service **does not currently subscribe** to the new ingest namespace. This branch is **not** a working alternative transport until the receiver, tests and end-to-end commissioning are completed. Do not disable your working master/CAN and existing jkbms2mqtt monitoring on the basis of this branch.
