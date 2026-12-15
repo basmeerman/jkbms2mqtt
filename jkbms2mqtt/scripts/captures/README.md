@@ -1,4 +1,4 @@
-Captures from real BMS hardware. Used as test fixtures and as a record of the offset audit. Files contain no secrets.
+Captures from real BMS hardware. Used as test fixtures and as a record of the offset audit. Secrets are redacted: the info-block bytes 0x70–0x7F (JK *settings password*, row labelled `0x1438` in the word-indexed dumps) are replaced with `0000`. The device password at bytes 0x38–0x47 was the factory default. Any new dump of the `0x1400` block must redact both ranges before it is committed.
 
 ## Files in this directory
 
