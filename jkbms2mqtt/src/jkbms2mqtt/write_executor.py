@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -77,7 +78,17 @@ def parse_boolean_payload(payload: str) -> bool:
 
 
 def parse_numeric_payload(payload: str) -> float:
-    return float(payload.strip())
+    value = float(payload.strip())
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {payload!r}")
+    return value
+
+
+def tier_enabled(settings: Settings, tier: WriteTier) -> bool:
+    """The write-tier gate, shared by the Modbus executor and the BLE writes."""
+    if tier is WriteTier.BASIC:
+        return settings.enable_basic_writes
+    return settings.enable_safety_writes
 
 
 @dataclass
@@ -287,9 +298,7 @@ class WriteExecutor:
         return True
 
     def _tier_enabled(self, tier: WriteTier) -> bool:
-        if tier is WriteTier.BASIC:
-            return self.settings.enable_basic_writes
-        return self.settings.enable_safety_writes
+        return tier_enabled(self.settings, tier)
 
     async def _publish_error(self, req: WriteRequest, message: str) -> None:
         logger.warning("write rejected: %s/%s: %s", req.bms_name, req.object_id, message)

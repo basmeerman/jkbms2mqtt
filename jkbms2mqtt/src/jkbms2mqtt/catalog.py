@@ -68,7 +68,7 @@ DISCOVERY_WINDOW_CYCLES = 2
 MAX_NAME_LEN = 64
 
 Role = Literal["master", "slave"]
-Source = Literal["passive", "active"]
+Source = Literal["passive", "active", "bluetooth"]
 
 
 @unique
@@ -265,6 +265,18 @@ class Catalog:
         min_next_pack_number: int = 1,
     ) -> Catalog:
         passive = settings.passive
+        if settings.bluetooth:
+            # Pushed frames like passive listening, at the gateway's own rate.
+            return cls(
+                state,
+                source="bluetooth",
+                bms_name_prefix=settings.bms_name_prefix,
+                stale_after_s=settings.ble_frame_stale_s,
+                seed_cycle_s=PASSIVE_SEED_CYCLE_S,
+                monotonic=monotonic,
+                utc=utc,
+                min_next_pack_number=min_next_pack_number,
+            )
         return cls(
             state,
             source="passive" if passive else "active",
@@ -324,11 +336,11 @@ class Catalog:
     def stale_after_s(self, pack_id: str) -> float:
         """Age at which a pack's data stops being current.
 
-        Passive listening: ``stale_after_s`` as configured. Active polling:
+        Passive listening and bluetooth: the configured setting. Active polling:
         at least ``ACTIVE_STALE_CYCLES`` cycles, because the poll interval
         (up to 60 s) may exceed the passive-only ``stale_after_s``.
         """
-        if self.source == "passive":
+        if self.source != "active":
             return self.stale_after_setting
         return max(self.stale_after_setting, ACTIVE_STALE_CYCLES * self.cycle_s(pack_id))
 

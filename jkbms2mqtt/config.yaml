@@ -2,7 +2,7 @@
 name: jkbms2mqtt
 version: "3.2.1"
 slug: jkbms2mqtt
-description: JK-BMS to MQTT bridge using the standard RS485 Modbus V1.0 / V1.1 protocol
+description: JK-BMS to MQTT bridge over RS485 Modbus (serial / TCP) or Bluetooth via an ESP32 gateway
 url: https://github.com/basmeerman/jkbms2mqtt
 # No `image:` field — Home Assistant supervisor builds locally from the
 # Dockerfile in this directory. Per-arch base images come from build.yaml.
@@ -18,7 +18,7 @@ hassio_api: true
 # registration (frontend_install.py), statistics and history import.
 homeassistant_api: true
 host_network: false
-uart: true  # required when the USB serial transport is selected
+uart: true  # required when protocol serial is selected
 services:
   - mqtt:want
 map:
@@ -46,7 +46,7 @@ backup_exclude:
 # these groups on the first start (src/jkbms2mqtt/options_migration.py).
 options:
   connection:
-    transport: tcp_gateway
+    protocol: tcp
     gateway_host: 192.168.1.100
     gateway_port: 502
     serial_device: /dev/ttyUSB0
@@ -61,6 +61,10 @@ options:
     enable_safety_writes: false
   passive_listening:
     stale_after_s: 15.0
+  bluetooth:
+    gateway_id: ""
+    command_key: ""
+    frame_stale_s: 30.0
   mqtt:
     host: core-mosquitto.local.hass.io
     port: 1883
@@ -82,7 +86,9 @@ options:
 
 schema:
   connection:
-    transport: list(tcp_gateway|usb_serial)
+    # Exactly one data source per bridge (OWNER_DECISIONS_V3 D1). The 3.2
+    # option `transport` (tcp_gateway|usb_serial) is migrated on the first start.
+    protocol: list(serial|tcp|bluetooth)
     gateway_host: str
     gateway_port: port
     serial_device: str
@@ -102,6 +108,12 @@ schema:
     enable_safety_writes: bool
   passive_listening:
     stale_after_s: float(5,600)
+  # protocol=bluetooth only (esphome/CONTRACT_V2.md). gateway_id and a non-empty
+  # bms_ids are checked at startup; command_key is 64 hex characters or empty.
+  bluetooth:
+    gateway_id: str
+    command_key: password
+    frame_stale_s: float(5,600)
   mqtt:
     host: str
     port: port
