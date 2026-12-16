@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JK BLE gateway</title>
+<style>
+:root { --bg:#fff; --fg:#1b1f24; --mut:#667; --line:#dde1e6; --grp:#f1f3f5; --chg:#fff3b0; --ok:#1a7f37; --warn:#b26b00; --err:#c62828; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e6e8eb; --mut:#99a; --line:#2c3238; --grp:#1d2226; --chg:#5a4c00; } }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.35 system-ui, sans-serif; }
+header { padding:8px 12px; display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+h1 { font-size:15px; margin:0; }
+#status { color:var(--mut); } #status.err { color:var(--err); }
+.wrap { overflow:auto; max-height:calc(100vh - 44px); overflow-anchor:none; }
+table.grid { border-collapse:collapse; table-layout:fixed; width:max-content; }
+table.grid th, table.grid td { border-bottom:1px solid var(--line); padding:2px 8px; height:21px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+table.grid th.lbl { width:220px; max-width:220px; text-align:left; font-weight:500; position:sticky; left:0; background:var(--bg); z-index:1; }
+table.grid td.v, table.grid th.v { width:130px; max-width:130px; text-align:right; font-variant-numeric:tabular-nums; transition:background-color .6s; }
+table.grid thead th, table.grid thead td { position:sticky; background:var(--bg); z-index:2; }
+table.grid thead tr.h-bms > * { top:0; } table.grid thead tr.h-mac > * { top:21px; } table.grid thead tr.h-state > * { top:42px; }
+table.grid thead tr.h-age > * { top:63px; } table.grid thead tr.h-variant > * { top:84px; }
+table.grid thead th.lbl { z-index:3; }
+tr.grp th { background:var(--grp); text-align:left; font-weight:600; }
+td.chg { background:var(--chg); transition:none; }
+.st-connected { color:var(--ok); } .st-connecting { color:var(--warn); } .st-disconnected { color:var(--err); }
+details { padding:8px 12px; } details table td, details table th { padding:2px 8px; text-align:left; }
+</style>
+</head>
+<body>
+<header><h1>JK BLE gateway</h1><span id="status">loading&hellip;</span></header>
+<div class="wrap"><div id="grid"></div>
+<details><summary>Nearby JK devices (for the bmsN_mac substitutions)</summary>
+<button id="scanbtn" type="button">Refresh list</button><div id="scan"></div></details></div>
+<script src="/field_table.js"></script>
+<script src="/gateway.js"></script>
+</body>
+</html>
