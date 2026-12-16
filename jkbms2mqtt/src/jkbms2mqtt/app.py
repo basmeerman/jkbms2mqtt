@@ -531,7 +531,7 @@ def _catalog_publisher(  # pragma: no cover - MQTT glue
         catalog=catalog,
         publish=publish,
         discovery_prefix=settings.discovery_prefix,
-        topology=settings.topology.value,
+        topology=settings.mode,
         monotonic=time.monotonic,
     )
     publisher.attach()

@@ -60,7 +60,8 @@ logger = logging.getLogger(__name__)
 # the MQTT session dies. Payloads match HA's availability defaults.
 BRIDGE_AVAILABILITY_TOPIC = "jkbms2mqtt/availability"
 
-# Retained ``active_polling`` / ``passive_listening`` for the bridge's mode sensor.
+# Retained ``active_polling`` / ``passive_listening`` / ``bluetooth`` for the
+# bridge's mode sensor.
 BRIDGE_MODE_TOPIC = "jkbms2mqtt/mode"
 
 
@@ -475,7 +476,7 @@ def bridge_discovery_messages(*, discovery_prefix: str) -> list[DiscoveryMessage
 
 def mode_state_message(settings: Settings) -> tuple[str, str]:
     """Retained ``(topic, payload)`` for the bridge's mode sensor."""
-    return BRIDGE_MODE_TOPIC, settings.topology.value
+    return BRIDGE_MODE_TOPIC, settings.mode
 
 
 def tier_state_messages(settings: Settings) -> list[tuple[str, str]]:
@@ -585,6 +586,10 @@ def build_discovery_messages(
 
 
 def _tier_enabled(settings: Settings, tier: WriteTier) -> bool:
+    """A tier is on when configured — and, with bluetooth, a write can be signed:
+    without a command key no write ever reaches the gateway."""
+    if settings.bluetooth and not settings.ble_writes_possible:
+        return False
     if tier is WriteTier.BASIC:
         return settings.enable_basic_writes
     return settings.enable_safety_writes
