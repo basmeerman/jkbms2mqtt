@@ -64,6 +64,19 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  esp-gateway:
+    # ESPHome BLE gateway pure logic (C++ host tests incl. CONTRACT_V2 HMAC vectors)
+    # and the read-only web page decoder (parity with the bridge's BLE decoder).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: sh esphome/components/jk_ble_gateway/tests/run_tests.sh
+
   dashboards:
     # Lint the Battery Bank sample generator, assert the committed sample is in
     # sync with it, and assert the dashboard references exactly the entities the
