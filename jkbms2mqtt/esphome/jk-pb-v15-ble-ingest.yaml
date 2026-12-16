@@ -1,3 +1,5 @@
+# SUPERSEDED (2026-12-16) by jk-ble-gateway-s3-eth.yaml + components/jk_ble_gateway (CONTRACT_V2.md:
+# raw frames over MQTT, signed commands). Kept for reference only; do not flash for new installs.
 # ESPHome read-only JK-PB (V15.x) BLE -> MQTT ingest source for jkbms2mqtt.
 # One BMS per ESP32 is the verified starting point; repeat for addresses 0,2,3,4,5,6.
 # IMPORTANT: This is a producer-only prototype. The Python bridge does not yet

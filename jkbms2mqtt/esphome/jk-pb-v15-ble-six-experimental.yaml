@@ -1,3 +1,5 @@
+# SUPERSEDED (2026-12-16) by jk-ble-gateway-s3-eth.yaml + components/jk_ble_gateway (CONTRACT_V2.md:
+# raw frames over MQTT, signed commands). Kept for reference only; do not flash for new installs.
 # EXPERIMENTAL: six simultaneous JK-PB BLE clients on ONE ESP32-WROOM-32E.
 # ESPHome 2026 supports configured BLE slots >3, but six on a non-PSRAM ESP32
 # is NOT validated and may exhaust RAM or destabilize WiFi/BLE. See README.

@@ -1,0 +1,175 @@
+# JK BMS BLE gateway - Waveshare ESP32-S3-ETH (SKU 28771, with PoE): ESP32-S3R8, 8 MB octal PSRAM, 16 MB flash,
+# W5500 Ethernet over SPI. Wi-Fi off. Implements CONTRACT_V2.md: raw JK frames over MQTT, HMAC-signed commands,
+# read-only web page. Setup, flashing and rollback: GATEWAY_SETUP.md.
+#
+# Pinned toolchain (compiled and sized with exactly this): ESPHome 2026.11.3, ESP-IDF 5.5.6 (framework
+# "recommended" of that ESPHome release). The local component is in ./components/jk_ble_gateway.
+#
+# Fill in the MAC of each BMS (the /scan list on the gateway page shows nearby JK devices). A link whose MAC is
+# 00:00:00:00:00:00 stays disabled. Never put real secrets in this file: they belong in secrets.yaml
+# (see secrets.example.yaml).
+
+substitutions:
+  gateway_id: jk-ble-gw
+  # BLE MAC per JK bus address. Addresses follow the owner's bank: 0, 2, 3, 4, 5, 6.
+  bms0_mac: "00:00:00:00:00:00"
+  bms2_mac: "00:00:00:00:00:00"
+  bms3_mac: "00:00:00:00:00:00"
+  bms4_mac: "00:00:00:00:00:00"
+  bms5_mac: "00:00:00:00:00:00"
+  bms6_mac: "00:00:00:00:00:00"
+  # Cell-info layout per BMS: auto (from the software version in the device-info frame), 24S or 32S
+  bms_variant: auto
+  # Cell-info frames are published at most this often per BMS (CONTRACT_V2 §3)
+  frame_interval_s: 5s
+  ntp_server: pool.ntp.org
+  # Optional HTTP auth for the web page: leave both empty for no auth
+  web_username: ""
+  web_password: ""
+
+esphome:
+  name: ${gateway_id}
+  friendly_name: JK BLE gateway
+  comment: "JK BMS BLE -> MQTT raw-frame gateway (jkbms2mqtt CONTRACT_V2)"
+  min_version: 2026.11.0
+  project:
+    name: basmeerman.jk-ble-gateway
+    version: 1.0.0
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # S3 BLE controller activities = scanning + connections; the default 6 leaves only 5 links while the tracker
+      # scans (bt/controller/esp32c3/Kconfig.in:14-22, verified in the generated sdkconfig).
+      CONFIG_BT_CTRL_BLE_MAX_ACT: "10"
+      # Bluedroid allocations from PSRAM first (ESPHome only sets this on the classic ESP32); frees internal RAM.
+      CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: WARN
+
+# Waveshare ESP32-S3-ETH W5500 pins. Source: Waveshare wiki https://www.waveshare.com/wiki/ESP32-S3-ETH,
+# table "Network port control pin description" (MISO GPIO12, MOSI GPIO11, SCLK GPIO13, CS GPIO14, RST GPIO9,
+# INT GPIO10); identical to the "Waveshare ESP32-S3-ETH PoE" example in the ESPHome ethernet docs
+# (https://esphome.io/components/ethernet/). Not yet verified on the owner's board.
+ethernet:
+  type: W5500
+  clk_pin: GPIO13
+  mosi_pin: GPIO11
+  miso_pin: GPIO12
+  cs_pin: GPIO14
+  interrupt_pin: GPIO10
+  reset_pin: GPIO9
+
+mdns:
+  disabled: true
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+mqtt:
+  broker: !secret mqtt_broker
+  port: 1883
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  client_id: ${gateway_id}
+  discovery: false
+  discover_ip: false
+  log_topic: null
+  topic_prefix: jkbms2mqtt/ble/v2/${gateway_id}
+  birth_message:
+    topic: jkbms2mqtt/ble/v2/${gateway_id}/status
+    payload: online
+    qos: 1
+    retain: true
+  will_message:
+    topic: jkbms2mqtt/ble/v2/${gateway_id}/status
+    payload: offline
+    qos: 1
+    retain: true
+  shutdown_message:
+    topic: jkbms2mqtt/ble/v2/${gateway_id}/status
+    payload: offline
+    qos: 1
+    retain: true
+  # A broker outage must not reboot the gateway: a reboot reconnects all six BMS (JK beeps on every connect)
+  reboot_timeout: 0s
+
+time:
+  - platform: sntp
+    id: sntp_time
+    servers:
+      - ${ntp_server}
+
+esp32_ble:
+  max_connections: 6
+  use_psram: true
+
+esp32_ble_tracker:
+  scan_parameters:
+    # Active scanning returns the advertised names for the /scan list
+    active: true
+
+ble_client:
+  - id: bms0_client
+    mac_address: ${bms0_mac}
+  - id: bms2_client
+    mac_address: ${bms2_mac}
+  - id: bms3_client
+    mac_address: ${bms3_mac}
+  - id: bms4_client
+    mac_address: ${bms4_mac}
+  - id: bms5_client
+    mac_address: ${bms5_mac}
+  - id: bms6_client
+    mac_address: ${bms6_mac}
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [jk_ble_gateway]
+
+jk_ble_gateway:
+  id: gateway
+  time_id: sntp_time
+  gateway_id: ${gateway_id}
+  command_key: !secret ble_command_key
+  frame_interval: ${frame_interval_s}
+  info_interval: 60s
+  health_interval: 30s
+  reconnect_min: 5s
+  reconnect_max: 300s
+  stable_after: 60s
+  stale_timeout: 60s
+  web_auth:
+    username: ${web_username}
+    password: ${web_password}
+  links:
+    - ble_client_id: bms0_client
+      bus_address: 0
+      variant: ${bms_variant}
+    - ble_client_id: bms2_client
+      bus_address: 2
+      variant: ${bms_variant}
+    - ble_client_id: bms3_client
+      bus_address: 3
+      variant: ${bms_variant}
+    - ble_client_id: bms4_client
+      bus_address: 4
+      variant: ${bms_variant}
+    - ble_client_id: bms5_client
+      bus_address: 5
+      variant: ${bms_variant}
+    - ble_client_id: bms6_client
+      bus_address: 6
+      variant: ${bms_variant}

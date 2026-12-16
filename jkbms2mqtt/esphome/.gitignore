@@ -1,0 +1,3 @@
+# Real secrets and ESPHome build output never go into git
+secrets.yaml
+.esphome/
