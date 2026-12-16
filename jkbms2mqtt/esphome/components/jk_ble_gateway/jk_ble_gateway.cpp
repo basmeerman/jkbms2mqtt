@@ -85,8 +85,9 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
   switch (event) {
     case ESP_GATTC_OPEN_EVT:
       if (param->open.status != ESP_GATT_OK) {
-        // Failed attempt: hold the client until the backoff expires (supervise_link_ schedules the re-enable)
-        this->parent()->set_enabled(false);
+        // Failed attempt: hold the client until the backoff expires (supervise_link_ schedules the re-enable).
+        // The flag only stops parse_device() from connecting; set_enabled(false) would also try to disconnect.
+        this->parent()->enabled = false;
       }
       break;
     case ESP_GATTC_DISCONNECT_EVT:
@@ -101,8 +102,9 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
         this->write_pending_ = false;
         this->gw_->on_write_acknowledged(this, -2);
       }
-      // No immediate reconnect: the backoff decides when the client may connect again
-      this->parent()->set_enabled(false);
+      // No immediate reconnect: the backoff decides when the client may connect again (flag only, the
+      // connection is already gone)
+      this->parent()->enabled = false;
       break;
     }
     case ESP_GATTC_SEARCH_CMPL_EVT: {
