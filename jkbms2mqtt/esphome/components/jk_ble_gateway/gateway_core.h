@@ -170,6 +170,8 @@ class FrameAssembler {
     } else {
       stats_.crc_errors++;
     }
+    // A device-info frame holds plaintext passwords: do not leave them in the assembly buffer
+    memset(buf_, 0, sizeof(buf_));
     len_ = 0;
   }
 
