@@ -370,6 +370,35 @@ Setup: set `protocol: bluetooth`, `bluetooth.gateway_id` to the gateway's
 ESPHome node name and `bms_ids` to the bus addresses its links are configured
 for (e.g. `0,2,3,4,5,6`). `topology` is ignored.
 
+What you get:
+
+- Every entity serial / tcp has, fed from the BLE frames (field by field in
+  `esphome/BLE_FIELD_MATRIX.md`), plus BLE-only entities on the same device:
+  charge status (`sensor.bms_<n>_charge_status`) and its elapsed time, balancer
+  status text, RCV / RFV time, Re-Bulk SoC, protection recovery countdowns,
+  dry contacts, the BLE-only settings and the link (state, RSSI, reconnects).
+  The gateway's own health appears on the `jkbms2mqtt` bridge device.
+- One fresh cell-info frame is one sample for the bank, usage and capacity
+  estimates. A field a frame does not carry (e.g. an unconnected probe) is
+  *unknown*, never 0. A pack without a fresh frame for `frame_stale_s`, or
+  whose BLE link is down, is *unavailable*.
+- The frame layout (JK02_24S / JK02_32S) is taken from the pack's device info
+  (software major 11 and later = JK02_32S); until it has arrived the pack's
+  other frames are not decoded.
+
+**Writes over Bluetooth** use the same two tiers and the same `…_control`
+entities as active polling, and additionally need `bluetooth.command_key`
+(the same key as in the gateway's `secrets.yaml`). Each write is signed,
+sent once (never retried), and checked against the next settings readback:
+`<bms_name>/write_result` reports `VERIFIED`, `FAILED` or `UNKNOWN_OUTCOME`
+(no acknowledgement, or no readback in time). After `UNKNOWN_OUTCOME`, a
+rejection, or a setting changed outside the add-on (e.g. in the JK app), the
+pack accepts no further write until a fresh readback has arrived. One write at a
+time per pack; only the JK02_32S layout is written. Every step is published on
+`<bms_name>/write_audit`. Actions that are not settings (factory reset,
+shutdown, restart, emergency, passwords, presets, calibration) and the
+communication-protocol settings are never offered.
+
 ## Moving a pack to another address
 
 The bus address is the pack's identity: a pack at address 0 is `BMS_0`. When a

@@ -7,6 +7,22 @@
 Legend: **[V]** verified fact (command output or code read in this assessment) ·
 **[A]** assumption · **[HW]** needs hardware evidence that does not exist yet.
 
+## Update 2026-12-16 — bridge side of BLE (branch `ble/bridge`, not pushed)
+
+Implemented per [CONTRACT_V2.md](CONTRACT_V2.md); **nothing is hardware-verified [HW]**.
+
+| WP | What | Files | Evidence |
+|---|---|---|---|
+| WP1 | `connection.protocol` = `serial`\|`tcp`\|`bluetooth` (one source per bridge); 3.2 `transport` migrated (`tcp_gateway`->`tcp`, `usb_serial`->`serial`) via the Supervisor like the 2.6 migration; `bus.topology` stays the serial/tcp sub-choice; new `bluetooth` group (`gateway_id`, `command_key` password, `frame_stale_s`) | `config.py`, `options_migration.py`, `config.yaml`, `translations/en.yaml`, `DOCS.md` | `test_protocol_option.py`; legacy snapshot unchanged [V] |
+| WP3 | Canonical BLE field catalog + decoder, ported from syssi @ `aeb83c2` with a citation per row; 0x01/0x02 (24S + 32S)/0x03; variant from device-info software version (cpp:1999-2004); passwords never decoded | `protocol/jk_ble.py`, `ble_field_docs.py`, `scripts/build_ble_field_table.py`, generated `web/field_table.js` + `BLE_FIELD_MATRIX.md` | `test_jk_ble.py`: 15 upstream example frames (incl. a real V15.37 device-info frame, syssi #681), synthetic frames, and agreement of every mapped field with the HW-verified native RS485 frame decoder [V, code-level] |
+| WP3 | v2 ingest: strict validation, seq/boot ordering, stale by gateway clock, one frame = one sample, same topics / unique ids, missing fields unknown, settings readback, identity, link/health diagnostics | `ble_ingest.py`, `ble_source.py`, `ble_entities.py`, `app.py` | `test_ble_ingest.py`, `test_ble_source.py`, `test_ble_entities.py` |
+| WP4 | Signed writes: tier gate, key, JK02_32S only, one pending per pack, fresh readback, supported-command bitmask, ack, read-after-write -> VERIFIED/FAILED/UNKNOWN_OUTCOME, drift block, audit | `ble_writes.py`, `write_executor.py` (shared gate) | `test_ble_writes.py`; HMAC vectors in [CONTRACT_V2_TEST_VECTORS.md](CONTRACT_V2_TEST_VECTORS.md) (checked with openssl) |
+
+Open: tiers of BLE-only settings are *proposed* (see matrix); probe 3/5 order vs RS485 spec;
+`charge_status_elapsed_s` unit; JK02_24S write table not ported (writes refused); audit is MQTT +
+log only (not persisted in the store); BLE-only retained states remain on the broker after
+switching back to serial/tcp; dashboard (WP5) not yet extended.
+
 ## 0. Repository and branch state
 
 | Item | State |
