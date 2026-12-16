@@ -78,13 +78,17 @@ def _row(f: BleField) -> dict[str, Any]:
     row: dict[str, Any] = {
         "key": f.key, "label": f.label, "app_label": app_label(f), "frame": f.frame,
         "offset": f.offset, "type": f.type, "scale": f.scale, "unit": f.unit,
-        "variant": f.variant,
+        "variant": _PAGE_VARIANT[f.variant],
     }
     if f.length is not None:
         row["len"] = f.length
     if f.bit is not None:
         row["bit"] = f.bit
     return row
+
+
+# The ESP page (esphome/web/gateway.js) and CONTRACT_V2 use "24S" | "32S" | "both".
+_PAGE_VARIANT: dict[str, str] = {"all": "both", "24s": "24S", "32s": "32S"}
 
 
 def field_table() -> dict[str, Any]:

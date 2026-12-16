@@ -217,3 +217,24 @@ assert.strictEqual(gw.fmtAge(65000), '65s');
 assert.strictEqual(gw.fmtAge(600000), '10m');
 
 console.log(`page tests passed (${nrows} sample rows)`);
+
+// Parity with the bridge decoder: readInt must give the same raw integer as
+// jkbms2mqtt.protocol.jk_ble._raw for every numeric field of the syssi fixture frames
+// (decoder_parity.json is generated from tests/fixtures/ble/syssi_frames.json).
+{
+  const parity = JSON.parse(fs.readFileSync(path.join(__dirname, 'decoder_parity.json'), 'utf8'));
+  let checked = 0;
+  for (const p of parity) {
+    const got = gw.readInt(gw.hexToBytes(p.hex), p.offset, p.type);
+    assert.strictEqual(got, p.raw, `readInt ${p.type}@${p.offset}`);
+    checked++;
+  }
+  // The generated table must use the contract's variant and type vocabulary.
+  const real = loadTable(path.join(WEB, 'field_table.js'));
+  for (const g of real.groups) for (const r of g.rows) {
+    assert.ok(['24S', '32S', 'both'].includes(r.variant), `variant ${r.key}=${r.variant}`);
+    assert.ok(['u8', 'i8', 'u16', 'i16', 'u32', 'i32', 'str', 'hex'].includes(r.type), `type ${r.key}=${r.type}`);
+    assert.ok([1, 2, 3].includes(r.frame), `frame ${r.key}`);
+  }
+  console.log(`decoder parity: ${checked} fields match the bridge decoder`);
+}
