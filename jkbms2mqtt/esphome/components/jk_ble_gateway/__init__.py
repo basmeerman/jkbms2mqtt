@@ -177,6 +177,10 @@ async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID], paren)
     await cg.register_component(var, config)
     await esp32_ble_tracker.register_ble_device(var, config)
+    # Diagnostics: record the controller's HCI status for refused/failed BLE connections (hci_wrap.cpp)
+    for fn in ("btm_ble_create_ll_conn_complete", "btm_ble_conn_complete"):
+        cg.add_build_flag(f"-Wl,--wrap={fn}")
+        cg.add_build_flag(f"-Wl,--undefined=__wrap_{fn}")
 
     # Settings store: loads NVS and configures MQTT before MQTT/BLE start (own component, priority BUS)
     store = cg.new_Pvariable(config[CONF_CONFIG_ID])

@@ -29,6 +29,8 @@ enum Event : uint8_t {
   EV_NOTIFY_REG = 13,    // arg = address << 12 | register_for_notify status
   EV_CONN_INT = 14,      // arg = address << 12 | connection interval (units of 1.25 ms) at connect / update
   EV_ENABLE_WAIT = 15,   // arg = address: enable postponed, another link is still connecting
+  EV_HCI_CREATE_STATUS = 16,  // arg = HCI status of a refused LE Create Connection command
+  EV_HCI_CONN_COMPLETE = 17,  // arg = HCI status of a failed LE Connection Complete event
 };
 
 static constexpr uint32_t MAGIC = 0x4A4B4447;  // "JKDG"
