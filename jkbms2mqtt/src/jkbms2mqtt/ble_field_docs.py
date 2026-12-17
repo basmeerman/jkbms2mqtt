@@ -155,7 +155,7 @@ def _write(f: BleField) -> str:
     w = f.write
     if w is None:
         return ""
-    tier = w.tier.value if w.tier_source == "bridge" else f"{w.tier.value} (proposed)"
+    tier = w.tier.value if w.tier_source == "bridge" else f"{w.tier.value} (owner 2026-12-17)"
     return (f"0x{w.command:02X} x{w.factor:g} len {w.length}, {tier}, "
             f"[{w.minimum:g}, {w.maximum:g}] step {w.step:g}, verify {w.verify}; {w.cite}")
 
@@ -179,8 +179,8 @@ def render_matrix_md() -> str:
         "",
         "**Verification status: nothing in this matrix is verified on hardware.** Offsets, "
         "types and scales are ported from the cited source; a field upstream only logs is "
-        "marked so and has no Home Assistant entity. Tiers marked *proposed* are the bridge's "
-        "proposal for BLE-only settings and need owner review.",
+        "marked so and has no Home Assistant entity. Tiers marked *owner 2026-12-17* are the "
+        "BLE-only settings' tiers the owner approved on 2026-12-17.",
         "",
         "Offsets are bytes from the frame start (header `55 AA EB 90` included). JK02_32S "
         "cell-info fields from byte 112 on sit 32 bytes later than JK02_24S (cpp:1059-1064, "

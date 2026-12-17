@@ -439,9 +439,40 @@ def test_every_existing_mapping_resolves() -> None:
                            existing="static:nope"))
 
 
-def test_new_writable_settings_have_a_proposed_tier() -> None:
+def test_new_writable_settings_have_the_owner_approved_tier() -> None:
     new = [f for f in jk_ble.writable_fields() if not f.existing]
-    assert new and all(f.write and f.write.tier_source == "proposed" for f in new)
+    assert new and all(f.write and f.write.tier_source == "owner" for f in new)
+
+
+# Owner decisions 2026-12-17: the tiers of the 16 BLE-only settings.
+OWNER_BASIC = {
+    "cell_request_charge_voltage_time", "cell_request_float_voltage_time", "re_bulk_soc",
+    "charging_float_mode_switch", "display_always_on_switch", "smart_sleep_delay",
+}
+OWNER_SAFETY = {
+    "heating_switch", "heating_start_temperature", "heating_stop_temperature",
+    "disable_temperature_sensors_switch", "discharge_precharge_time",
+    "discharge_undertemperature_protection", "discharge_undertemperature_protection_recovery",
+    "discharge_overcurrent_protection_2_switch", "discharge_overcurrent_protection_3_switch",
+    "dry_contact_alarm_intermittent_switch",
+}
+# Read-only (never written, command denied): communication protocols, port mode,
+# emergency, GPS locks.
+OWNER_READ_ONLY = {
+    "uart1_protocol_id", "can_protocol_id", "uart2_protocol_id", "uart3_protocol_id",
+    "multiplexed_port_rs485", "emergency_button_trigger_switch", "emergency_duration",
+    "gps_locked_charging_switch", "gps_locked_discharging_switch",
+}
+
+
+def test_ble_only_setting_tiers_match_the_owner_decision() -> None:
+    new = {f.key: f.write for f in jk_ble.writable_fields() if not f.existing}
+    assert {k for k, w in new.items() if w and w.tier is jk_ble.WriteTier.BASIC} == OWNER_BASIC
+    assert {k for k, w in new.items() if w and w.tier is jk_ble.WriteTier.SAFETY} == OWNER_SAFETY
+    for key in OWNER_READ_ONLY:
+        assert jk_ble.field_by_key(key).write is None, key
+    for command in (0x2A, 0x31, 0x35, 0x36, 0xA5, 0xA6, 0xA8, 0xB5, 0xB6):
+        assert command in DENIED_COMMANDS
 
 
 def test_counts() -> None:

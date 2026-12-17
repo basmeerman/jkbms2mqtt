@@ -153,7 +153,8 @@ class Write:
     are the bridge's own limits for a setting the RS485 stack also writes
     (``jk_settings``), else upstream's entity defaults. ``tier_source`` says
     where the tier comes from: ``bridge`` (``jk_settings``, unchanged) or
-    ``proposed`` (a BLE-only setting; owner review pending).
+    ``owner`` (a BLE-only setting; tier approved by the owner on 2026-12-17,
+    OWNER_DECISIONS_V3 "Owner decisions 2026-12-17").
     """
 
     command: int
@@ -165,7 +166,7 @@ class Write:
     maximum: float
     step: float
     cite: str
-    tier_source: Literal["bridge", "proposed"] = "bridge"
+    tier_source: Literal["bridge", "owner"] = "bridge"
 
 
 @dataclass(frozen=True, slots=True)
@@ -526,9 +527,9 @@ def _wnew(  # noqa: PLR0917 - one call per row reads as a table
     command: int, factor: float, length: int, tier: WriteTier, lo: float, hi: float,
     step: float, cite: str, verify: Verify = "settings",
 ) -> Write:
-    """A BLE-only setting: upstream limits, a proposed tier (owner review)."""
+    """A BLE-only setting: upstream limits, the owner-approved tier (2026-12-17)."""
     return Write(command=command, factor=factor, length=length, verify=verify, tier=tier,
-                 minimum=lo, maximum=hi, step=step, cite=cite, tier_source="proposed")
+                 minimum=lo, maximum=hi, step=step, cite=cite, tier_source="owner")
 
 
 def _setting(key: str, offset: int, label: str, cpp: str, *, type: FieldType = "u32",
