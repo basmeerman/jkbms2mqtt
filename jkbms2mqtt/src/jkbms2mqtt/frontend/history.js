@@ -8,7 +8,9 @@
 // (`window.loadCardHelpers()` → `createCardElement(config)`); the native cards
 // fetch and draw the history, this element only passes `hass` through.
 //
-// Config: {type: custom:bbc-history-card, title, groups: [{title, entities: […]}]}.
+// Config: {type: custom:bbc-history-card, title, groups: [{title, entities: […]}]},
+// optional `layout: column` (one graph per row, time axes aligned: the O12
+// charge timeline) and `note` (a provenance line under the selector).
 // A group with more than 8 entities (HA's documented history-graph limit) is
 // split into numbered parts, never passed on oversized.
 //
@@ -83,6 +85,9 @@ export class BbcHistoryCard extends BbcElement {
 .hist { display: flex; flex-direction: column; gap: 10px; }
 .graphs { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
 .graphs > * { min-width: 0; }
+/* One column (charge timeline): every graph spans the full width, so the time
+   axes of all graphs line up vertically. */
+.graphs.one { grid-template-columns: minmax(0, 1fr); }
 .note { font-size: 0.85em; }
 .links { display: flex; flex-wrap: wrap; gap: 8px; }
 .links a { color: var(--bbc-selection); min-height: 44px; display: inline-flex; align-items: center; }`;
@@ -129,7 +134,9 @@ export class BbcHistoryCard extends BbcElement {
           .map((g) => `<a href="/history?entity_id=${esc(g.entities.map(entityId).join(","))}">${esc(g.title || "History")}</a>`)
           .join("")}</div>`
       : "";
-    return `<section class="card hist"><h3 class="sect-h">${esc(title)}</h3>${selector}${fallback}<div class="graphs" data-bbc-keep></div><p class="note secondary">${esc(AGGREGATION_NOTE)}</p></section>`;
+    const graphs = this._config.layout === "column" ? "graphs one" : "graphs";
+    const note = this._config.note ? `<p class="note secondary" data-note>${esc(this._config.note)}</p>` : "";
+    return `<section class="card hist"><h3 class="sect-h">${esc(title)}</h3>${selector}${note}${fallback}<div class="${graphs}" data-bbc-keep></div><p class="note secondary">${esc(AGGREGATION_NOTE)}</p></section>`;
   }
 
   afterRender() {

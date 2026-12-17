@@ -78,6 +78,30 @@ export const PACK_STATUS_LEGEND = [
   ["Wire resistance", "Balance-lead wire resistance, not internal cell resistance."],
 ];
 
+/**
+ * Bluetooth (OWNER_DECISIONS_V3 D3): the charge card on a pack tab. Shown only
+ * where the card is (`charge: true` from the generator).
+ */
+export const CHARGE_LEGEND = [
+  ["Charge status", "Charging phase the BMS reports now: Bulk, Absorption or Float."],
+  ["Time in charge status", "Time the BMS has measured in the current charge status; not a configured duration."],
+  ["Balancer status", "What the balancer is doing now (Idle, Charge balancing, Discharge balancing); separate from the Balance switch."],
+  ["Setpoints", "Configured values as read back from the BMS, with the age of that read; change them under BMS settings and details."],
+  ["RCV / RFV time", "Configured duration of the charge (absorption) and float voltage request; not the measured time in charge status."],
+];
+
+/** Bluetooth: the charge-status comparison on the Bank tab. */
+export const BANK_CHARGE_LEGEND = [
+  ["Charge status", "Charging phase each pack's BMS reports now, with the time it has measured in that phase."],
+];
+
+/** Bluetooth: the O12 charge timeline on the Capacity tab. */
+export const TIMELINE_LEGEND = [
+  ["Charge timeline", "Charge status of every pack as a state timeline, with the values that drive it, on one shared time axis."],
+  ["Time in charge status", "Time each BMS has measured in its current charge status."],
+  ["Lowest / highest cell voltage", "The BMS cell statistics of each pack."],
+];
+
 /** Spec §5 Field legend (English contract text). */
 export const FIELD_LEGEND = [
   ["Estimated bank capacity", "Sum of the current capacity estimates for all expected packs."],
@@ -205,7 +229,7 @@ function dl(rows) {
     .join("")}</dl>`;
 }
 
-export function renderLegend(variant, { fields } = {}) {
+export function renderLegend(variant, { fields, charge = false, timeline = false } = {}) {
   const note = colorNote(variant);
   const colors = `<ul class="colors">${colorLegend(variant).map(
     ([label, text, sw]) =>
@@ -215,9 +239,11 @@ export function renderLegend(variant, { fields } = {}) {
   const parts = [];
   if (variant === "bank") {
     parts.push(`<h3>State of charge</h3><p class="note">${esc(BANK_SOC_TEXT)}</p>`);
+    if (charge) parts.push(`<h3>Charge status</h3>${dl(BANK_CHARGE_LEGEND)}`);
   }
   if (variant === "pack") {
     parts.push(`<h3>Status labels</h3>${dl(PACK_STATUS_LEGEND)}`);
+    if (charge) parts.push(`<h3>Charging</h3>${dl(CHARGE_LEGEND)}`);
     const wanted = fields ?? PACK_FIELDS;
     parts.push(`<h3>Capacity fields</h3>${dl(FIELD_LEGEND.filter(([t]) => wanted.includes(t)))}`);
   }
@@ -225,6 +251,7 @@ export function renderLegend(variant, { fields } = {}) {
     const wanted = fields ?? CAPACITY_PAGE_FIELDS;
     const rows = FIELD_LEGEND.filter(([t]) => wanted.includes(t));
     parts.push(`<h3>Field legend</h3>${dl(rows)}`);
+    if (timeline) parts.push(`<h3>Charge timeline</h3>${dl(TIMELINE_LEGEND)}`);
   }
   return `<section class="card legend" data-variant="${esc(variant)}"><h2 class="sect-h">Legend</h2>${parts.join("")}<h3>Color legend</h3>${colors}</section>`;
 }
@@ -270,11 +297,12 @@ dd { margin: 0; }`;
       : config.bank_only === true
         ? CAPACITY_BANK_FIELDS
         : undefined;
-    return { ...config, variant, fields };
+    return { ...config, variant, fields, charge: config.charge === true, timeline: config.timeline === true };
   }
 
   renderHtml() {
-    return renderLegend(this._config.variant, { fields: this._config.fields });
+    const c = this._config;
+    return renderLegend(c.variant, { fields: c.fields, charge: c.charge, timeline: c.timeline });
   }
 
   getCardSize() {
