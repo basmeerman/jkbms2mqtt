@@ -270,3 +270,15 @@ buffer in PSRAM; the httpd header buffer grows on demand up to `CONFIG_HTTPD_MAX
 - `/frames.json` overflowed the fixed 4,512-byte httpd stack (`web_server_idf.cpp:163`) once frames were stored:
   `panic` reset on the first request. Fixed by moving the JSON handler buffers to PSRAM; stack high-water mark after
   the fix is 452 B [M]. Still a thin margin.
+
+### Sixth link: radio capacity, not configuration (2026-12-18, fw 1.1.5-1.1.8)
+
+- With max_connections 8, BLE_MAX_ACT 10, 50-100 ms intervals (negotiated 100 ms) and a 9 % scan duty cycle, the
+  controller still refuses the sixth LE Create Connection with HCI status 0x0D "Connection Rejected due to Limited
+  Resources" (captured by wrapping btm_ble_create_ll_conn_complete) [M]. The one boot where all six connected was
+  not reproducible.
+- With `CONFIG_BT_CTRL_CE_LENGTH_TYPE_SD` the controller accepts the sixth link, but within ~25 s two links drop
+  with reason 0x08 (supervision timeout) and the sixth is refused again [M]: the radio cannot serve six streaming JK
+  links. ORIGINAL (default) is kept: it refuses the sixth and keeps five links stable.
+- Similar: esphome/esphome#22859 (ESP32-C3, 0x0D on the third link, maintainer: "We are at the limit of what the
+  radio can do"). Practical limit on this board with six JK BMS: five persistent links.

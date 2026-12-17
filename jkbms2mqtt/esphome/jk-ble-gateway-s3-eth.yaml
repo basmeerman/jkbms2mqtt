@@ -44,10 +44,6 @@ esp32:
       # URL buffers (MAX_URI_LEN + 1) sit on the fixed 4,512-byte httpd stack twice (ESPHome dispatcher + our handler);
       # the longest URL served is /field_table.js, so 128 frees ~770 B of stack (hardware HWM was 452 B with 512).
       CONFIG_HTTPD_MAX_URI_LEN: "128"
-      # Experiment (hardware 2026-12-18): the sixth link is refused by the controller with HCI 0x0D (limited resources)
-      # whatever the interval; try Espressif's own connection-event-length method instead of ORIGINAL.
-      CONFIG_BT_CTRL_CE_LENGTH_TYPE_ORIG: "n"
-      CONFIG_BT_CTRL_CE_LENGTH_TYPE_SD: "y"
 
 psram:
   mode: octal
