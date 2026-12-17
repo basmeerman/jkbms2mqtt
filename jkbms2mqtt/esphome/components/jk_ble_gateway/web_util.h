@@ -16,15 +16,17 @@ static constexpr size_t BODY_MAX = 2048;
 // Streams a response in small chunks so no response is ever buffered whole in RAM (AsyncResponseStream would)
 class Chunker {
  public:
-  explicit Chunker(httpd_req_t *req) : req_(req) {}
+  // The chunk buffer is passed in (heap/PSRAM): ESPHome runs handlers on a fixed 4.5 KB httpd stack
+  // (web_server_idf.cpp:163) and a stack buffer here overflowed it with /frames.json (panic on hardware).
+  Chunker(httpd_req_t *req, char *buf, size_t cap) : req_(req), buf_(buf), cap_(cap) {}
   void put(const char *s, size_t n) {
     while (n) {
-      size_t k = std::min(n, sizeof(buf_) - len_);
+      size_t k = std::min(n, cap_ - len_);
       memcpy(buf_ + len_, s, k);
       len_ += k;
       s += k;
       n -= k;
-      if (len_ == sizeof(buf_))
+      if (len_ == cap_)
         flush();
     }
   }
@@ -42,7 +44,8 @@ class Chunker {
 
  private:
   httpd_req_t *req_;
-  char buf_[512];
+  char *buf_;
+  size_t cap_;
   size_t len_{0};
   bool ok_{true};
 };

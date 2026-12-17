@@ -166,7 +166,7 @@ bool starts_with(const StringRef &u, const char *prefix) {
 }
 
 bool is_public_get(const StringRef &u) {
-  return u == "/" || u == "/frames.json" || u == "/scan" || u == "/field_table.js" || u == "/gateway.js";
+  return u == "/" || u == "/frames.json" || u == "/scan" || u == "/diag.json" || u == "/field_table.js" || u == "/gateway.js";
 }
 
 bool is_admin_get(const StringRef &u) {
@@ -279,6 +279,8 @@ void JkBleGateway::handle_get_(AsyncWebServerRequest *request, const StringRef &
       send_static(req, "application/javascript", this->table_js_, this->table_len_);
     } else if (u == "/frames.json") {
       this->serve_frames_(request);
+    } else if (u == "/diag.json") {
+      this->serve_diag_(request);
     } else {
       this->serve_scan_(request);
     }
@@ -420,10 +422,12 @@ void JkBleGateway::serve_config_(httpd_req_t *req) {
   const cfg::Config &c = this->scratch_;
   httpd_resp_set_type(req, "application/json");
   common_headers(req);
-  Chunker out(req);
-  char line[200];
+  WebScratch &w = *this->web_;
+  Chunker out(req, w.chunk, sizeof(w.chunk));
+  char *line = w.line;
+  const size_t line_size = sizeof(w.line);
   char esc[2 * cfg::MQTT_USER_MAX + 8];
-  snprintf(line, sizeof(line), "{\"gateway_id\":\"%s\",\"mqtt_host\":\"%s\",\"mqtt_port\":%u,\"mqtt_user\":\"",
+  snprintf(line, line_size, "{\"gateway_id\":\"%s\",\"mqtt_host\":\"%s\",\"mqtt_port\":%u,\"mqtt_user\":\"",
            c.gateway_id, c.mqtt_host, c.mqtt_port);
   out.put(line);
   cfg::json_escape(c.mqtt_user, esc, sizeof(esc));
@@ -431,7 +435,7 @@ void JkBleGateway::serve_config_(httpd_req_t *req) {
   char fp[9] = "";
   if (c.has_key)
     cfg::key_fingerprint(c.key, sha256, fp);
-  snprintf(line, sizeof(line),
+  snprintf(line, line_size,
            "\",\"mqtt_password_set\":%s,\"frame_interval\":%u,\"protect_page\":%s,\"key_set\":%s,"
            "\"key_fingerprint\":\"%s\",\"max_links\":%u,\"links\":[",
            c.mqtt_pass[0] ? "true" : "false", c.frame_interval_s, c.protect_page ? "true" : "false",
@@ -440,12 +444,12 @@ void JkBleGateway::serve_config_(httpd_req_t *req) {
   for (size_t i = 0; i < c.link_count; i++) {
     char mac[18];
     cfg::format_mac(c.links[i].mac, mac);
-    snprintf(line, sizeof(line), "%s{\"address\":%u,\"mac\":\"%s\",\"variant\":\"%s\"}", i ? "," : "",
+    snprintf(line, line_size, "%s{\"address\":%u,\"mac\":\"%s\",\"variant\":\"%s\"}", i ? "," : "",
              c.links[i].address, c.links[i].mac ? mac : "", cfg::variant_name(c.links[i].variant));
     out.put(line);
   }
   const esp_partition_t *running = esp_ota_get_running_partition();
-  snprintf(line, sizeof(line),
+  snprintf(line, line_size,
            "],\"running\":{\"gateway_id\":\"%s\",\"fw\":\"%s\",\"esphome\":\"%s\",\"partition\":\"%s\","
            "\"uptime_ms\":%" PRIu64 ",\"heap_internal_free\":%u,\"httpd_stack_free\":%u}}",
            this->gateway_id_, GATEWAY_FW, ESPHOME_VERSION, running ? running->label : "?", uptime_ms(),

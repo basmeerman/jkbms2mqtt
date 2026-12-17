@@ -26,7 +26,7 @@ namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.0";
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.4-diag";
 
 class JkBleGateway;
 
@@ -200,6 +200,7 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
 
   void serve_frames_(AsyncWebServerRequest *request);
   void serve_scan_(AsyncWebServerRequest *request);
+  void serve_diag_(AsyncWebServerRequest *request);
 
   // Setup / admin web app (web_admin.cpp; httpd task)
   void apply_settings_();
@@ -286,6 +287,15 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   uint32_t seq_{0};
   uint64_t last_health_ms_{0};
   bool mqtt_was_connected_{false};
+  uint64_t last_diag_ms_{0};
+  // Buffers of the read-only JSON handlers, kept off the 4.5 KB httpd stack (one httpd task: never shared)
+  struct WebScratch {
+    uint8_t frame[jkgw::FRAME_SIZE];
+    char hex[129];
+    char line[256];
+    char chunk[1024];
+  };
+  WebScratch *web_{nullptr};
   uint64_t last_counter_{0};
 
   // Counters for health

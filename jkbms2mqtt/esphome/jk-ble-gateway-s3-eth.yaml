@@ -106,7 +106,10 @@ time:
       - ${ntp_server}
 
 esp32_ble:
-  max_connections: 6
+  # 8, not 6: on the owner's board (2026-12-17, fw 1.1.3-diag) max_connections 6 (ACL 7) let only 5 of 6 links
+  # connect; the 6th failed at once with GATTC open status 0x85 / reason 0x100. With 8 (ACL 9) all 6 connect.
+  # 8 is the maximum on the S3 (9 silently falls back, see ESP_MEMORY_BUDGET_S3.md).
+  max_connections: 8
   use_psram: true
 
 esp32_ble_tracker:

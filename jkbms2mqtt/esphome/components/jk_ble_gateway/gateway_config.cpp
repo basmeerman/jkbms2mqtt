@@ -1,4 +1,5 @@
 #include "gateway_config.h"
+#include "diag.h"
 
 #ifdef USE_ESP32
 
@@ -88,6 +89,7 @@ void JkGatewayConfig::apply_mqtt_() {
 }
 
 void JkGatewayConfig::setup() {
+  diag::boot();  // first component to run (priority BUS): record the previous boot before anything else
   this->load_();
   this->apply_mqtt_();
 }

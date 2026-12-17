@@ -3,6 +3,7 @@
 #ifdef USE_ESP32
 
 #include "web_util.h"
+#include "diag.h"
 
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
@@ -15,6 +16,8 @@
 #include <esp_http_server.h>
 #include <esp_random.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include <cinttypes>
 #include <new>
@@ -22,6 +25,13 @@
 namespace esphome::jk_ble_gateway {
 
 static const char *const TAG = "jk_ble_gateway";
+
+namespace diag {
+static RTC_NOINIT_ATTR Record g_rtc;
+static State g_state;
+Record &rtc() { return g_rtc; }
+State &state() { return g_state; }
+}  // namespace diag
 
 // Command pacing, values from syssi command_queue.h:35-39 (ACKNOWLEDGEMENT_TIMEOUT_MS, SETTLE_MS,
 // VERIFICATION_DELAY_MS)
@@ -85,6 +95,7 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
                                     esp_ble_gattc_cb_param_t *param) {
   switch (event) {
     case ESP_GATTC_OPEN_EVT:
+      diag::event(diag::EV_GATT_OPEN, static_cast<uint16_t>(this->bus_address_ << 12 | (param->open.status & 0xFFF)));
       if (param->open.status != ESP_GATT_OK) {
         // Failed attempt: hold the client until the backoff expires (supervise_link_ schedules the re-enable).
         // The flag only stops parse_device() from connecting; set_enabled(false) would also try to disconnect.
@@ -92,6 +103,8 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
       }
       break;
     case ESP_GATTC_DISCONNECT_EVT:
+      diag::event(diag::EV_GATT_DISC, static_cast<uint16_t>(this->bus_address_ << 12 | (param->disconnect.reason & 0xFFF)));
+      [[fallthrough]];
     case ESP_GATTC_CLOSE_EVT: {
       // Same cleanup as syssi (cpp:620-640); a pending write belongs to the lost connection and is rejected.
       if (this->notify_handle_ != 0) {
@@ -110,6 +123,7 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
     }
     case ESP_GATTC_SEARCH_CMPL_EVT: {
       auto *chr = this->parent()->get_characteristic(jkgw::SERVICE_UUID, jkgw::CHARACTERISTIC_UUID);
+      diag::event(diag::EV_GATT_SEARCH, static_cast<uint16_t>(this->bus_address_ << 12 | (chr != nullptr ? 1 : 0)));
       if (chr == nullptr) {
         ESP_LOGW(TAG, "[%u] No 0xFFE0/0xFFE1 characteristic, not a JK BMS?", this->bus_address_);
         this->parent()->disconnect();
@@ -119,6 +133,7 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
       // New BLE module: write handle 0x03, notify handle 0x05 (syssi cpp:697-701)
       this->notify_handle_ = (chr->handle == 0x03) ? 0x05 : chr->handle;
       auto status = this->parent()->register_for_notify(this->notify_handle_);
+      diag::event(diag::EV_NOTIFY_REG, static_cast<uint16_t>(this->bus_address_ << 12 | (status & 0xFFF)));
       if (status != ESP_OK) {
         ESP_LOGW(TAG, "[%u] register_for_notify failed: %d", this->bus_address_, status);
         this->parent()->disconnect();
@@ -243,6 +258,15 @@ void JkBleGateway::setup() {
     }
   }
 
+  this->web_ = static_cast<WebScratch *>(heap_caps_calloc(1, sizeof(WebScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (this->web_ == nullptr)
+    this->web_ = static_cast<WebScratch *>(heap_caps_calloc(1, sizeof(WebScratch), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (this->web_ == nullptr) {
+    ESP_LOGE(TAG, "Out of memory for web buffers");
+    this->mark_failed();
+    return;
+  }
+
   // POST bodies of the admin app (max 2 KB) live in PSRAM
   this->body_ = static_cast<char *>(heap_caps_malloc(BODY_MAX + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (this->body_ == nullptr)
@@ -285,6 +309,16 @@ void JkBleGateway::loop() {
   const uint64_t now = uptime_ms();
 
   const bool mqtt_up = this->mqtt_connected_();
+  if (mqtt_up != this->mqtt_was_connected_)
+    diag::event(diag::EV_MQTT, mqtt_up ? 1 : 0);
+  if (now - this->last_diag_ms_ >= 500) {
+    this->last_diag_ms_ = now;
+    uint32_t connected = 0;
+    for (auto *link : this->links_)
+      if (link->state_ == LinkState::CONNECTED)
+        connected++;
+    diag::sample(connected);
+  }
   if (mqtt_up && !this->mqtt_was_connected_) {
     // Retained link states are (re)published after every broker connect
     for (auto *link : this->links_)
@@ -317,6 +351,8 @@ void JkBleGateway::set_link_state_(JkBleLink *link, LinkState s, uint64_t now) {
     link->state_ = s;
     link->state_since_ms_ = now;
   }
+  diag::event(diag::EV_LINK_STATE, static_cast<uint16_t>(link->bus_address_ << 4 |
+                                                         (s == LinkState::CONNECTED ? 2 : s == LinkState::CONNECTING ? 1 : 0)));
   link->state_published_ = false;
 }
 
@@ -373,6 +409,7 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
     // (ble_client_base.cpp:215-217); put the stored MAC back before the client may connect again
     if (client->get_address() != link->mac_)
       client->set_address(link->mac_);
+    diag::event(diag::EV_LINK_ENABLE, link->bus_address_);
     client->set_enabled(true);
   }
 
@@ -474,6 +511,8 @@ void JkBleGateway::on_frame(JkBleLink *link, const uint8_t *frame, uint64_t t_ms
     link->last_cell_info_ms_ = t_ms;
 
   FrameSlot &slot = link->store_->slots[type - 1];
+  if (!slot.published_once)
+    diag::event(diag::EV_FRAME, static_cast<uint16_t>(link->bus_address_ << 4 | type));
   {
     LockGuard guard(this->mutex_);
     memcpy(slot.data, frame, jkgw::FRAME_SIZE);
@@ -515,6 +554,7 @@ void JkBleGateway::publish_frame_(JkBleLink *link, FrameSlot &slot, uint64_t now
   this->payload_[n++] = '}';
   this->payload_[n] = '\0';
   if (!this->mqtt_publish_(link->topic_frame_, this->payload_, n, 0, false)) {
+    diag::event(diag::EV_PUBLISH_FAIL, link->bus_address_);
     this->frames_unpublished_++;
     return;
   }
@@ -701,18 +741,21 @@ bool JkBleGateway::parse_device(const espbt::ESPBTDevice &device) {
 // ---------------------------------------------------------------------------------------------------------------
 
 void JkBleGateway::serve_frames_(AsyncWebServerRequest *request) {
+  diag::event(diag::EV_HTTP_BEGIN, 1);
   httpd_req_t *req = *request;
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  Chunker c(req);
-  char line[200];
+  WebScratch &w = *this->web_;
+  Chunker c(req, w.chunk, sizeof(w.chunk));
+  char *line = w.line;
+  const size_t line_size = sizeof(w.line);
   const uint64_t now = uptime_ms();
-  snprintf(line, sizeof(line), "{\"gateway_id\":\"%s\",\"uptime_ms\":%" PRIu64 ",\"links\":[", this->gateway_id_,
+  snprintf(line, line_size, "{\"gateway_id\":\"%s\",\"uptime_ms\":%" PRIu64 ",\"links\":[", this->gateway_id_,
            now);
   c.put(line);
   bool first = true;
-  uint8_t frame[jkgw::FRAME_SIZE];
-  char hex[129];
+  uint8_t *frame = w.frame;
+  char *hex = w.hex;
   for (auto *link : this->links_) {
     if (link->store_ == nullptr)
       continue;
@@ -728,18 +771,18 @@ void JkBleGateway::serve_frames_(AsyncWebServerRequest *request) {
       rssi = link->rssi_;
       rssi_ok = link->rssi_valid_;
     }
-    snprintf(line, sizeof(line),
+    snprintf(line, line_size,
              "%s{\"address\":%u,\"mac_suffix\":\"%02X:%02X\",\"configured\":%s,\"state\":\"%s\",\"rssi\":",
              first ? "" : ",", link->bus_address_, bda[4], bda[5], link->configured_() ? "true" : "false",
              state_str(st));
     c.put(line);
     if (rssi_ok && st == LinkState::CONNECTED) {
-      snprintf(line, sizeof(line), "%d", rssi);
+      snprintf(line, line_size, "%d", rssi);
       c.put(line);
     } else {
       c.put("null");
     }
-    snprintf(line, sizeof(line), ",\"reconnects\":%" PRIu32 ",\"variant\":\"%s\",\"frames\":{", reconnects,
+    snprintf(line, line_size, ",\"reconnects\":%" PRIu32 ",\"variant\":\"%s\",\"frames\":{", reconnects,
              variant_str(link->variant_));
     c.put(line);
     first = false;
@@ -753,16 +796,16 @@ void JkBleGateway::serve_frames_(AsyncWebServerRequest *request) {
         valid = slot.valid;
         t_ms = slot.t_ms;
         if (valid)
-          memcpy(frame, slot.data, sizeof(frame));  // already redacted
+          memcpy(frame, slot.data, jkgw::FRAME_SIZE);  // already redacted
       }
       if (!valid)
         continue;
-      snprintf(line, sizeof(line), "%s\"%d\":{\"age_ms\":%" PRIu64 ",\"hex\":\"", first_frame ? "" : ",", i + 1,
+      snprintf(line, line_size, "%s\"%d\":{\"age_ms\":%" PRIu64 ",\"hex\":\"", first_frame ? "" : ",", i + 1,
                now - t_ms);
       c.put(line);
       first_frame = false;
-      for (size_t off = 0; off < sizeof(frame); off += 64) {
-        size_t n = std::min<size_t>(64, sizeof(frame) - off);
+      for (size_t off = 0; off < jkgw::FRAME_SIZE; off += 64) {
+        size_t n = std::min<size_t>(64, jkgw::FRAME_SIZE - off);
         jkgw::to_hex(frame + off, n, hex);
         c.put(hex, n * 2);
       }
@@ -772,17 +815,72 @@ void JkBleGateway::serve_frames_(AsyncWebServerRequest *request) {
   }
   c.put("]}");
   c.end();
+  diag::event(diag::EV_HTTP_END, static_cast<uint16_t>(uxTaskGetStackHighWaterMark(nullptr)));
+}
+
+void JkBleGateway::serve_diag_(AsyncWebServerRequest *request) {
+  diag::event(diag::EV_HTTP_BEGIN, 3);
+  httpd_req_t *req = *request;
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  WebScratch &w = *this->web_;
+  Chunker c(req, w.chunk, sizeof(w.chunk));
+  char *line = w.line;
+  const size_t line_size = sizeof(w.line);
+  const diag::State &st = diag::state();
+  const diag::Record &cur = diag::rtc();
+  snprintf(line, line_size,
+           "{\"fw\":\"%s\",\"boot_count\":%" PRIu32 ",\"reset_reason\":\"%s\",\"uptime_ms\":%" PRIu32
+           ",\"mqtt\":%s,",
+           GATEWAY_FW, cur.boot_count, diag::reset_reason_str(st.reset_reason), diag::now_ms(),
+           this->mqtt_connected_() ? "true" : "false");
+  c.put(line);
+  snprintf(line, line_size,
+           "\"heap_internal_free\":%u,\"heap_internal_block\":%u,\"psram_free\":%u,",
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+  c.put(line);
+  const diag::Record *recs[2] = {&cur, st.prev_valid ? &st.prev : nullptr};
+  const char *names[2] = {"current", "previous"};
+  for (int k = 0; k < 2; k++) {
+    snprintf(line, line_size, "%s\"%s\":", k ? "," : "", names[k]);
+    c.put(line);
+    const diag::Record *r = recs[k];
+    if (r == nullptr) {
+      c.put("null");
+      continue;
+    }
+    snprintf(line, line_size,
+             "{\"uptime_ms\":%" PRIu32 ",\"heap_min\":%" PRIu32 ",\"block_min\":%" PRIu32 ",\"psram_min\":%" PRIu32
+             ",\"links_connected\":%" PRIu32 ",\"events\":[",
+             r->uptime_ms, r->heap_min, r->block_min, r->psram_min, r->links_connected);
+    c.put(line);
+    const uint32_t head = r->head;
+    const uint32_t n = head < diag::RING ? head : diag::RING;
+    for (uint32_t i = 0; i < n; i++) {
+      const diag::Entry &e = r->ring[(head - n + i) % diag::RING];
+      snprintf(line, line_size, "%s[%" PRIu32 ",%u,%u]", i ? "," : "", e.t_ms, e.code, e.arg);
+      c.put(line);
+    }
+    c.put("]}");
+  }
+  c.put("}");
+  c.end();
+  diag::event(diag::EV_HTTP_END, static_cast<uint16_t>(uxTaskGetStackHighWaterMark(nullptr)));
 }
 
 void JkBleGateway::serve_scan_(AsyncWebServerRequest *request) {
   httpd_req_t *req = *request;
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  Chunker c(req);
+  WebScratch &w = *this->web_;
+  Chunker c(req, w.chunk, sizeof(w.chunk));
   const uint64_t now = uptime_ms();
   c.put("{\"devices\":[");
   bool first = true;
-  char line[220];
+  char *line = w.line;
+  const size_t line_size = sizeof(w.line);
   for (size_t i = 0; i < SCAN_SLOTS; i++) {
     ScanEntry e;
     {
@@ -803,7 +901,7 @@ void JkBleGateway::serve_scan_(AsyncWebServerRequest *request) {
       if (link->configured_() && link->parent()->get_address() == e.address)
         configured = link->bus_address_;
     }
-    snprintf(line, sizeof(line),
+    snprintf(line, line_size,
              "%s{\"name\":\"%s\",\"mac\":\"%s\",\"rssi\":%d,\"age_ms\":%" PRIu64 ",\"configured_address\":%d}",
              first ? "" : ",", e.name, e.mac, e.rssi, now - e.last_seen_ms, configured);
     c.put(line);

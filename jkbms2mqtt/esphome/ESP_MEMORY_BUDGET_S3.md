@@ -212,7 +212,7 @@ esp32:
       CONFIG_BT_CTRL_BLE_MAX_ACT: "10"                 # default 6 = 5 links + scan
       CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"      # optional, +~30 KB internal headroom (runtime unverified)
 psram: {mode: octal, speed: 80MHz}
-esp32_ble: {max_connections: 6, use_psram: true}       # never 9 on S3 (silently falls back to 3 links); 8 is the max
+esp32_ble: {max_connections: 8, use_psram: true}       # 6 gave only 5 links on hardware; never 9 on S3 (silently falls back to 3 links); 8 is the max
 ethernet: {type: W5500, clk_pin: GPIO13, mosi_pin: GPIO11, miso_pin: GPIO12, cs_pin: GPIO14, interrupt_pin: GPIO10, reset_pin: GPIO9}
 ```
 
@@ -260,3 +260,13 @@ Compile only (ESPHome 2026.11.3, ESP-IDF 5.5.6), nothing flashed [M]:
 (`nm` on the ELF), mDNS. The page assets (admin.html/js, table) are `.rodata` in flash. Runtime additions: 2 KB POST
 buffer in PSRAM; the httpd header buffer grows on demand up to `CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048`; the mDNS task
 (~4 KB stack, §3 row "IDF/FreeRTOS tasks") is back since mDNS is on. Not measured at runtime.
+
+## Hardware result 2026-12-17 (owner's Waveshare ESP32-S3-ETH, six JK BMS)
+
+- `max_connections: 6` (ACL 7, `BT_CTRL_BLE_MAX_ACT=10`): five links connected; the sixth (whichever was last)
+  failed immediately, GATTC open status `0x85`, disconnect reason `0x100`, repeated on every retry [M, `/diag.json`].
+- `max_connections: 8` (ACL 9): all six connected within ~30 s and stayed connected; internal heap ~218 KB free,
+  minimum ~206 KB [M]. The root cause of the missing slot was not pinned down further.
+- `/frames.json` overflowed the fixed 4,512-byte httpd stack (`web_server_idf.cpp:163`) once frames were stored:
+  `panic` reset on the first request. Fixed by moving the JSON handler buffers to PSRAM; stack high-water mark after
+  the fix is 452 B [M]. Still a thin margin.
