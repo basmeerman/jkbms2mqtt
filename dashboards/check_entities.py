@@ -31,6 +31,11 @@ address: ``sensor.jkbms2mqtt_<pack_id>_<object_id>`` (the discovery
 ``default_entity_id``, ``jkbms2mqtt.usage_entities.pack_entity_id``); each pack
 page must show its own pack's and no other pack's.
 
+Both protocol variants are checked: ``serial`` (= ``tcp``) and ``bluetooth``.
+The bluetooth dashboard must additionally show every bluetooth-only entity of
+each pack (``ble_entities``, ids from the discovery names) on its page — an
+enum's text twin stands in for the raw enum id.
+
 Exit code 0 = in sync, 1 = drift (prints the offending entities).
 """
 
@@ -42,6 +47,7 @@ from pathlib import Path
 
 from jkbms2mqtt import dashboard_bbc, entity_ids
 from jkbms2mqtt.bank_entities import BANK_ENTITIES
+from jkbms2mqtt.ble_entities import ble_discovery_messages
 from jkbms2mqtt.entities import (
     BRIDGE_DEVICE_NAME,
     BRIDGE_MODE_NAME,
@@ -57,6 +63,7 @@ from jkbms2mqtt.entities import (
     expand_cell_entities,
     writable_component,
 )
+from jkbms2mqtt.protocol import jk_ble
 from jkbms2mqtt.protocol.jk_settings import Encoding
 from jkbms2mqtt.settings_meta import UI_EXCLUDED_KEYS
 from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, pack_entity_id
@@ -157,9 +164,28 @@ def _entity_ids(node: object) -> set[str]:
     return set()
 
 
-def _check_bbc() -> bool:
+def ble_entities_of(bms_name: str) -> tuple[set[str], set[str]]:
+    """Entity ids of a pack's bluetooth-only entities, as ``ble_entities`` publishes
+    them (ids from the discovery names, HA's slug rule), and the raw enum ids among
+    them (the dashboard shows their text twin instead)."""
+    device = entity_ids.ha_slugify(bms_name)
+    ids: set[str] = set()
+    raw_enums: set[str] = set()
+    enum_uids = {f"{bms_name}_device_{f.key}" for f in jk_ble.FIELDS if f.text_key}
+    for message in ble_discovery_messages(bms_name, discovery_prefix="homeassistant"):
+        if message.payload is None:
+            continue
+        component = message.topic.split("/")[1]
+        eid = f"{component}.{device}_{entity_ids.ha_slugify(str(message.payload['name']))}"
+        ids.add(eid)
+        if message.payload["unique_id"] in enum_uids:
+            raw_enums.add(eid)
+    return ids, raw_enums
+
+
+def _check_bbc(protocol: str = dashboard_bbc.DEFAULT_PROTOCOL) -> bool:
     packs = dashboard_bbc.packs_from_ids(BBC_IDS, CELLS)
-    tree = dashboard_bbc.build_bbc(packs)
+    tree = dashboard_bbc.build_bbc(packs, protocol=protocol)
     published = bridge_entities()
     known = published | unverified_twins()
     identities = {p.pack_id: identity_entities(p.pack_id) for p in packs}
@@ -167,8 +193,12 @@ def _check_bbc() -> bool:
     excluded = {(d, o) for d, o in bridge_entities() if o in UI_EXCLUDED_KEYS}
     bridge_ids = bridge_device_entities()
     problems: list[str] = []
+    ble = {p.bms_name: ble_entities_of(p.bms_name) for p in packs} if protocol == "bluetooth" else {}
+    ble_ids = set().union(*(ids for ids, _ in ble.values()))
 
     for eid in sorted(_entity_ids(tree)):
+        if eid in ble_ids:
+            continue
         if _IDENTITY_REF.fullmatch(eid) is not None:
             if eid not in shown_anywhere:
                 problems.append(f"    - {eid} — no such pack identity sensor (C8)")
@@ -198,6 +228,10 @@ def _check_bbc() -> bool:
         }
         for domain, oid in sorted(published - excluded - BBC_ALLOW_MISSING - shown):
             problems.append(f"    + {domain}.<bms>_{oid} — published, not on page {view['path']}")
+        if pack.bms_name in ble:
+            ids, raw_enums = ble[pack.bms_name]
+            for eid in sorted(ids - raw_enums - _entity_ids(view)):
+                problems.append(f"    + {eid} — published (bluetooth), not on page {view['path']}")
         on_page = {eid for eid in _entity_ids(view) if _IDENTITY_REF.fullmatch(eid)}
         allowed_missing = {pack_entity_id(pack.pack_id, o) for _, o in BBC_ALLOW_MISSING}
         for eid in sorted(identities[pack.pack_id] - allowed_missing - on_page):
@@ -206,16 +240,18 @@ def _check_bbc() -> bool:
             problems.append(f"    - {eid} — another pack's sensor on page {view['path']}")
 
     if not problems:
-        print(f"OK: Battery Bank references only published entities "
+        print(f"OK ({protocol}): Battery Bank references only published entities "
               f"({len(packs)} packs, every verified pack entity on each pack page).")
         return True
-    print("BATTERY BANK COMPACT DRIFT:")
+    print(f"BATTERY BANK COMPACT DRIFT ({protocol}):")
     print("\n".join(problems))
     return False
 
 
 def main() -> int:
-    if _check_bbc():
+    # serial and tcp render the same dashboard; bluetooth adds its own entities.
+    results = [_check_bbc(p) for p in ("serial", "bluetooth")]
+    if all(results):
         return 0
     print(
         "\nFix: update the generator (jkbms2mqtt/dashboard_bbc.py) to match the "

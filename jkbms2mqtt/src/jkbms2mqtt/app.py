@@ -1239,6 +1239,7 @@ async def _battery_bank_compact(  # pragma: no cover - add-on glue
     """
     sync = DashboardSync(
         catalog=catalog, config_dir=config_dir, debouncer=Debouncer(clock=time.monotonic),
+        protocol=settings.protocol.value,
         stale_after_s=round(
             settings.ble_frame_stale_s if settings.bluetooth else settings.stale_after_s
         ),

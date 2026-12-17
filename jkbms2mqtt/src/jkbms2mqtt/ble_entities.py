@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from jkbms2mqtt.entities import Component, control_name, control_object_id
+from jkbms2mqtt.entity_ids import BLE_LINK_NAMES
 from jkbms2mqtt.mqtt import (
     BRIDGE_AVAILABILITY_TOPIC,
     DiscoveryMessage,
@@ -135,12 +136,12 @@ NOT_SUPPORTED_REASON: Final = "Not supported by this BMS"
 LAYOUT_READ_ONLY_REASON: Final = "Read-only: writes are not supported for the JK02_24S frame layout"
 
 _LINK_ENTITIES: Final = (
-    ("ble_link", "BLE link", None, None, None),
-    ("ble_rssi", "BLE RSSI", "signal_strength", "dBm", "measurement"),
-    ("ble_reconnects", "BLE reconnects", None, None, "total_increasing"),
-    (READ_TIME_KEYS[FRAME_SETTINGS], "Settings last read", "timestamp", None, None),
-    (READ_TIME_KEYS[FRAME_DEVICE_INFO], "Device info last read", "timestamp", None, None),
-    (UNSUPPORTED_KEY, "Unsupported settings", None, None, None),
+    ("ble_link", None, None, None),
+    ("ble_rssi", "signal_strength", "dBm", "measurement"),
+    ("ble_reconnects", None, None, "total_increasing"),
+    (READ_TIME_KEYS[FRAME_SETTINGS], "timestamp", None, None),
+    (READ_TIME_KEYS[FRAME_DEVICE_INFO], "timestamp", None, None),
+    (UNSUPPORTED_KEY, None, None, None),
 )
 
 
@@ -157,7 +158,8 @@ def ble_discovery_messages(bms_name: str, *, discovery_prefix: str) -> list[Disc
             out.append(_text(f, bms_name, discovery_prefix))
         if f.write is not None:
             out.append(_control(f, bms_name, discovery_prefix))
-    for object_id, name, device_class, unit, state_class in _LINK_ENTITIES:
+    for object_id, device_class, unit, state_class in _LINK_ENTITIES:
+        name = BLE_LINK_NAMES[object_id]
         payload = _base_payload(
             bms_name, component=Component.SENSOR, object_id=object_id, name=name,
             topic_suffix=object_id, entity_category="diagnostic",
