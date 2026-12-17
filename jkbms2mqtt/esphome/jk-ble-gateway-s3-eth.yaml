@@ -41,6 +41,9 @@ esp32:
       # ESPHome's default limit of 1024 bytes (web_server_idf/__init__.py:62) is tight for that. The header buffer
       # grows on demand up to this limit (esp_http_server/src/httpd_parse.c:221,494), so it costs no idle RAM.
       CONFIG_HTTPD_MAX_REQ_HDR_LEN: "2048"
+      # URL buffers (MAX_URI_LEN + 1) sit on the fixed 4,512-byte httpd stack twice (ESPHome dispatcher + our handler);
+      # the longest URL served is /field_table.js, so 128 frees ~770 B of stack (hardware HWM was 452 B with 512).
+      CONFIG_HTTPD_MAX_URI_LEN: "128"
 
 psram:
   mode: octal

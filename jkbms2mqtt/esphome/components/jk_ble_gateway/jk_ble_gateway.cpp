@@ -20,6 +20,7 @@
 #include <freertos/task.h>
 
 #include <cinttypes>
+#include <cstdlib>
 #include <new>
 
 namespace esphome::jk_ble_gateway {
@@ -43,6 +44,7 @@ static constexpr uint32_t WRITE_WAIT_MS = 1500;
 // Re-request cell info if the stream stopped (syssi update() re-sends 0x96 until a status frame arrives, cpp:753-766)
 static constexpr uint32_t CELL_KICK_MS = 10000;
 static constexpr uint32_t RSSI_INTERVAL_MS = 30000;
+static constexpr int RSSI_REPUBLISH_DB = 5;
 static constexpr uint32_t FIRST_ENABLE_MS = 2000;
 static constexpr uint32_t ENABLE_STAGGER_MS = 3000;
 
@@ -170,7 +172,12 @@ void JkBleLink::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_p
   if (memcmp(param->read_rssi_cmpl.remote_addr, this->parent()->get_remote_bda(), 6) != 0)
     return;
   if (param->read_rssi_cmpl.status == ESP_BT_STATUS_SUCCESS) {
-    this->rssi_ = param->read_rssi_cmpl.rssi;
+    const int rssi = param->read_rssi_cmpl.rssi;
+    // Republish the retained link message on the first reading and on a change of 5 dB or more (the link message
+    // was otherwise only sent on state changes, before any RSSI reading, so it kept "rssi":null)
+    if (!this->rssi_valid_ || std::abs(rssi - this->rssi_) >= RSSI_REPUBLISH_DB)
+      this->state_published_ = false;
+    this->rssi_ = rssi;
     this->rssi_valid_ = true;
   }
 }

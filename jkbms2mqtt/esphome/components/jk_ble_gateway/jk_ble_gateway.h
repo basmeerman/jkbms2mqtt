@@ -26,7 +26,7 @@ namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.4-diag";
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.5";
 
 class JkBleGateway;
 
