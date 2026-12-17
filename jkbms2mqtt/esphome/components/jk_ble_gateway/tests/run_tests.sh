@@ -8,8 +8,10 @@ CXX=${CXX:-c++}
 SAN="-fsanitize=address,undefined"
 # Sanitizers are optional (some CI compilers lack them)
 if ! echo 'int main(){}' | "$CXX" -x c++ $SAN - -o "$OUT/probe" 2>/dev/null; then SAN=""; fi
-"$CXX" -std=c++17 -Wall -Wextra -Werror $SAN -g "$HERE/test_core.cpp" -o "$OUT/test_core"
-"$OUT/test_core"
-"$CXX" -std=c++17 -Wall -Wextra -Werror $SAN -g "$HERE/test_contract_vectors.cpp" -o "$OUT/test_contract_vectors"
-"$OUT/test_contract_vectors"
-node "$HERE/test_page.cjs"
+for t in test_core test_contract_vectors test_config; do
+  "$CXX" -std=c++17 -Wall -Wextra -Werror $SAN -g "$HERE/$t.cpp" -o "$OUT/$t"
+  "$OUT/$t"
+done
+for t in test_page test_admin; do
+  if [ -f "$HERE/$t.cjs" ]; then node "$HERE/$t.cjs"; fi
+done
