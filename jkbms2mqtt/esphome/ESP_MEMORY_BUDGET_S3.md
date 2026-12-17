@@ -246,3 +246,17 @@ Then:
 - **Builds:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/esp-mem/cfg-s3/.esphome/build/<name>/`.
 - **Custom page component:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/esp-mem/local_components/bms_page/` (`__init__.py`, `bms_page.h`).
 - **Scripts:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/tools/gen_s3.py`, `budget_s3.py`, `pstorage.py`, `sizeof_probe.py`.
+
+## Addendum 2026-12-17: generic firmware with setup/admin web app (`jk-ble-gateway-s3-eth.yaml` 1.1.0)
+
+Compile only (ESPHome 2026.11.3, ESP-IDF 5.5.6), nothing flashed [M]:
+
+| Build | "RAM:" static | Flash image |
+|---|---|---|
+| Gateway before (MACs/key in YAML, mDNS off, native OTA) | 98,931 B (28.9 %) | 1,022,939 B |
+| Generic firmware: NVS settings, admin app, web OTA, mDNS on, native OTA removed | 102,915 B (30.1 %) | 1,124,995 B |
+
++3,984 B static internal RAM: gateway object 3,344 B (sessions, edit buffer, OTA state), settings store 520 B
+(`nm` on the ELF), mDNS. The page assets (admin.html/js, table) are `.rodata` in flash. Runtime additions: 2 KB POST
+buffer in PSRAM; the httpd header buffer grows on demand up to `CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048`; the mDNS task
+(~4 KB stack, §3 row "IDF/FreeRTOS tasks") is back since mDNS is on. Not measured at runtime.

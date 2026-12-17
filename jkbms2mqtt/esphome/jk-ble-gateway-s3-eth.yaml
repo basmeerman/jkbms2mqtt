@@ -49,10 +49,12 @@ psram:
 logger:
   level: WARN
 
-# Waveshare ESP32-S3-ETH W5500 pins. Source: Waveshare wiki https://www.waveshare.com/wiki/ESP32-S3-ETH,
-# table "Network port control pin description" (MISO GPIO12, MOSI GPIO11, SCLK GPIO13, CS GPIO14, RST GPIO9,
-# INT GPIO10); identical to the "Waveshare ESP32-S3-ETH PoE" example in the ESPHome ethernet docs
-# (https://esphome.io/components/ethernet/). Not yet verified on the owner's board.
+# Waveshare ESP32-S3-ETH W5500 pins (SCLK GPIO13, MOSI GPIO11, MISO GPIO12, CS GPIO14, INT GPIO10, RST GPIO9).
+# Sources: https://docs.waveshare.com/ESP32-S3-ETH ("Pinout Definition") and the schematic
+# https://files.waveshare.com/wiki/ESP32-S3-ETH/ESP32-S3-ETH-Schematic.pdf (U7 W5500: GPIO9 RSTn, GPIO10 INTn,
+# GPIO11 MOSI, GPIO12 MISO, GPIO13 SCLK, GPIO14 SCSn).
+# Never assign: GPIO33-37 (octal PSRAM, https://docs.waveshare.com/ESP32-S3-ETH/FAQ), GPIO4-7 (TF card),
+# GPIO19/20 (USB D-/D+), GPIO43/44 (UART0 TX/RX).
 ethernet:
   type: W5500
   clk_pin: GPIO13
