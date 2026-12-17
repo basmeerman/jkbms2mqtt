@@ -12,6 +12,5 @@ for t in test_core test_contract_vectors test_config; do
   "$CXX" -std=c++17 -Wall -Wextra -Werror $SAN -g "$HERE/$t.cpp" -o "$OUT/$t"
   "$OUT/$t"
 done
-for t in test_page test_admin; do
-  if [ -f "$HERE/$t.cjs" ]; then node "$HERE/$t.cjs"; fi
-done
+node "$HERE/test_page.cjs"
+node "$HERE/test_admin.cjs"

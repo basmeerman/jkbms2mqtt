@@ -409,6 +409,34 @@ static void test_json_cookie_origin() {
   CHECK(!same_origin("http://x", 8, nullptr, 0, "", 0));
 }
 
+static void test_host_allowed() {
+  auto ok = [](const char *h) { return host_allowed(h, strlen(h), "garage-gw", "jk-ble-gateway"); };
+  CHECK(ok("192.168.1.50"));
+  CHECK(ok("192.168.1.50:80"));
+  CHECK(ok("10.0.0.1:8080"));
+  CHECK(ok("[fe80::1]"));
+  CHECK(ok("garage-gw"));
+  CHECK(ok("garage-gw.local"));
+  CHECK(ok("Garage-GW.LOCAL"));
+  CHECK(ok("garage-gw.local."));
+  CHECK(ok("garage-gw.local:80"));
+  CHECK(ok("jk-ble-gateway.local"));
+  CHECK(ok("jk-ble-gateway"));
+  CHECK(!ok(""));
+  CHECK(!ok(":80"));
+  CHECK(!ok("attacker.example"));
+  CHECK(!ok("garage-gw.attacker.example"));
+  CHECK(!ok("garage-gw.localx"));
+  CHECK(!ok("garage-gw.lan"));
+  CHECK(!ok("garage-gwx.local"));
+  CHECK(!ok("xgarage-gw.local"));
+  CHECK(!ok("256.1.1.1"));
+  CHECK(!ok("1.2.3"));
+  CHECK(!ok("1.2.3.4.5"));
+  CHECK(!ok("1.2.3.4x"));
+  CHECK(!ok("01234.1.1.1"));
+}
+
 static void test_limiter() {
   LoginLimiter l;
   uint64_t t = 1000;
@@ -486,6 +514,7 @@ int main() {
   test_key();
   test_form();
   test_json_cookie_origin();
+  test_host_allowed();
   test_limiter();
   test_sessions();
   printf("test_config: %d checks, %d failures\n", g_checks, g_failures);

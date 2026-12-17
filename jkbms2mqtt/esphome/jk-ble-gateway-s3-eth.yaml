@@ -2,39 +2,28 @@
 # W5500 Ethernet over SPI. Wi-Fi off. Implements CONTRACT_V2.md: raw JK frames over MQTT, HMAC-signed commands,
 # read-only web page. Setup, flashing and rollback: GATEWAY_SETUP.md.
 #
+# GENERIC FIRMWARE: this file contains no MAC, broker, password or key, and needs no secrets.yaml. Flash it once over
+# USB, then open http://jk-ble-gateway.local/ : the setup page asks for an admin password first, then for the MQTT
+# broker, gateway id, the BMS MAC per bus address (from the live scan list) and generates the command key. The
+# settings are stored in NVS (namespace "jkgw") and applied at boot; later changes, key rotation, reboot, factory
+# reset and firmware updates are on http://<gateway>/admin.
+#
 # Pinned toolchain (compiled and sized with exactly this): ESPHome 2026.11.3, ESP-IDF 5.5.6 (framework
 # "recommended" of that ESPHome release). The local component is in ./components/jk_ble_gateway.
-#
-# Fill in the MAC of each BMS (the /scan list on the gateway page shows nearby JK devices). A link whose MAC is
-# 00:00:00:00:00:00 stays disabled. Never put real secrets in this file: they belong in secrets.yaml
-# (see secrets.example.yaml).
 
 substitutions:
-  gateway_id: jk-ble-gw
-  # BLE MAC per JK bus address. Addresses follow the owner's bank: 0, 2, 3, 4, 5, 6.
-  bms0_mac: "00:00:00:00:00:00"
-  bms2_mac: "00:00:00:00:00:00"
-  bms3_mac: "00:00:00:00:00:00"
-  bms4_mac: "00:00:00:00:00:00"
-  bms5_mac: "00:00:00:00:00:00"
-  bms6_mac: "00:00:00:00:00:00"
-  # Cell-info layout per BMS: auto (from the software version in the device-info frame), 24S or 32S
-  bms_variant: auto
-  # Cell-info frames are published at most this often per BMS (CONTRACT_V2 §3)
-  frame_interval_s: 5s
+  # Node name = default mDNS name (jk-ble-gateway.local) and default gateway id until one is set in the web app
+  node_name: jk-ble-gateway
   ntp_server: pool.ntp.org
-  # Optional HTTP auth for the web page: leave both empty for no auth
-  web_username: ""
-  web_password: ""
 
 esphome:
-  name: ${gateway_id}
+  name: ${node_name}
   friendly_name: JK BLE gateway
-  comment: "JK BMS BLE -> MQTT raw-frame gateway (jkbms2mqtt CONTRACT_V2)"
+  comment: "JK BMS BLE -> MQTT raw-frame gateway (jkbms2mqtt CONTRACT_V2), configured in the browser"
   min_version: 2026.11.0
   project:
     name: basmeerman.jk-ble-gateway
-    version: 1.0.0
+    version: 1.1.0
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -48,6 +37,10 @@ esp32:
       CONFIG_BT_CTRL_BLE_MAX_ACT: "10"
       # Bluedroid allocations from PSRAM first (ESPHome only sets this on the classic ESP32); frees internal RAM.
       CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"
+      # Admin page requests carry Cookie, Origin, Referer and X-CSRF-Token on top of the browser's usual headers;
+      # ESPHome's default limit of 1024 bytes (web_server_idf/__init__.py:62) is tight for that. The header buffer
+      # grows on demand up to this limit (esp_http_server/src/httpd_parse.c:221,494), so it costs no idle RAM.
+      CONFIG_HTTPD_MAX_REQ_HDR_LEN: "2048"
 
 psram:
   mode: octal
@@ -69,35 +62,35 @@ ethernet:
   interrupt_pin: GPIO10
   reset_pin: GPIO9
 
+# Reachable as <gateway_id>.local (the component renames the mDNS host to the configured gateway id; until then
+# jk-ble-gateway.local)
 mdns:
-  disabled: true
 
-ota:
-  - platform: esphome
-    password: !secret ota_password
+# No native ESPHome OTA (port 3232): its password would have to be stored in plaintext. Firmware updates go through
+# the authenticated upload on /admin (or USB).
 
+# Placeholder broker: the real broker, port, credentials, client id, topic prefix and birth/will/shutdown topics come
+# from the web app (NVS) and are set by jk_ble_gateway before the MQTT client starts. Until the gateway is set up the
+# client stays disabled (enable_on_boot: false) and never tries to connect.
 mqtt:
-  broker: !secret mqtt_broker
-  port: 1883
-  username: !secret mqtt_username
-  password: !secret mqtt_password
-  client_id: ${gateway_id}
+  broker: unconfigured.invalid
+  enable_on_boot: false
   discovery: false
   discover_ip: false
   log_topic: null
-  topic_prefix: jkbms2mqtt/ble/v2/${gateway_id}
+  topic_prefix: jkbms2mqtt/ble/v2/${node_name}
   birth_message:
-    topic: jkbms2mqtt/ble/v2/${gateway_id}/status
+    topic: jkbms2mqtt/ble/v2/${node_name}/status
     payload: online
     qos: 1
     retain: true
   will_message:
-    topic: jkbms2mqtt/ble/v2/${gateway_id}/status
+    topic: jkbms2mqtt/ble/v2/${node_name}/status
     payload: offline
     qos: 1
     retain: true
   shutdown_message:
-    topic: jkbms2mqtt/ble/v2/${gateway_id}/status
+    topic: jkbms2mqtt/ble/v2/${node_name}/status
     payload: offline
     qos: 1
     retain: true
@@ -119,19 +112,21 @@ esp32_ble_tracker:
     # Active scanning returns the advertised names for the /scan list
     active: true
 
+# One ble_client per link. The MACs MUST stay 00:00:00:00:00:00 here: the real ones come from the web app (the
+# component refuses to build otherwise).
 ble_client:
-  - id: bms0_client
-    mac_address: ${bms0_mac}
-  - id: bms2_client
-    mac_address: ${bms2_mac}
-  - id: bms3_client
-    mac_address: ${bms3_mac}
-  - id: bms4_client
-    mac_address: ${bms4_mac}
-  - id: bms5_client
-    mac_address: ${bms5_mac}
-  - id: bms6_client
-    mac_address: ${bms6_mac}
+  - id: link0_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link1_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link2_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link3_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link4_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link5_client
+    mac_address: "00:00:00:00:00:00"
 
 external_components:
   - source:
@@ -142,34 +137,36 @@ external_components:
 jk_ble_gateway:
   id: gateway
   time_id: sntp_time
-  gateway_id: ${gateway_id}
-  command_key: !secret ble_command_key
-  frame_interval: ${frame_interval_s}
+  # Defaults for the first boot; all of these are changed in the web app
+  gateway_id: ${node_name}
+  frame_interval: 5s
   info_interval: 60s
   health_interval: 30s
   reconnect_min: 5s
   reconnect_max: 300s
   stable_after: 60s
   stale_timeout: 60s
-  web_auth:
-    username: ${web_username}
-    password: ${web_password}
+  # BOOT button (GPIO0, active low): hold it for 10 s while the gateway runs to erase the gateway settings (admin
+  # password, MQTT, MACs, key) and return to setup mode. Holding BOOT while powering up enters the ESP32-S3 ROM
+  # download mode instead. The button wiring is the ESP32-S3 BOOT strap (GPIO0); not yet verified on the owner's board.
+  factory_reset_pin:
+    number: GPIO0
+    inverted: true
+    ignore_strapping_warning: true
+    mode:
+      input: true
+      pullup: true
+  # Default bus address per link (the owner's bank: 0, 2, 3, 4, 5, 6); the web app can change the list
   links:
-    - ble_client_id: bms0_client
+    - ble_client_id: link0_client
       bus_address: 0
-      variant: ${bms_variant}
-    - ble_client_id: bms2_client
+    - ble_client_id: link1_client
       bus_address: 2
-      variant: ${bms_variant}
-    - ble_client_id: bms3_client
+    - ble_client_id: link2_client
       bus_address: 3
-      variant: ${bms_variant}
-    - ble_client_id: bms4_client
+    - ble_client_id: link3_client
       bus_address: 4
-      variant: ${bms_variant}
-    - ble_client_id: bms5_client
+    - ble_client_id: link4_client
       bus_address: 5
-      variant: ${bms_variant}
-    - ble_client_id: bms6_client
+    - ble_client_id: link5_client
       bus_address: 6
-      variant: ${bms_variant}

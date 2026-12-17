@@ -1,7 +1,9 @@
 #pragma once
-// JK BMS BLE -> MQTT raw-frame gateway (CONTRACT_V2). ESPHome glue around gateway_core.h.
+// JK BMS BLE -> MQTT raw-frame gateway (CONTRACT_V2). ESPHome glue around gateway_core.h; runtime settings
+// (setup / admin web app) in gateway_config.h + web_admin.cpp around config_core.h.
 
 #include "esphome/core/component.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/components/ble_client/ble_client.h"
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
@@ -9,6 +11,11 @@
 #include "esphome/components/web_server_base/web_server_base.h"
 
 #include "gateway_core.h"
+#include "gateway_config.h"
+
+#include <esp_ota_ops.h>
+
+#include <atomic>
 
 #include <string>
 #include <vector>
@@ -18,6 +25,8 @@
 namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
+
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.0";
 
 class JkBleGateway;
 
@@ -49,6 +58,7 @@ class JkBleLink : public ble_client::BLEClientNode {
   void set_gateway(JkBleGateway *gw) { gw_ = gw; }
   void set_bus_address(uint8_t address) { bus_address_ = address; }
   void set_variant(Variant v) { variant_ = v; }
+  void set_mac(uint64_t mac) { mac_ = mac; }
   uint8_t bus_address() const { return bus_address_; }
   Variant variant() const { return variant_; }
 
@@ -69,6 +79,8 @@ class JkBleLink : public ble_client::BLEClientNode {
   LinkStore *store_{nullptr};
   uint8_t bus_address_{0};
   Variant variant_{Variant::AUTO};
+  uint64_t mac_{0};  // from the stored settings; 0 = link disabled
+  bool used_{true};  // false: more ble_clients compiled in than links configured
 
   uint16_t char_handle_{0};
   uint16_t notify_handle_{0};
@@ -127,10 +139,8 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   void set_time(time::RealTimeClock *t) { time_ = t; }
   void set_gateway_id(const char *id) { gateway_id_ = id; }
   void set_topic_root(const char *root) { topic_root_ = root; }
-  void set_command_key(const uint8_t *key, size_t len) {
-    key_ = key;
-    key_len_ = len;
-  }
+  void set_config(JkGatewayConfig *config) { config_ = config; }
+  void set_factory_reset_pin(InternalGPIOPin *pin) { factory_reset_pin_ = pin; }
   void set_frame_interval(uint32_t ms) { frame_interval_ms_ = ms; }
   void set_info_interval(uint32_t ms) { info_interval_ms_ = ms; }
   void set_health_interval(uint32_t ms) { health_interval_ms_ = ms; }
@@ -149,6 +159,12 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
     table_js_ = table_js;
     table_len_ = table_len;
   }
+  void set_admin_assets(const char *admin_html, size_t admin_html_len, const char *admin_js, size_t admin_js_len) {
+    admin_html_ = admin_html;
+    admin_html_len_ = admin_html_len;
+    admin_js_ = admin_js;
+    admin_js_len_ = admin_js_len;
+  }
 
   // Component
   void setup() override;
@@ -159,6 +175,7 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   // AsyncWebHandler (runs in the httpd task)
   bool canHandle(AsyncWebServerRequest *request) const override;
   void handleRequest(AsyncWebServerRequest *request) override;
+  void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) override;
 
   // ESPBTDeviceListener: collects nearby JK devices for /scan
   bool parse_device(const espbt::ESPBTDevice &device) override;
@@ -184,14 +201,40 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   void serve_frames_(AsyncWebServerRequest *request);
   void serve_scan_(AsyncWebServerRequest *request);
 
+  // Setup / admin web app (web_admin.cpp; httpd task)
+  void apply_settings_();
+  void service_admin_(uint64_t now);
+  void set_key_(const uint8_t *key);
+  jkgw::cfg::Session *session_(httpd_req_t *req);
+  bool host_ok_(httpd_req_t *req);
+  bool post_allowed_(httpd_req_t *req, jkgw::cfg::Session **out);
+  void handle_get_(AsyncWebServerRequest *request, const StringRef &url);
+  void handle_post_(AsyncWebServerRequest *request, const StringRef &url);
+  void serve_state_(httpd_req_t *req);
+  void serve_config_(httpd_req_t *req);
+  void post_setup_(httpd_req_t *req);
+  void post_login_(httpd_req_t *req);
+  void post_config_(httpd_req_t *req);
+  void post_password_(httpd_req_t *req);
+  void post_key_(httpd_req_t *req, bool generate);
+  void post_factory_reset_(httpd_req_t *req);
+  void ota_chunk_(httpd_req_t *req, const uint8_t *data, size_t len, size_t index, size_t total);
+  void ota_finish_(httpd_req_t *req);
+  void ota_abort_();
+  void start_session_(httpd_req_t *req);
+
   web_server_base::WebServerBase *base_;
   time::RealTimeClock *time_{nullptr};
   std::vector<JkBleLink *> links_;
   const char *gateway_id_{""};
+  char gateway_id_buf_[jkgw::cfg::GATEWAY_ID_MAX + 1]{};  // running gateway id (from the stored settings)
   const char *topic_root_{"jkbms2mqtt/ble/v2"};
   std::string topic_health_;
-  const uint8_t *key_{nullptr};
-  size_t key_len_{0};
+  JkGatewayConfig *config_{nullptr};
+  InternalGPIOPin *factory_reset_pin_{nullptr};
+  // Command key (copy of the stored one; replaced at runtime by a key rotation, guarded by mutex_)
+  uint8_t key_[jkgw::cfg::KEY_LEN]{};
+  bool key_set_{false};
 
   uint32_t frame_interval_ms_{5000};
   uint32_t info_interval_ms_{60000};
@@ -207,6 +250,37 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   size_t app_len_{0};
   const char *table_js_{nullptr};
   size_t table_len_{0};
+  const char *admin_html_{nullptr};
+  size_t admin_html_len_{0};
+  const char *admin_js_{nullptr};
+  size_t admin_js_len_{0};
+
+  // Admin web app state (httpd task unless noted)
+  jkgw::cfg::Sessions sessions_;
+  jkgw::cfg::LoginLimiter limiter_;
+  jkgw::cfg::Config scratch_{};      // settings being edited (kept off the 4.5 KB httpd stack)
+  char *body_{nullptr};              // POST body, PSRAM
+  size_t body_len_{0};
+  bool body_overflow_{false};
+  const AsyncWebServerRequest *body_req_{nullptr};
+  char cookie_[96];                  // Set-Cookie value for the response being built
+  char shown_key_[2 * jkgw::cfg::KEY_LEN + 1]{};
+  // OTA upload
+  esp_ota_handle_t ota_handle_{0};
+  const esp_partition_t *ota_partition_{nullptr};
+  const AsyncWebServerRequest *ota_req_{nullptr};
+  size_t ota_written_{0};
+  const char *ota_error_{nullptr};
+  bool ota_authorized_{false};
+  // Set by the httpd task, acted on by loop()
+  std::atomic<uint32_t> reboot_at_ms_{0};
+  std::atomic<bool> erase_requested_{false};
+  // Factory reset by holding the BOOT button (loop)
+  uint64_t reset_pressed_since_ms_{0};
+  // mDNS host name = gateway id (loop)
+  bool mdns_done_{false};
+  uint32_t mdns_tries_{0};
+  uint64_t mdns_next_ms_{0};
 
   char boot_id_[17]{};
   uint32_t seq_{0};

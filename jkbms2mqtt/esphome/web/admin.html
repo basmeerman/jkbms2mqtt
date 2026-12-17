@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JK BLE gateway setup</title>
+<style>
+:root { --bg:#fff; --fg:#1b1f24; --mut:#667; --line:#dde1e6; --box:#f6f8fa; --ok:#1a7f37; --warn:#b26b00; --err:#c62828; --acc:#0b62c4; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e6e8eb; --mut:#99a; --line:#2c3238; --box:#1d2226; --acc:#5aa2f0; } }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; }
+main { max-width:860px; margin:0 auto; padding:12px 16px 48px; }
+header { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+h1 { font-size:18px; margin:8px 0; } h2 { font-size:15px; margin:0 0 8px; }
+section { border:1px solid var(--line); border-radius:6px; padding:12px; margin:12px 0; background:var(--box); }
+label { display:block; margin:6px 0 2px; color:var(--mut); }
+input[type=text], input[type=password], input[type=number], select, textarea { width:100%; max-width:420px; padding:5px 7px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:4px; }
+input[type=number] { max-width:120px; }
+textarea { max-width:100%; font-family:ui-monospace, monospace; }
+button { font:inherit; padding:5px 12px; margin:8px 8px 0 0; border:1px solid var(--line); border-radius:4px; background:var(--bg); color:var(--fg); cursor:pointer; }
+button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+button.danger { color:var(--err); border-color:var(--err); }
+table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:3px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+td input, td select { max-width:none; }
+.mut { color:var(--mut); } .ok { color:var(--ok); } .err { color:var(--err); } .warn { color:var(--warn); }
+.msg { min-height:1.4em; margin-top:6px; }
+.hidden { display:none; }
+.mono { font-family:ui-monospace, monospace; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1 1 200px; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>JK BLE gateway</h1><span id="hdr" class="mut"></span><a href="/" id="tablelink">Table page</a></header>
+
+<section id="v-setup" class="hidden">
+  <h2>Step 1 of 2: set the admin password</h2>
+  <p>This gateway has no admin password yet. Anyone on this network can set it until you do, so set it now.
+  At least 10 characters. It protects this page, the settings and firmware updates; it is stored only as a salted hash.</p>
+  <label for="s-pw">Admin password</label><input id="s-pw" type="password" autocomplete="new-password">
+  <label for="s-pw2">Repeat</label><input id="s-pw2" type="password" autocomplete="new-password">
+  <div><button id="s-go" class="primary" type="button">Set password</button></div>
+  <div id="s-msg" class="msg"></div>
+</section>
+
+<section id="v-login" class="hidden">
+  <h2>Log in</h2>
+  <label for="l-pw">Admin password</label><input id="l-pw" type="password" autocomplete="current-password">
+  <div><button id="l-go" class="primary" type="button">Log in</button></div>
+  <div id="l-msg" class="msg"></div>
+</section>
+
+<div id="v-admin" class="hidden">
+  <div id="setup-banner" class="hidden"><section><strong>Step 2 of 2:</strong> fill in the MQTT broker and the BMS
+  MACs, generate the command key, save and reboot.</section></div>
+
+  <section>
+    <h2>MQTT and gateway</h2>
+    <div class="row">
+      <div><label for="c-host">Broker host or IP</label><input id="c-host" type="text" placeholder="homeassistant.local"></div>
+      <div><label for="c-port">Port</label><input id="c-port" type="number" min="1" max="65535"></div>
+    </div>
+    <div class="row">
+      <div><label for="c-user">Username</label><input id="c-user" type="text" autocomplete="off"></div>
+      <div><label for="c-pass">Password</label><input id="c-pass" type="password" autocomplete="new-password">
+        <span id="c-pass-state" class="mut"></span>
+        <label><input id="c-pass-clear" type="checkbox"> remove the stored password</label></div>
+    </div>
+    <div class="row">
+      <div><label for="c-gw">Gateway id (MQTT topic level, mDNS name)</label><input id="c-gw" type="text"></div>
+      <div><label for="c-fi">Cell-info interval (s)</label><input id="c-fi" type="number" min="1" max="3600"></div>
+    </div>
+    <label><input id="c-protect" type="checkbox"> The table page needs a login too</label>
+  </section>
+
+  <section>
+    <h2>BMS links</h2>
+    <p class="mut">One row per JK bus address. Pick the BMS from the scan list or type its MAC. An empty MAC keeps the
+    link off. A BMS that is connected to the JK app does not advertise: close the app first.</p>
+    <table><thead><tr><th>Bus address</th><th>MAC</th><th>From scan</th><th>Cell layout</th><th></th></tr></thead>
+    <tbody id="links"></tbody></table>
+    <button id="link-add" type="button">Add link</button>
+    <button id="scan-go" type="button">Refresh scan list</button> <span id="scan-state" class="mut"></span>
+  </section>
+
+  <section>
+    <div><button id="c-save" class="primary" type="button">Save settings</button>
+    <button id="c-reboot" type="button">Reboot to apply</button></div>
+    <div id="c-msg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>Command key</h2>
+    <p class="mut">The bridge signs every BMS write with this key. Copy it into the jkbms2mqtt add-on option
+    <span class="mono">bluetooth.command_key</span>. A generated key is shown once; afterwards only its fingerprint.</p>
+    <div>Current key: <span id="k-state" class="mono"></span></div>
+    <div><button id="k-gen" type="button">Generate new key</button></div>
+    <div id="k-show" class="hidden"><label for="k-val">New key (copy it now, it is not shown again)</label>
+      <textarea id="k-val" rows="2" readonly></textarea><button id="k-copy" type="button">Copy</button></div>
+    <label for="k-in">Or paste an existing key (64 hex characters)</label><input id="k-in" type="password" autocomplete="off">
+    <div><button id="k-set" type="button">Use this key</button></div>
+    <div id="k-msg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>Admin password</h2>
+    <label for="p-cur">Current password</label><input id="p-cur" type="password" autocomplete="current-password">
+    <label for="p-new">New password (at least 10 characters)</label><input id="p-new" type="password" autocomplete="new-password">
+    <label for="p-new2">Repeat</label><input id="p-new2" type="password" autocomplete="new-password">
+    <div><button id="p-go" type="button">Change password</button></div>
+    <div id="p-msg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>Firmware update</h2>
+    <p class="mut">Upload <span class="mono">firmware.ota.bin</span> from the ESPHome build. The gateway checks the image
+    and reboots into it; the previous firmware stays in the other slot.</p>
+    <input id="o-file" type="file" accept=".bin">
+    <div><button id="o-go" type="button">Upload firmware</button></div>
+    <div id="o-msg" class="msg"></div>
+  </section>
+
+  <section>
+    <h2>Maintenance</h2>
+    <div id="m-info" class="mut mono"></div>
+    <button id="m-reboot" type="button">Reboot</button>
+    <button id="m-logout" type="button">Log out</button>
+    <label for="m-confirm">Factory reset of the gateway settings (admin password, MQTT, MACs, key; nothing on the BMS).
+    Type RESET:</label><input id="m-confirm" type="text" autocomplete="off">
+    <div><button id="m-reset" class="danger" type="button">Factory reset</button></div>
+    <div id="m-msg" class="msg"></div>
+  </section>
+</div>
+</main>
+<script src="/admin.js"></script>
+</body>
+</html>

@@ -821,6 +821,75 @@ inline bool same_origin(const char *origin, size_t origin_len, const char *refer
   return true;
 }
 
+// DNS-rebinding defence for the admin app: the Host header must be an IP literal or the gateway's own name
+// (`<name>` or `<name>.local`, name = gateway id or the firmware's node name). A page on attacker.example whose DNS
+// record is switched to the gateway's address sends Host: attacker.example and is refused - that matters most in
+// setup mode, where no password protects the first request. Other DNS names (router-assigned) are refused too.
+inline bool host_allowed(const char *host, size_t n, const char *gateway_id, const char *node_name) {
+  if (n == 0)
+    return false;
+  if (host[0] == '[')
+    return true;  // IPv6 literal
+  // Strip ":port"
+  size_t end = n;
+  for (size_t i = n; i > 0; i--) {
+    if (host[i - 1] == ':') {
+      end = i - 1;
+      break;
+    }
+    if (host[i - 1] < '0' || host[i - 1] > '9')
+      break;
+  }
+  if (end == 0)
+    return false;
+  // IPv4 literal
+  int parts = 0, digits = 0, value = 0;
+  bool ipv4 = true;
+  for (size_t i = 0; i <= end && ipv4; i++) {
+    if (i == end || host[i] == '.') {
+      if (digits == 0 || value > 255)
+        ipv4 = false;
+      parts++;
+      digits = 0;
+      value = 0;
+    } else if (host[i] >= '0' && host[i] <= '9' && digits < 3) {
+      value = value * 10 + (host[i] - '0');
+      digits++;
+    } else {
+      ipv4 = false;
+    }
+  }
+  if (ipv4 && parts == 4)
+    return true;
+  auto is_name = [&](const char *name) {
+    const size_t k = strlen(name);
+    if (k == 0 || k > end)
+      return false;
+    for (size_t i = 0; i < k; i++) {
+      char a = host[i];
+      if (a >= 'A' && a <= 'Z')
+        a = static_cast<char>(a - 'A' + 'a');
+      if (a != name[i])
+        return false;
+    }
+    if (end == k)
+      return true;
+    if (end == k + 6 || (end == k + 7 && host[end - 1] == '.')) {
+      const char *suffix = ".local.";
+      for (size_t i = 0; i < end - k; i++) {
+        char a = host[k + i];
+        if (a >= 'A' && a <= 'Z')
+          a = static_cast<char>(a - 'A' + 'a');
+        if (a != suffix[i])
+          return false;
+      }
+      return true;
+    }
+    return false;
+  };
+  return is_name(gateway_id) || (node_name != nullptr && is_name(node_name));
+}
+
 // Login rate limit: the first FREE_FAILURES wrong passwords cost nothing extra (PBKDF2 already takes a while);
 // after that every failure locks login for 1 s, 2 s, 4 s ... up to 5 min. A success resets it. It is global, not per
 // client: one LAN client can lock the admin out for at most 5 minutes at a time.

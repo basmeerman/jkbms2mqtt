@@ -2,6 +2,8 @@
 
 #ifdef USE_ESP32
 
+#include "web_util.h"
+
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 #include "esphome/core/version.h"
@@ -20,7 +22,6 @@
 namespace esphome::jk_ble_gateway {
 
 static const char *const TAG = "jk_ble_gateway";
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.0.0";
 
 // Command pacing, values from syssi command_queue.h:35-39 (ACKNOWLEDGEMENT_TIMEOUT_MS, SETTLE_MS,
 // VERIFICATION_DELAY_MS)
@@ -66,7 +67,7 @@ static const char *variant_str(Variant v) {
 // Link (BLE client node)
 // ---------------------------------------------------------------------------------------------------------------
 
-bool JkBleLink::configured_() const { return this->parent_ != nullptr && this->parent_->get_address() != 0; }
+bool JkBleLink::configured_() const { return this->parent_ != nullptr && this->mac_ != 0; }
 
 void JkBleLink::reset_connection_state_() {
   this->char_handle_ = 0;
@@ -187,12 +188,21 @@ void JkBleGateway::setup() {
   esp_fill_random(rnd, sizeof(rnd));
   jkgw::to_hex(rnd, sizeof(rnd), this->boot_id_);
 
+  // Stored settings (gateway id, links, key, frame interval); JkGatewayConfig loaded them at priority BUS
+  this->apply_settings_();
+
   std::string base = std::string(this->topic_root_) + "/" + this->gateway_id_;
   this->topic_health_ = base + "/health";
 
   const uint64_t now = uptime_ms();
   size_t index = 0;
   for (auto *link : this->links_) {
+    if (!link->used_) {
+      // More links compiled in than configured: this one stays idle (no buffers, topics, page column)
+      link->parent()->set_enabled(false);
+      link->parent()->set_address(0);
+      continue;
+    }
     void *mem = heap_caps_calloc(1, sizeof(LinkStore), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (mem == nullptr)
       mem = heap_caps_calloc(1, sizeof(LinkStore), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
@@ -212,8 +222,12 @@ void JkBleGateway::setup() {
     link->topic_command_ = lb + "/command";
     link->topic_ack_ = lb + "/ack";
 
-    // Hold every client; enable them one after another so six BMS do not all connect in the same second
+    // Hold every client; enable them one after another so six BMS do not all connect in the same second.
+    // The YAML MAC of every ble_client is 00:00:00:00:00:00, so no client could connect before this point
+    // (BLEClientBase::parse_device ignores address 0, esp32_ble_client/ble_client_base.cpp:107); the stored MAC is
+    // set only now, while the client is held (BLEClientBase::set_address, ble_client_base.h:58-70).
     link->parent()->set_enabled(false);
+    link->parent()->set_address(link->mac_);
     link->state_since_ms_ = now;
     if (link->configured_())
       link->enable_at_ms_ = now + FIRST_ENABLE_MS + ENABLE_STAGGER_MS * index++;
@@ -229,6 +243,13 @@ void JkBleGateway::setup() {
     }
   }
 
+  // POST bodies of the admin app (max 2 KB) live in PSRAM
+  this->body_ = static_cast<char *>(heap_caps_malloc(BODY_MAX + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (this->body_ == nullptr)
+    this->body_ = static_cast<char *>(heap_caps_malloc(BODY_MAX + 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (this->factory_reset_pin_ != nullptr)
+    this->factory_reset_pin_->setup();
+
   this->base_->init();
   this->base_->add_handler(this);
 }
@@ -243,9 +264,9 @@ void JkBleGateway::dump_config() {
                 this->gateway_id_, (unsigned) this->links_.size(), this->frame_interval_ms_, this->info_interval_ms_,
                 this->reconnect_min_ms_, this->reconnect_max_ms_);
   for (auto *link : this->links_) {
-    const uint8_t *bda = link->parent()->get_remote_bda();
-    ESP_LOGCONFIG(TAG, "  BMS %u: ..:%02X:%02X variant %s%s", link->bus_address_, bda[4], bda[5],
-                  variant_str(link->variant_), link->configured_() ? "" : " (no MAC configured, disabled)");
+    ESP_LOGCONFIG(TAG, "  BMS %u: ..:%02X:%02X variant %s%s", link->bus_address_, (unsigned) ((link->mac_ >> 8) & 0xFF),
+                  (unsigned) (link->mac_ & 0xFF), variant_str(link->variant_),
+                  link->configured_() ? "" : " (no MAC configured, disabled)");
   }
 }
 
@@ -284,6 +305,8 @@ void JkBleGateway::loop() {
     this->last_health_ms_ = now;
     this->publish_health_(now);
   }
+
+  this->service_admin_(now);
 }
 
 void JkBleGateway::set_link_state_(JkBleLink *link, LinkState s, uint64_t now) {
@@ -346,6 +369,10 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
   }
   if (link->enable_at_ms_ != 0 && now >= link->enable_at_ms_ && cs == espbt::ClientState::IDLE) {
     link->enable_at_ms_ = 0;
+    // BLEClientBase::disconnect() clears the address of a client that was only DISCOVERED
+    // (ble_client_base.cpp:215-217); put the stored MAC back before the client may connect again
+    if (client->get_address() != link->mac_)
+      client->set_address(link->mac_);
     client->set_enabled(true);
   }
 
@@ -570,9 +597,17 @@ void JkBleGateway::handle_command_(JkBleLink *link, const std::string &payload) 
   jkgw::CommandMessage msg;
   const char *reason = jkgw::parse_command(payload.data(), payload.size(), msg);
   if (reason == nullptr) {
+    uint8_t key[jkgw::cfg::KEY_LEN];
+    bool key_set;
+    {
+      LockGuard guard(this->mutex_);
+      memcpy(key, this->key_, sizeof(key));
+      key_set = this->key_set_;
+    }
     jkgw::VerifyContext ctx;
-    ctx.key = this->key_;
-    ctx.key_len = this->key_len_;
+    // No key configured yet: verify_command refuses everything with "no_key"
+    ctx.key = key_set ? key : nullptr;
+    ctx.key_len = key_set ? sizeof(key) : 0;
     ctx.hmac = hmac_sha256;
     ctx.topic_address = link->bus_address_;
     ctx.link_configured = link->configured_();
@@ -586,6 +621,7 @@ void JkBleGateway::handle_command_(JkBleLink *link, const std::string &payload) 
       }
     }
     reason = jkgw::verify_command(msg, ctx);
+    jkgw::cfg::secure_zero(key, sizeof(key));
   }
   if (reason == nullptr && (link->write_pending_ || (link->in_flight_ && link->verify_due_ms_ != 0)))
     reason = "write_in_progress";
@@ -663,73 +699,6 @@ bool JkBleGateway::parse_device(const espbt::ESPBTDevice &device) {
 // ---------------------------------------------------------------------------------------------------------------
 // Web (read-only; runs in the httpd task)
 // ---------------------------------------------------------------------------------------------------------------
-
-namespace {
-// Streams a response in small chunks so no response is ever buffered whole in RAM (AsyncResponseStream would)
-class Chunker {
- public:
-  explicit Chunker(httpd_req_t *req) : req_(req) {}
-  void put(const char *s, size_t n) {
-    while (n) {
-      size_t k = std::min(n, sizeof(buf_) - len_);
-      memcpy(buf_ + len_, s, k);
-      len_ += k;
-      s += k;
-      n -= k;
-      if (len_ == sizeof(buf_))
-        flush();
-    }
-  }
-  void put(const char *s) { put(s, strlen(s)); }
-  void flush() {
-    if (len_ && ok_)
-      ok_ = httpd_resp_send_chunk(req_, buf_, len_) == ESP_OK;
-    len_ = 0;
-  }
-  void end() {
-    flush();
-    if (ok_)
-      httpd_resp_send_chunk(req_, nullptr, 0);
-  }
-
- private:
-  httpd_req_t *req_;
-  char buf_[512];
-  size_t len_{0};
-  bool ok_{true};
-};
-
-void send_static(httpd_req_t *req, const char *type, const char *body, size_t len) {
-  httpd_resp_set_type(req, type);
-  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
-  httpd_resp_send(req, body, len);
-}
-}  // namespace
-
-bool JkBleGateway::canHandle(AsyncWebServerRequest *request) const {
-  if (request->method() != HTTP_GET)
-    return false;  // no POST/PUT anywhere (CONTRACT_V2 §5)
-  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
-  auto u = request->url_to(url_buf);
-  return u == "/" || u == "/frames.json" || u == "/scan" || u == "/field_table.js" || u == "/gateway.js";
-}
-
-void JkBleGateway::handleRequest(AsyncWebServerRequest *request) {
-  httpd_req_t *req = *request;
-  char url_buf[AsyncWebServerRequest::URL_BUF_SIZE];
-  auto u = request->url_to(url_buf);
-  if (u == "/") {
-    send_static(req, "text/html", this->index_html_, this->index_len_);
-  } else if (u == "/gateway.js") {
-    send_static(req, "application/javascript", this->app_js_, this->app_len_);
-  } else if (u == "/field_table.js") {
-    send_static(req, "application/javascript", this->table_js_, this->table_len_);
-  } else if (u == "/frames.json") {
-    this->serve_frames_(request);
-  } else {
-    this->serve_scan_(request);
-  }
-}
 
 void JkBleGateway::serve_frames_(AsyncWebServerRequest *request) {
   httpd_req_t *req = *request;
