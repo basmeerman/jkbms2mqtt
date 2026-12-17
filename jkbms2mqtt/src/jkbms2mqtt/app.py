@@ -58,7 +58,7 @@ from jkbms2mqtt.bank_mqtt import BankPublisher, LiveTracker
 from jkbms2mqtt.ble_ingest import TOPIC_PREFIX as BLE_TOPIC_PREFIX
 from jkbms2mqtt.ble_ingest import topic_filters
 from jkbms2mqtt.ble_source import BleBridge
-from jkbms2mqtt.ble_writes import BleWriteManager
+from jkbms2mqtt.ble_writes import BleWriteManager, PendingJournal
 from jkbms2mqtt.bms_runner import BmsRunner
 from jkbms2mqtt.capacity import profile_for
 from jkbms2mqtt.catalog import Catalog, CatalogEvent
@@ -101,6 +101,8 @@ HA_CONFIG_DIR = Path("/homeassistant")
 DATA_DIR = Path("/data")
 # How often the Battery Bank dashboard checks for a settled catalog change.
 DASHBOARD_CHECK_S = 1.0
+# Bluetooth writes in flight, across MQTT sessions and restarts (ble_writes, item 6).
+BLE_PENDING_WRITES_FILE = "ble_pending_writes.json"
 
 
 def configure_logging(settings: Settings) -> None:
@@ -983,11 +985,14 @@ async def _run_ble_session(  # pragma: no cover - top-level glue
     pipelines: Pipelines,
     *,
     first: bool,
+    journal: PendingJournal,
 ) -> None:
     """One MQTT connection's lifetime with protocol bluetooth (CONTRACT_V2).
 
     Like passive listening, every pack is rebuilt per session so a reconnect
     re-announces everything; the gateway's frames arrive on the same broker.
+    ``journal`` outlives the session: a write it cut off is reported
+    UNKNOWN_OUTCOME by the next one.
     """
     async with _mqtt_client(settings) as mqtt, offline_on_exit(_retained_publish(mqtt)) as notice:
         await _announce_bridge(mqtt, settings)
@@ -1000,7 +1005,7 @@ async def _run_ble_session(  # pragma: no cover - top-level glue
             on_settings=pipelines.tracker.on_settings, start_offline=first,
         )
         writes = BleWriteManager(settings=settings, bridge=bridge, catalog=catalog,
-                                 publish=publish)
+                                 publish=publish, journal=journal)
         bridge.on_readback = writes.on_readback
         bridge.on_ack = writes.on_ack
         notice.bms_names = lambda: [bridge.bms_name(a) for a in bridge.addresses]
@@ -1010,6 +1015,8 @@ async def _run_ble_session(  # pragma: no cover - top-level glue
             await _clean_orphaned_discovery(mqtt, settings, bridge.addresses)
         await _learn_retained_counters(mqtt, catalog, pipelines)
         await bridge.start()
+        # Writes an earlier session left pending end UNKNOWN_OUTCOME now (item 6).
+        await writes.recover()
 
         for topic in topic_filters(settings.ble_gateway_id):
             await mqtt.subscribe(topic, qos=1)
@@ -1155,12 +1162,14 @@ async def _run_mode(  # pragma: no cover - top-level glue
             settings.ble_gateway_id,
         )
         sessions = 0
+        journal = PendingJournal(DATA_DIR / BLE_PENDING_WRITES_FILE)
 
         async def ble_session() -> None:
             nonlocal sessions
             sessions += 1
             await _run_ble_session(
-                settings, shutdown_event, catalog, pipelines, first=sessions == 1
+                settings, shutdown_event, catalog, pipelines, first=sessions == 1,
+                journal=journal,
             )
 
         await _run_with_backoff(ble_session, shutdown_event)

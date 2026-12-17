@@ -37,9 +37,12 @@ from jkbms2mqtt.ble_entities import (
     gateway_discovery_messages,
     gateway_health_payload,
     link_state_messages,
+    link_unknown_messages,
     new_fields,
+    read_time_message,
     state_messages,
     unknown_messages,
+    unsupported_messages,
 )
 from jkbms2mqtt.ble_ingest import (
     BleIngestError,
@@ -278,6 +281,8 @@ class BleBridge:
                 await self.publish(topic, none, 1, True)
             for topic, none in unknown_messages(pack.bms_name, [f.key for f in new_fields()]):
                 await self.publish(topic, none, 1, True)
+            for topic, none in link_unknown_messages(pack.bms_name):
+                await self.publish(topic, none, 1, True)
             if self.start_offline:
                 await self._set_online(pack, False)
 
@@ -393,6 +398,9 @@ class BleBridge:
             await self._retain(pack, topic, payload)
         for topic, payload, _ in state_messages(values, pack.bms_name, FRAME_DEVICE_INFO):
             await self._retain(pack, topic, payload)
+        for topic, payload in unsupported_messages(pack.bms_name, variant, pack.supported_commands):
+            await self._retain(pack, topic, payload)
+        await self._retain(pack, *read_time_message(pack.bms_name, FRAME_DEVICE_INFO, self.clock()))
         if self.on_readback is not None:
             await self.on_readback(pack.address, FRAME_DEVICE_INFO, values, now)
 
@@ -435,6 +443,7 @@ class BleBridge:
             await self._retain(pack, topic, payload)
         for topic, payload, _ in state_messages(values, pack.bms_name, FRAME_SETTINGS):
             await self._retain(pack, topic, payload)
+        await self._retain(pack, *read_time_message(pack.bms_name, FRAME_SETTINGS, self.clock()))
         if self.on_readback is not None:
             await self.on_readback(pack.address, FRAME_SETTINGS, values, now)
 

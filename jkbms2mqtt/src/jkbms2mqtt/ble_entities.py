@@ -11,7 +11,9 @@ of the pack:
 - BLE-only settings: a read-only twin at ``<bms_name>/control/<key>`` and, when
   the setting is writable over BLE, a ``…_control`` number / switch gated by
   its write tier, exactly like the RS485 settings (``mqtt.discovery_for_control``);
-- the BLE link of each pack (state, RSSI, reconnects) and the gateway's health on
+- the BLE link of each pack (state, RSSI, reconnects), when its settings and
+  device info were last read, the settings the bridge will not write to it
+  (``unsupported_settings``), and the gateway's health on
   the bridge device.
 
 All built from ``protocol.jk_ble.FIELDS``; nothing here decodes.
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Any, Final
 
 from jkbms2mqtt.entities import Component, control_name, control_object_id
@@ -32,7 +35,17 @@ from jkbms2mqtt.mqtt import (
     _gate_on_tier,
     bridge_device_info,
 )
-from jkbms2mqtt.protocol.jk_ble import FIELDS, BleField, Value, bms_clock_utc
+from jkbms2mqtt.protocol.jk_ble import (
+    FIELDS,
+    FRAME_DEVICE_INFO,
+    FRAME_SETTINGS,
+    BleField,
+    Value,
+    Variant,
+    bms_clock_utc,
+    command_supported,
+    writable_fields,
+)
 
 GATEWAY_STATUS_TOPIC: Final = "jkbms2mqtt/ble_gateway/status"
 GATEWAY_HEALTH_TOPIC: Final = "jkbms2mqtt/ble_gateway/health"
@@ -106,11 +119,33 @@ def _control(f: BleField, bms_name: str, prefix: str) -> DiscoveryMessage:
     return DiscoveryMessage(_discovery_topic(prefix, component, bms_name, object_id), payload)
 
 
+# When the bridge last received a settings / device-info frame of the pack: the
+# age of every setting read back from that frame (a retained setting is only
+# republished when it changes, so its own state says nothing about the read).
+READ_TIME_KEYS: Final[dict[int, str]] = {
+    FRAME_SETTINGS: "settings_last_read",
+    FRAME_DEVICE_INFO: "device_info_last_read",
+}
+# Writable settings the bridge refuses for this pack (OWNER_DECISIONS_V3
+# "Owner decisions 2026-12-17"): commands absent from the BMS's
+# supported-commands bitmask, or every setting of a JK02_24S pack (no write
+# table ported). State = how many; attributes ``keys`` + ``reason``.
+UNSUPPORTED_KEY: Final = "unsupported_settings"
+NOT_SUPPORTED_REASON: Final = "Not supported by this BMS"
+LAYOUT_READ_ONLY_REASON: Final = "Read-only: writes are not supported for the JK02_24S frame layout"
+
 _LINK_ENTITIES: Final = (
     ("ble_link", "BLE link", None, None, None),
     ("ble_rssi", "BLE RSSI", "signal_strength", "dBm", "measurement"),
     ("ble_reconnects", "BLE reconnects", None, None, "total_increasing"),
+    (READ_TIME_KEYS[FRAME_SETTINGS], "Settings last read", "timestamp", None, None),
+    (READ_TIME_KEYS[FRAME_DEVICE_INFO], "Device info last read", "timestamp", None, None),
+    (UNSUPPORTED_KEY, "Unsupported settings", None, None, None),
 )
+
+
+def unsupported_attributes_topic(bms_name: str) -> str:
+    return f"{bms_name}/{UNSUPPORTED_KEY}/attributes"
 
 
 def ble_discovery_messages(bms_name: str, *, discovery_prefix: str) -> list[DiscoveryMessage]:
@@ -133,9 +168,45 @@ def ble_discovery_messages(bms_name: str, *, discovery_prefix: str) -> list[Disc
                            ("state_class", state_class)):
             if value is not None:
                 payload[key] = value
+        if object_id == UNSUPPORTED_KEY:
+            payload["json_attributes_topic"] = unsupported_attributes_topic(bms_name)
         out.append(DiscoveryMessage(
             _discovery_topic(discovery_prefix, Component.SENSOR, bms_name, object_id), payload))
     return out
+
+
+def read_time_message(bms_name: str, frame_type: int, when: datetime) -> tuple[str, str]:
+    """``(topic, payload)``: the bridge received a settings / device-info frame at ``when``."""
+    return f"{bms_name}/{READ_TIME_KEYS[frame_type]}", when.isoformat(timespec="seconds")
+
+
+def unsupported_messages(
+    bms_name: str, variant: Variant, supported_commands: str | None
+) -> list[tuple[str, str]]:
+    """The writable settings the bridge refuses for this pack, and why.
+
+    Mirrors the gate of ``ble_writes``: JK02_24S -> every setting; JK02_32S -> the
+    settings whose command the BMS does not list (``jk_ble.command_supported``).
+    """
+    if variant is not Variant.JK02_32S:
+        keys = [f.key for f in writable_fields()]
+        reason = LAYOUT_READ_ONLY_REASON
+    else:
+        keys = [f.key for f in writable_fields()
+                if f.write is not None and not command_supported(supported_commands, f.write.command)]
+        reason = NOT_SUPPORTED_REASON
+    attributes = json.dumps({"keys": keys, "reason": reason}, separators=(",", ":"))
+    return [(f"{bms_name}/{UNSUPPORTED_KEY}", str(len(keys))),
+            (unsupported_attributes_topic(bms_name), attributes)]
+
+
+def link_unknown_messages(bms_name: str) -> list[tuple[str, str]]:
+    """Retained unknown for the read times and the unsupported list (until a frame)."""
+    return [
+        *((f"{bms_name}/{key}", "None") for key in READ_TIME_KEYS.values()),
+        (f"{bms_name}/{UNSUPPORTED_KEY}", "None"),
+        (unsupported_attributes_topic(bms_name), "{}"),
+    ]
 
 
 _GATEWAY_SENSORS: Final = (
