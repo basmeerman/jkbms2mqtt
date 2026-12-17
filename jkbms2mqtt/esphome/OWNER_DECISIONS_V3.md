@@ -106,3 +106,14 @@ ESPHome documentation indicates `max_connections` supports **1–9 slots**, defa
 **WP6: Verification:** E2E automated tests, 24h/7d six-link soak, CAN/RS485 unaffected, security negative tests and rollback. PR remains draft until evidenced.
 
 **Acceptance:** one mutually exclusive bridge protocol at a time; all supported fields and permitted controls of that protocol; six permanent connections on one WROOM as test target; improved serial/TCP RS485 register coverage; stable HA entities/history; unchanged Victron native control.
+
+## Owner decisions 2026-12-17
+
+Appended; recorded on branch `ble/wp5-dashboard`. Implementation status: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) "Update 2026-12-17".
+
+1. **Tiers of the 16 BLE-only settings — approved as proposed.** basic: RCV time, RFV time, Re-Bulk SoC, charging float mode, display always on, smart sleep delay. safety: heating, heating start/stop temperature, disable temperature sensors, discharge precharge time, discharge UTP / UTPR, discharge OCP II / III, DRY contact alarm intermittent. Read-only (never written, command denied): communication protocols, multiplexed port mode, emergency, GPS locks.
+2. **Supported-commands bitmask stays a hard gate.** A write whose command the BMS does not list is refused; the setting shows read-only with the reason "Not supported by this BMS".
+3. **JK02_24S layout stays read-only** (no write table ported); documented, not changed.
+4. **Write audit is not persisted in the store** (MQTT `write_audit` / `write_result` + log only).
+5. **Protocol switch:** BLE-only retained states are *not* cleared from the broker. With `install_dashboard` on, the Battery Bank dashboard is regenerated for the active protocol's capabilities: fields the protocol does not read are not shown (never as 0).
+6. **Lost pending write:** a BLE write pending when an MQTT broker reconnect or a bridge restart ends its session finishes with an explicit `UNKNOWN_OUTCOME` (published like any outcome, audit entry, write lock until a fresh settings read) — never silently dropped.

@@ -7,6 +7,30 @@
 Legend: **[V]** verified fact (command output or code read in this assessment) ·
 **[A]** assumption · **[HW]** needs hardware evidence that does not exist yet.
 
+## Update 2026-12-17 — owner decisions + WP5 dashboard (branch `ble/wp5-dashboard`, not pushed)
+
+Owner decisions of 2026-12-17 are recorded in [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) "Owner decisions 2026-12-17". Status per decision; **nothing is hardware-verified [HW]**.
+
+| # | Decision | Implementation | Evidence |
+|---|---|---|---|
+| 1 | Tiers of the 16 BLE-only settings as proposed; comm protocols / port mode / emergency / GPS locks read-only | Code already matched; `Write.tier_source` `proposed` -> `owner`, matrix regenerated | `test_jk_ble.py::test_ble_only_setting_tiers_match_the_owner_decision` [V] |
+| 2 | Refuse commands absent from the supported-commands bitmask; UI read-only "Not supported by this BMS" | Gate unchanged (`ble_writes._gate`); new per-pack `sensor.<bms>_unsupported_settings` (count, attributes `keys` + `reason`); setting rows read it (`support_entity`) | `test_ble_wp5.py`, `tests/frontend/ble-wp5.test.mjs` [V]; HA registry dump in local E2E [V] |
+| 3 | JK02_24S read-only | Unchanged (writes refused); the same sensor lists every setting with reason "Read-only: writes are not supported for the JK02_24S frame layout" | `test_ble_wp5.py::test_24s_pack_lists_every_setting_as_read_only` [V] |
+| 4 | Write audit not persisted in the store | Unchanged (MQTT + log). Note: item 6 keeps a separate tiny journal of *in-flight* writes only (`/data/ble_pending_writes.json`, emptied on each outcome) | docstring `ble_writes.py` |
+| 5 | Protocol switch: keep BLE retained states; regenerate dashboard for the protocol | `dashboard_bbc` takes `protocol`; `DashboardSync.protocol = settings.protocol`; the add-on's start-up sync rewrites the file when the protocol changed (`.prev` kept). serial/tcp output byte-identical to before; bluetooth = superset (every RS485 field has a BLE source) | `test_dashboard_ble.py::test_protocol_switch_regenerates_the_dashboard`, committed `dashboards/out/*.yaml`, `check_entities.py` both variants [V] |
+| 6 | Pending write lost by broker reconnect / bridge restart -> explicit UNKNOWN_OUTCOME | `PendingJournal` (entry before the command is published, removed after the outcome is out); shared by all sessions of a run and backed by a file for restarts; `BleWriteManager.recover()` at each session start publishes `write_result` + `write_audit` UNKNOWN_OUTCOME and blocks the pack until a fresh read of the setting's frame type | `test_ble_wp5.py` (reconnect, restart from file, device-info setting, unknown pack/param, unreadable file) [V] |
+
+WP5 dashboard (protocol `bluetooth` only; serial/tcp unchanged):
+
+- **Pack tab:** new `custom:bbc-charge-card` under the pack card with three separate kinds — actual state (charge status, balancer status, balancing current, Balance switch), *measured* time in charge status, and setpoints RCV / RFV / SoC 100 % / RCV time / RFV time as read back, each with "read Ns ago" from the new `settings_last_read` / `device_info_last_read` sensors. History card gains a "Charge and balancer status" state timeline.
+- **Settings / diagnostics:** every BLE-only setting in its existing group (tier from the catalog; read-only rows with reason), BLE-only diagnostics in Diagnostics / Nameplate plus new groups Protection countdowns, Communication, Bluetooth link. No duplicates (raw enum ids replaced by their text twins; charge-card fields not repeated). JK app labels of BLE-only settings: none verified -> "BMS label not verified".
+- **Bank tab:** compact per-pack charge-status tiles (linked to the pack tab).
+- **Capacity tab:** O12 "Charge timeline (all packs)" — native history graphs in one column (aligned time axes), one window selector: charge status (state timeline), time in charge status, SoC, remaining Ah, pack voltage, lowest / highest cell voltage. Placed on Capacity because it compares all packs (one instance instead of six copies on pack tabs).
+- Legends list the charge / timeline definitions only where shown; colours unchanged. `base.js` now counts each entity id once (cards no longer re-render on unrelated updates).
+- Local E2E (127.0.0.1 only: mosquitto, HA 2026.2.3, bridge on `bluetooth`, fake gateway publishing the syssi fixture frames for addresses 0,2,3,4,5,6): every BLE entity id the dashboard references exists in the HA entity registry; screenshots light/dark at 1440 and 390 px. The only registry misses are the unverified packed-bit twins, as on serial (hidden unless `debug_unverified_fields`).
+
+Open: JK app labels for the BLE-only settings need a primary source (screenshot) before they can replace "BMS label not verified"; `charge_status_elapsed_s` unit still unverified on hardware; BLE label "Heating" (setting) and the RS485 live "Heating" would share an entity id only with `debug_unverified_fields` on; frontend module version is still 3.2.1 (cache-busting needs a version bump at release).
+
 ## Update 2026-12-16 — bridge side of BLE (branch `ble/bridge`, not pushed)
 
 Implemented per [CONTRACT_V2.md](CONTRACT_V2.md); **nothing is hardware-verified [HW]**.
@@ -18,10 +42,8 @@ Implemented per [CONTRACT_V2.md](CONTRACT_V2.md); **nothing is hardware-verified
 | WP3 | v2 ingest: strict validation, seq/boot ordering, stale by gateway clock, one frame = one sample, same topics / unique ids, missing fields unknown, settings readback, identity, link/health diagnostics | `ble_ingest.py`, `ble_source.py`, `ble_entities.py`, `app.py` | `test_ble_ingest.py`, `test_ble_source.py`, `test_ble_entities.py` |
 | WP4 | Signed writes: tier gate, key, JK02_32S only, one pending per pack, fresh readback, supported-command bitmask, ack, read-after-write -> VERIFIED/FAILED/UNKNOWN_OUTCOME, drift block, audit | `ble_writes.py`, `write_executor.py` (shared gate) | `test_ble_writes.py`; HMAC vectors in [CONTRACT_V2_TEST_VECTORS.md](CONTRACT_V2_TEST_VECTORS.md) (checked with openssl) |
 
-Open: tiers of BLE-only settings are *proposed* (see matrix); probe 3/5 order vs RS485 spec;
-`charge_status_elapsed_s` unit; JK02_24S write table not ported (writes refused); audit is MQTT +
-log only (not persisted in the store); BLE-only retained states remain on the broker after
-switching back to serial/tcp; dashboard (WP5) not yet extended.
+Open (as of 2026-12-16; tiers, 24S, audit, retained states and WP5 settled on 2026-12-17, see above):
+probe 3/5 order vs RS485 spec; `charge_status_elapsed_s` unit.
 
 ## 0. Repository and branch state
 
