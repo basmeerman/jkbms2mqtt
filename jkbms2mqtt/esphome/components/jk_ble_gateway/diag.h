@@ -27,6 +27,8 @@ enum Event : uint8_t {
   EV_GATT_DISC = 11,     // arg = address << 12 | disconnect reason (esp_gatt_conn_reason_t)
   EV_GATT_SEARCH = 12,   // arg = address << 12 | 1 found / 0 characteristic missing
   EV_NOTIFY_REG = 13,    // arg = address << 12 | register_for_notify status
+  EV_CONN_INT = 14,      // arg = address << 12 | connection interval (units of 1.25 ms) at connect / update
+  EV_ENABLE_WAIT = 15,   // arg = address: enable postponed, another link is still connecting
 };
 
 static constexpr uint32_t MAGIC = 0x4A4B4447;  // "JKDG"

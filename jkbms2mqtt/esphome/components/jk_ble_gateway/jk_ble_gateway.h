@@ -26,7 +26,7 @@ namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.5";
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.6";
 
 class JkBleGateway;
 
@@ -201,6 +201,7 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   void serve_frames_(AsyncWebServerRequest *request);
   void serve_scan_(AsyncWebServerRequest *request);
   void serve_diag_(AsyncWebServerRequest *request);
+  bool other_link_connecting_(const JkBleLink *self) const;
 
   // Setup / admin web app (web_admin.cpp; httpd task)
   void apply_settings_();

@@ -45,6 +45,15 @@ static constexpr uint32_t WRITE_WAIT_MS = 1500;
 static constexpr uint32_t CELL_KICK_MS = 10000;
 static constexpr uint32_t RSSI_INTERVAL_MS = 30000;
 static constexpr int RSSI_REPUBLISH_DB = 5;
+// Preferred connection parameters, set per link right before it may connect. Bluedroid's default is 12.5-50 ms
+// (btm_ble_api.h:161-169); six links at that interval plus scanning made the S3 controller refuse the sixth
+// connection on hardware. 50-100 ms carries one 300-byte frame per second easily; supervision timeout 6 s.
+// Units: interval 1.25 ms, timeout 10 ms (esp_gap_ble_api.h esp_ble_gap_set_prefer_conn_params).
+static constexpr uint16_t CONN_MIN_INT = 40;   // 50 ms
+static constexpr uint16_t CONN_MAX_INT = 80;   // 100 ms
+static constexpr uint16_t CONN_TIMEOUT = 600;  // 6 s
+// While another link is still connecting, a link waiting to be enabled is postponed by this much
+static constexpr uint32_t ENABLE_RETRY_MS = 1000;
 static constexpr uint32_t FIRST_ENABLE_MS = 2000;
 static constexpr uint32_t ENABLE_STAGGER_MS = 3000;
 
@@ -96,6 +105,11 @@ void JkBleLink::reset_connection_state_() {
 void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
                                     esp_ble_gattc_cb_param_t *param) {
   switch (event) {
+    case ESP_GATTC_CONNECT_EVT:
+      if (memcmp(param->connect.remote_bda, this->parent()->get_remote_bda(), 6) == 0)
+        diag::event(diag::EV_CONN_INT,
+                    static_cast<uint16_t>(this->bus_address_ << 12 | (param->connect.conn_params.interval & 0xFFF)));
+      break;
     case ESP_GATTC_OPEN_EVT:
       diag::event(diag::EV_GATT_OPEN, static_cast<uint16_t>(this->bus_address_ << 12 | (param->open.status & 0xFFF)));
       if (param->open.status != ESP_GATT_OK) {
@@ -167,6 +181,13 @@ void JkBleLink::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t ga
 }
 
 void JkBleLink::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+  if (event == ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT) {
+    if (memcmp(param->update_conn_params.bda, this->parent()->get_remote_bda(), 6) == 0 &&
+        param->update_conn_params.status == ESP_BT_STATUS_SUCCESS)
+      diag::event(diag::EV_CONN_INT,
+                  static_cast<uint16_t>(this->bus_address_ << 12 | (param->update_conn_params.conn_int & 0xFFF)));
+    return;
+  }
   if (event != ESP_GAP_BLE_READ_RSSI_COMPLETE_EVT)
     return;
   if (memcmp(param->read_rssi_cmpl.remote_addr, this->parent()->get_remote_bda(), 6) != 0)
@@ -350,6 +371,18 @@ void JkBleGateway::loop() {
   this->service_admin_(now);
 }
 
+bool JkBleGateway::other_link_connecting_(const JkBleLink *self) const {
+  for (auto *other : this->links_) {
+    if (other == self || other->store_ == nullptr || !other->configured_())
+      continue;
+    const espbt::ClientState cs = other->parent()->state();
+    if (cs == espbt::ClientState::DISCOVERED || cs == espbt::ClientState::CONNECTING ||
+        cs == espbt::ClientState::CONNECTED || (cs == espbt::ClientState::ESTABLISHED && !other->ready_()))
+      return true;
+  }
+  return false;
+}
+
 void JkBleGateway::set_link_state_(JkBleLink *link, LinkState s, uint64_t now) {
   if (link->state_ == s)
     return;
@@ -411,11 +444,21 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
     }
   }
   if (link->enable_at_ms_ != 0 && now >= link->enable_at_ms_ && cs == espbt::ClientState::IDLE) {
+    // One connection attempt at a time: wait while another link is still being set up
+    if (this->other_link_connecting_(link)) {
+      link->enable_at_ms_ = now + ENABLE_RETRY_MS;
+      diag::event(diag::EV_ENABLE_WAIT, link->bus_address_);
+      return;
+    }
     link->enable_at_ms_ = 0;
     // BLEClientBase::disconnect() clears the address of a client that was only DISCOVERED
     // (ble_client_base.cpp:215-217); put the stored MAC back before the client may connect again
     if (client->get_address() != link->mac_)
       client->set_address(link->mac_);
+    esp_err_t perr = esp_ble_gap_set_prefer_conn_params(client->get_remote_bda(), CONN_MIN_INT, CONN_MAX_INT, 0,
+                                                        CONN_TIMEOUT);
+    if (perr != ESP_OK)
+      ESP_LOGW(TAG, "[%u] set_prefer_conn_params failed: %d", link->bus_address_, perr);
     diag::event(diag::EV_LINK_ENABLE, link->bus_address_);
     client->set_enabled(true);
   }
