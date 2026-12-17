@@ -1,56 +1,87 @@
 # JK BLE gateway: setup, operation, rollback
 
 Firmware: `jk-ble-gateway-s3-eth.yaml` + `components/jk_ble_gateway` (contract: [CONTRACT_V2.md](CONTRACT_V2.md)).
-Hardware: Waveshare ESP32-S3-ETH with PoE (SKU 28771). Toolchain the build was verified with: **ESPHome 2026.11.3**
+Hardware: Waveshare ESP32-S3-ETH with PoE (SKU 28771): ESP32-S3R8, 8 MB PSRAM, 16 MB flash (W25Q128)
+(https://docs.waveshare.com/ESP32-S3-ETH). BLE range note: the board selects the ceramic or the IPEX antenna with a
+0 Ω resistor; with the gateway in a metal cabinet, an external antenna on IPEX (resistor moved) helps. Toolchain the build was verified with: **ESPHome 2026.11.3**
 (ESP-IDF 5.5.6). Use that version; newer ones may work but were not compiled.
 
 What it does: holds up to six BLE links to JK BMS (one per bus address), publishes each checksum-valid raw frame
 to MQTT (`jkbms2mqtt/ble/v2/<gateway_id>/<address>/frame`), executes only HMAC-signed write commands from the
-bridge, and serves a read-only status page. It decodes nothing itself and has no Home Assistant entities.
+bridge, and serves a read-only status page plus a setup/admin page. It decodes nothing itself and has no Home
+Assistant entities.
 
-## 1. Secrets
+**One generic firmware.** The YAML contains no MAC, broker, password or key and needs no `secrets.yaml`. You flash
+it once over USB; everything else is set in the browser and stored in the gateway's NVS (flash).
 
-```sh
-cd jkbms2mqtt/esphome
-cp secrets.example.yaml secrets.yaml     # secrets.yaml is git-ignored
-openssl rand -hex 32                     # -> ble_command_key
-```
-
-Fill in `secrets.yaml`: broker host, MQTT user/password, `ota_password`, `ble_command_key`. Put the **same**
-`ble_command_key` into the jkbms2mqtt add-on option for BLE commands. Never paste the key into MQTT, HA or logs.
-An all-zero key is refused at build time.
-
-## 2. First flash (USB)
+## 1. Build and first flash (USB)
 
 1. Install the pinned ESPHome: `python3 -m venv ~/esphome-2026.11.3 && ~/esphome-2026.11.3/bin/pip install esphome==2026.11.3`.
-2. Leave all `bmsN_mac` substitutions at `00:00:00:00:00:00` for the first flash (links stay disabled, nothing
-   connects to a BMS, the page and `/scan` work).
-3. Connect the board's USB-C port, then `esphome run jk-ble-gateway-s3-eth.yaml` and pick the serial port.
-   If the port does not show up, hold BOOT while plugging in (ESP32-S3 download mode).
-4. Plug in Ethernet (PoE or USB power). The gateway gets its address by DHCP; find it in the router's lease
-   list (mDNS is off on purpose).
+2. Connect the board's USB-C port (native USB of the ESP32-S3, GPIO19/20; no UART bridge chip), then from
+   `jkbms2mqtt/esphome`: `esphome run jk-ble-gateway-s3-eth.yaml` and pick the serial port. If the port does not
+   show up or flashing fails, enter download mode: hold BOOT, press and release RESET, then release BOOT
+   (https://docs.waveshare.com/ESP32-S3-ETH/FAQ), and run the command again.
+   (`esphome compile` alone produces `.esphome/build/jk-ble-gateway/build/firmware.factory.bin` for
+   `esptool.py write_flash 0x0 firmware.factory.bin`, and `firmware.ota.bin` for later browser updates.)
+3. Plug in Ethernet (PoE or USB power). The gateway gets its address by DHCP and announces itself by mDNS as
+   `jk-ble-gateway.local` (after setup: `<gateway_id>.local`). If mDNS does not resolve on your network, use the
+   address from the router's lease list.
 
-## 3. Fill in the MACs
+## 2. First boot: setup mode
 
-1. Open `http://<gateway-ip>/`, expand "Nearby JK devices", press "Refresh list". The list shows advertising JK
-   devices (service 0xFFE0 or manufacturer id 0x0B65): name, full MAC, RSSI, last seen. A BMS that is connected
-   to the JK app (or to another gateway) does not advertise: close the app first.
-2. Match each BMS to its bus address (the name usually contains the serial; check the app if unsure) and set
-   `bms0_mac`, `bms2_mac` ... `bms6_mac` in the YAML substitutions.
-3. Optional: `bms_variant` (`auto` reads the software version from the device-info frame: major >= 11 means the
-   32-cell layout, like syssi `jk02_protocol_version_for_software()`), `frame_interval_s`, `ntp_server`,
-   `web_username`/`web_password` (both empty = no page auth).
-4. Flash again (OTA, next section). Links are enabled one after the other (2 s, then every 3 s), so the BMS beep
-   once each, not all at the same moment.
+1. Open `http://jk-ble-gateway.local/` (or `http://<gateway-ip>/`). Without settings it redirects to `/setup`.
+2. **Step 1, set the admin password immediately** (at least 10 characters). Until it is set, anyone on the same
+   network who opens the page first could set it (the "first-boot window"). The gateway stores only a salted
+   PBKDF2-SHA256 hash.
+3. **Step 2, settings** (you are logged in now):
+   - MQTT broker host or IP, port, username, password.
+   - Gateway id (`a-z 0-9 -`, default `jk-ble-gateway`): the MQTT topic level, the MQTT client id and the mDNS name.
+     The same value goes into the add-on option `bluetooth.gateway_id`.
+   - BMS links: one row per JK bus address (default 0, 2, 3, 4, 5, 6; up to 6 rows, addresses 0-15). Pick each BMS
+     from the scan list (name, MAC, RSSI; "Refresh scan list") or type its MAC. An empty MAC keeps that link off. A
+     BMS connected to the JK app (or to another gateway) does not advertise: close the app first. Cell layout:
+     `auto` (from the software version in the device-info frame: major >= 11 means 32 cells, like syssi
+     `jk02_protocol_version_for_software()`), or force `24S` / `32S`.
+   - Cell-info interval (s, default 5) and, optionally, "The table page needs a login too".
+4. **Command key:** press "Generate new key". The gateway creates 32 bytes with its hardware RNG and shows them
+   **once**: copy the 64 hex characters into the add-on option `bluetooth.command_key` (type password). Afterwards
+   the page only shows the fingerprint (first 8 hex characters of SHA-256 over the key bytes) so you can compare it
+   with the add-on. Alternatively paste an existing key. Without a key the gateway refuses every command (`no_key`).
+5. "Save settings", then "Reboot to apply". MQTT connects and the links are enabled one after the other (2 s, then
+   every 3 s), so the BMS beep once each, not all at the same moment.
 
-## 4. Updates (OTA)
+## 3. Later changes: `http://<gateway_id>.local/admin`
 
-`esphome run jk-ble-gateway-s3-eth.yaml --device <gateway-ip>` (uses `ota_password`). A reflash reconnects all
-links, so every BMS beeps once.
+Log in with the admin password. Change any setting (an empty MQTT password field keeps the stored one), rotate the
+command key (active immediately; update the add-on right away, or writes are refused with `bad_hmac`), change the
+admin password (logs out other sessions), reboot, factory-reset, or update the firmware. Settings take effect after
+a reboot. If you change the gateway id, change `bluetooth.gateway_id` in the add-on too.
+
+Wrong passwords are rate-limited (from the 3rd failure: 1 s, 2 s, 4 s ... up to 5 min lock). Sessions end after
+15 min without use (12 h at most) and on every reboot.
+
+The admin page only answers when opened by IP address or as `<gateway_id>.local` / `jk-ble-gateway.local` (also
+without `.local`): other host names get "421", a defence against DNS rebinding.
+
+**Factory reset** (gateway settings only: admin password, MQTT, MACs, key; nothing on the BMS): on the admin page
+(type `RESET`), or physically by holding the BOOT button for 10 s **while the gateway runs** (holding BOOT while
+powering up enters the ROM download mode instead). The gateway reboots into setup mode. A lost admin password can
+only be recovered this way (or by erasing the flash over USB: `esptool.py erase_flash`, then reflash).
+
+## 4. Firmware updates
+
+- Browser: `/admin` -> "Firmware update" -> choose `firmware.ota.bin` from the ESPHome build output -> "Upload".
+  Needs the admin session. The gateway writes the image into the inactive OTA slot, checks it (`esp_ota_end`:
+  image header, chip, SHA-256), switches the boot slot and reboots. The settings in NVS are kept.
+- USB: `esphome run jk-ble-gateway-s3-eth.yaml` (serial) or `esptool.py write_flash 0x0 firmware.factory.bin`.
+  Flashing does not erase NVS, so the settings survive.
+- There is no ESPHome native OTA (`esphome run --device <ip>`): its password would have to be stored in plaintext.
+
+A reflash reconnects all links, so every BMS beeps once.
 
 ## 5. The web page
 
-`http://<gateway-ip>/` (read-only, GET only, no controls):
+`http://<gateway_id>.local/` (read-only, no controls; needs the admin login only if you ticked that option):
 
 - Columns = configured BMS; header rows: bus address, MAC suffix, link state (+RSSI), frame age
   `cell/settings/device` and the cell layout in use.
@@ -62,7 +93,7 @@ links, so every BMS beeps once.
 - `GET /frames.json`: last frame of each type per BMS as hex, with `age_ms` and link state. Device-info frames
   have the device password (bytes 62-77), passcode (97-101) and settings password (118-133) **zeroed** before they
   are stored, so they never reach MQTT or the page.
-- `GET /scan`: the nearby-device list as JSON.
+- `GET /scan`: the nearby-device list as JSON (also used by the setup page).
 
 ## 6. Reading health
 
@@ -94,13 +125,32 @@ lives in RAM.
 ## 7. Rollback
 
 - Bridge side: the add-on keeps working with its RS485 source; switch the BMS source back (no ESP needed).
-- Firmware: reflash the previous `firmware.ota.bin` via OTA, or over USB
-  (`esphome run <old yaml>` / `esptool.py write_flash 0x0 firmware.factory.bin`).
-- Free the BMS for the JK app: power the gateway off (or set that `bmsN_mac` to `00:00:00:00:00:00` and OTA).
+- Firmware: upload the previous `firmware.ota.bin` on `/admin`, or over USB
+  (`esptool.py write_flash 0x0 firmware.factory.bin`). Firmware before 1.1.0 (MACs and key in YAML) ignores the
+  NVS settings; going back to it needs its old `secrets.yaml`.
+- Free the BMS for the JK app: power the gateway off (or clear that link's MAC on `/admin` and reboot).
   A JK BMS accepts only one BLE central; while the gateway holds the link, the app cannot connect.
 
 ## 8. Not verified on hardware yet
 
-See the list in the gateway PR / report: W5500 pins on the owner's board revision, six concurrent links on
-this S3, RSSI reporting, runtime heap figures, active scanning alongside six links, auth prompt behaviour,
-whether V15.41 firmware accepts writes without the settings password.
+See the list in the gateway PR / report: W5500 pins on the owner's board (the pin mapping itself is checked against
+the Waveshare pinout and schematic), six concurrent links on
+this S3, RSSI reporting, runtime heap figures, active scanning alongside six links, whether V15.41 firmware accepts
+writes without the settings password. Setup/admin app (compile- and host-tested only): BOOT button on GPIO0, mDNS
+rename to the gateway id, login duration (PBKDF2 10 000 iterations on the S3), httpd stack headroom while saving to
+NVS (shown as `httpd_stack_free` on `/admin`), browser upload of a ~1.1 MB image.
+
+## 9. Security notes
+
+- **First-boot window:** until the admin password is set, the first person to open `/setup` sets it. Set it right
+  after the first boot, on a network you trust.
+- **NVS is not encrypted.** Anyone with physical access to the board (USB, or the flash chip) can read the MQTT
+  password and the command key, and can replace the admin hash. Flash encryption is not enabled in this firmware.
+  The admin password itself is stored only as salted PBKDF2-SHA256 hash.
+- Secrets are never returned after they are set (`/api/config` shows "set" / the key fingerprint), never logged and
+  never published to MQTT. The full key is shown exactly once, in the response to "Generate new key".
+- The admin app uses a session cookie (`HttpOnly`, `SameSite=Strict`) plus a CSRF token header, checks
+  `Origin`/`Referer` and the `Host` header, and runs over plain HTTP on the LAN: anyone who can sniff the LAN can
+  see the password at login. Keep the gateway on a trusted network segment.
+- The web app cannot write BMS settings. BMS writes only happen through HMAC-signed commands from the bridge
+  (CONTRACT_V2 §4).
