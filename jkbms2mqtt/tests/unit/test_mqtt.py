@@ -21,6 +21,7 @@ from jkbms2mqtt.mqtt import (
     _format,
     bridge_discovery_messages,
     build_discovery_messages,
+    default_entity_id,
     discovery_for_control,
     discovery_for_packed_bit,
     discovery_for_packed_bit_control,
@@ -573,7 +574,38 @@ class TestDiscoveryPayloads:
         msg = discovery_for_read_only(e, "BMS_1", discovery_prefix="homeassistant")
         topic, payload_bytes = render(msg)
         assert topic == msg.topic
-        assert json.loads(payload_bytes) == msg.payload
+        assert msg.payload is not None
+        assert json.loads(payload_bytes) == {
+            **msg.payload, "default_entity_id": "sensor.bms_1_state_of_charge"}
+
+
+class TestDefaultEntityId:
+    """``render`` names each entity without the device's area (live 2026-12-18)."""
+
+    def test_pack_entity_gets_device_and_name_slug(self) -> None:
+        payload = {"name": "Charge status text", "device": {"name": "BMS_0"}}
+        assert default_entity_id("homeassistant/sensor/BMS_0_device_x/config", payload) == (
+            "sensor.bms_0_charge_status_text")
+
+    def test_component_comes_from_the_topic(self) -> None:
+        payload = {"name": "BLE gateway jk-ble-gateway-2", "device": {"name": "jkbms2mqtt"}}
+        assert default_entity_id("homeassistant/binary_sensor/x/config", payload) == (
+            "binary_sensor.jkbms2mqtt_ble_gateway_jk_ble_gateway_2")
+
+    def test_explicit_default_entity_id_is_kept(self) -> None:
+        payload = {"name": "x", "device": {"name": "jkbms2mqtt"},
+                   "default_entity_id": "sensor.jkbms2mqtt_pack_x"}
+        assert default_entity_id("homeassistant/sensor/x/config", payload) is None
+        _, raw = render(DiscoveryMessage("homeassistant/sensor/x/config", payload))
+        assert json.loads(raw)["default_entity_id"] == "sensor.jkbms2mqtt_pack_x"
+
+    def test_nothing_to_derive_without_device_or_names(self) -> None:
+        topic = "homeassistant/sensor/x/config"
+        assert default_entity_id(topic, {"name": "x"}) is None
+        assert default_entity_id(topic, {"name": "x", "device": {"identifiers": ["a"]}}) is None
+        assert default_entity_id(topic, {"name": None, "device": {"name": "BMS_0"}}) is None
+        _, raw = render(DiscoveryMessage(topic, {"name": "x"}))
+        assert json.loads(raw) == {"name": "x"}
 
 
 class TestOrphanRemovals:

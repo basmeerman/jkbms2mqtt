@@ -46,6 +46,7 @@ from jkbms2mqtt.entities import (
     expand_cell_entities,
     writable_component,
 )
+from jkbms2mqtt.entity_ids import ha_slugify
 from jkbms2mqtt.protocol.jk_modbus import MAX_CELLS, JkRealtime, JkStaticInfo
 from jkbms2mqtt.protocol.jk_settings import (
     Encoding,
@@ -231,8 +232,9 @@ def _base_payload(
     and ``name`` — the documented convention
     (https://developers.home-assistant.io/docs/core/entity/#entity-naming),
     and HA core warns that "in most cases, entities should not set entity_id".
-    ``object_id`` was removed from MQTT discovery in HA 2026.4; its successor
-    ``default_entity_id`` is an override this bridge deliberately does not use.
+    ``object_id`` was removed from MQTT discovery in HA 2026.4. Its successor
+    ``default_entity_id`` is added by ``render()`` with exactly that derived id,
+    so the device's area never ends up in front of a new entity's id.
     """
     payload: dict[str, Any] = {
         "name": name.rstrip("."),
@@ -751,8 +753,36 @@ def _format(value: object, decimals: int | None = None) -> str:
     return str(value)
 
 
+def default_entity_id(topic: str, payload: dict[str, Any]) -> str | None:
+    """The entity id HA derives from device name and ``name``, without an area.
+
+    Since Home Assistant puts the device's *area* in front of the id of an entity it
+    registers for the first time (``sensor.<area>_bms_0_...``), every entity that appears
+    after its device was given an area got an id the dashboard cannot find (live,
+    2026-12-18: 475 BLE entities). Passing the area-free id as ``default_entity_id`` (read
+    by HA's MQTT ``_init_entity_registry`` since 2025.10, see ``usage_entities``) keeps the
+    documented ``<domain>.<device name>_<entity name>`` form. HA uses it only when it first
+    registers an entity, so ids that already exist never change. ``None`` when the payload
+    has no device name or no entity name (nothing to derive), or already sets one.
+    """
+    if "default_entity_id" in payload:
+        return None
+    device, name = payload.get("device"), payload.get("name")
+    if not isinstance(device, dict) or not isinstance(device.get("name"), str) or not isinstance(name, str):
+        return None
+    component = topic.split("/")[-3]
+    return f"{component}.{ha_slugify(device['name'])}_{ha_slugify(name)}"
+
+
 def render(message: DiscoveryMessage) -> tuple[str, bytes]:
-    """Serialise a discovery message for ``mqtt.publish``; a removal is ``b""``."""
+    """Serialise a discovery message for ``mqtt.publish``; a removal is ``b""``.
+
+    Adds ``default_entity_id`` (see ``default_entity_id()``) to every payload that has none.
+    """
     if message.payload is None:
         return message.topic, b""
-    return message.topic, json.dumps(message.payload, separators=(",", ":")).encode()
+    payload = message.payload
+    entity_id = default_entity_id(message.topic, payload)
+    if entity_id is not None:
+        payload = {**payload, "default_entity_id": entity_id}
+    return message.topic, json.dumps(payload, separators=(",", ":")).encode()
