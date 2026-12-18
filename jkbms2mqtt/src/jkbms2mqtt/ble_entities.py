@@ -48,9 +48,21 @@ from jkbms2mqtt.protocol.jk_ble import (
     writable_fields,
 )
 
+# One gateway: these topics and ids. With more, each gateway's own
+# (``gateway_status_topic`` …, keyed by its node name).
 GATEWAY_STATUS_TOPIC: Final = "jkbms2mqtt/ble_gateway/status"
 GATEWAY_HEALTH_TOPIC: Final = "jkbms2mqtt/ble_gateway/health"
 GATEWAY_DEVICE_PREFIX: Final = "jkbms2mqtt_bridge_ble_gateway"
+
+
+def gateway_status_topic(gateway_id: str | None = None) -> str:
+    """The gateway's retained status; ``None``: the one gateway of a single-gateway setup."""
+    return GATEWAY_STATUS_TOPIC if gateway_id is None else f"jkbms2mqtt/ble_gateway/{gateway_id}/status"
+
+
+def gateway_health_topic(gateway_id: str | None = None) -> str:
+    """The gateway's health; ``None`` as ``gateway_status_topic``."""
+    return GATEWAY_HEALTH_TOPIC if gateway_id is None else f"jkbms2mqtt/ble_gateway/{gateway_id}/health"
 
 
 def new_fields() -> tuple[BleField, ...]:
@@ -225,21 +237,32 @@ _GATEWAY_SENSORS: Final = (
 )
 
 
-def gateway_discovery_messages(*, discovery_prefix: str) -> list[DiscoveryMessage]:
-    """The gateway's status and health, as diagnostics of the bridge device."""
+def gateway_discovery_messages(
+    *, discovery_prefix: str, gateway_id: str | None = None
+) -> list[DiscoveryMessage]:
+    """The gateway's status and health, as diagnostics of the bridge device.
+
+    ``gateway_id`` ``None``: the one gateway, with the ids of a single-gateway
+    setup. Otherwise ids, names and topics carry the node name, one set per gateway.
+    """
     out: list[DiscoveryMessage] = []
-    status_id = f"{GATEWAY_DEVICE_PREFIX}_status"
+    prefix, label = GATEWAY_DEVICE_PREFIX, "BLE gateway"
+    if gateway_id is not None:
+        prefix, label = f"{GATEWAY_DEVICE_PREFIX}_{gateway_id}", f"BLE gateway {gateway_id}"
+    status_topic, health_topic = gateway_status_topic(gateway_id), gateway_health_topic(gateway_id)
+    status_id = f"{prefix}_status"
     out.append(DiscoveryMessage(
         f"{discovery_prefix}/{Component.BINARY_SENSOR.value}/{status_id}/config",
-        {"name": "BLE gateway", "state_topic": GATEWAY_STATUS_TOPIC, "unique_id": status_id,
+        {"name": label, "state_topic": status_topic, "unique_id": status_id,
          "device": bridge_device_info(), "availability_topic": BRIDGE_AVAILABILITY_TOPIC,
          "entity_category": "diagnostic", "device_class": "connectivity",
          "payload_on": "online", "payload_off": "offline"},
     ))
     for key, name, device_class, unit, state_class in _GATEWAY_SENSORS:
-        unique_id = f"{GATEWAY_DEVICE_PREFIX}_{key}"
+        unique_id = f"{prefix}_{key}"
         payload: dict[str, Any] = {
-            "name": name, "state_topic": GATEWAY_HEALTH_TOPIC, "unique_id": unique_id,
+            "name": name.replace("BLE gateway", label, 1), "state_topic": health_topic,
+            "unique_id": unique_id,
             "value_template": f"{{{{ value_json.{key} }}}}", "device": bridge_device_info(),
             "availability_topic": BRIDGE_AVAILABILITY_TOPIC, "entity_category": "diagnostic",
         }

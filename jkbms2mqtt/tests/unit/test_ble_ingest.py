@@ -52,7 +52,7 @@ class TestTopics:
         ("jkbms2mqtt/ble/v2/jk-gw/status", None, "status"),
     ])
     def test_valid(self, topic: str, address: int | None, kind: str) -> None:
-        parsed = bi.parse_topic(topic, gateway_id=GW, addresses=ADDRS)
+        parsed = bi.parse_topic(topic, gateways={GW: ADDRS})
         assert (parsed.address, parsed.kind) == (address, kind)
 
     @pytest.mark.parametrize(("topic", "reason"), [
@@ -67,7 +67,7 @@ class TestTopics:
     ])
     def test_refused(self, topic: str, reason: str) -> None:
         with pytest.raises(BleIngestError, match=reason):
-            bi.parse_topic(topic, gateway_id=GW, addresses=ADDRS)
+            bi.parse_topic(topic, gateways={GW: ADDRS})
 
 
 class TestFrame:

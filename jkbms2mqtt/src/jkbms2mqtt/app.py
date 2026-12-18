@@ -1018,8 +1018,9 @@ async def _run_ble_session(  # pragma: no cover - top-level glue
         # Writes an earlier session left pending end UNKNOWN_OUTCOME now (item 6).
         await writes.recover()
 
-        for topic in topic_filters(settings.ble_gateway_id):
-            await mqtt.subscribe(topic, qos=1)
+        for gateway in bridge.gateways:
+            for topic in topic_filters(gateway):
+                await mqtt.subscribe(topic, qos=1)
         await mqtt.subscribe("+/control/+/set", qos=1)
         if settings.ha_status_topic:
             await mqtt.subscribe(settings.ha_status_topic, qos=1)
@@ -1158,8 +1159,9 @@ async def _run_mode(  # pragma: no cover - top-level glue
 ) -> None:
     if settings.bluetooth:
         logger.info(
-            "mode: bluetooth — frames from BLE gateway %s; nothing is read over RS485",
-            settings.ble_gateway_id,
+            "mode: bluetooth — frames from BLE gateway(s) %s; nothing is read over RS485",
+            "; ".join(f"{gateway} (packs {', '.join(map(str, addresses))})"
+                      for gateway, addresses in settings.ble_gateways.items()),
         )
         sessions = 0
         journal = PendingJournal(DATA_DIR / BLE_PENDING_WRITES_FILE)

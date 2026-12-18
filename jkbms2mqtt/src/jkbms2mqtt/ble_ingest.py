@@ -8,7 +8,7 @@ reason and is never used. What is checked:
 
 - size (at most 8 KiB), JSON shape (exact key set, types), retained flag
   (a retained frame / health / ack is refused: it may be arbitrarily old);
-- the topic's gateway is the configured one and its address a configured pack;
+- the topic's gateway is a configured one and its address a pack configured on it;
 - a frame's hex, length, header, checksum and type (``protocol.jk_ble``);
 - ordering: per gateway, ``seq`` rises strictly within one ``boot_id``; a boot
   id seen before but no longer current is refused (replay of an old boot);
@@ -27,7 +27,7 @@ import hashlib
 import hmac
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
@@ -83,14 +83,17 @@ def command_topic(gateway_id: str, address: int) -> str:
     return f"{TOPIC_PREFIX}/{gateway_id}/{address}/command"
 
 
-def parse_topic(topic: str, *, gateway_id: str, addresses: frozenset[int]) -> Topic:
-    """The gateway topic, checked against the configured gateway and packs."""
+def parse_topic(topic: str, *, gateways: Mapping[str, Collection[int]]) -> Topic:
+    """The gateway topic, checked against the configured gateways and the packs
+    each one serves: a pack's messages are taken from its own gateway only."""
     parts = topic.split("/")
     if parts[:3] != TOPIC_PREFIX.split("/"):
         raise BleIngestError("not a v2 gateway topic")
     rest = parts[3:]
-    if not rest or rest[0] != gateway_id:
+    if not rest or rest[0] not in gateways:
         raise BleIngestError("unknown gateway")
+    gateway_id = rest[0]
+    addresses = gateways[gateway_id]
     if len(rest) == 2 and rest[1] in ("health", "status"):
         return Topic(gateway_id, None, rest[1])  # type: ignore[arg-type]
     if len(rest) == 3 and rest[2] in ("frame", "link", "ack"):
@@ -98,7 +101,7 @@ def parse_topic(topic: str, *, gateway_id: str, addresses: frozenset[int]) -> To
             raise BleIngestError("invalid address in topic")
         address = int(rest[1])
         if address not in addresses:
-            raise BleIngestError("address not configured")
+            raise BleIngestError("address not configured on this gateway")
         return Topic(gateway_id, address, rest[2])  # type: ignore[arg-type]
     raise BleIngestError("unknown gateway topic")
 

@@ -98,6 +98,60 @@ class LogLevel(str, Enum):
     ERROR = "error"
 
 
+def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
+    """The BLE gateways of ``bluetooth.gateway_id`` and the packs each one serves.
+
+    One gateway: its node name, serving every pack of ``bms_ids`` (``jk-ble``).
+    More: ``<node>:<addresses>`` separated by ``;``, e.g.
+    ``jk-ble-a: 0,2,3; jk-ble-b: 4,5,6``. Every pack of ``bms_ids`` belongs to
+    exactly one gateway: a pack is never fed by two, so two gateways can never
+    give it two samples. Raises ``ValueError`` with the reason.
+    """
+    entries = [e.strip() for e in text.split(";")]
+    if entries[-1] == "" and len(entries) > 1:
+        entries.pop()  # one trailing ";" is harmless
+    gateways: dict[str, tuple[int, ...]] = {}
+    owner: dict[int, str] = {}
+    for entry in entries:
+        name, sep, rest = (s.strip() for s in entry.partition(":"))
+        if not GATEWAY_ID_RE.fullmatch(name):
+            raise ValueError(
+                "bluetooth.gateway_id: each gateway is its ESPHome node name (letters, "
+                f"digits, '-' and '_'), got {name!r}"
+            )
+        if name in gateways:
+            raise ValueError(f"bluetooth.gateway_id: gateway {name} is listed twice")
+        if not sep:
+            if len(entries) > 1:
+                raise ValueError(
+                    f"bluetooth.gateway_id: with more than one gateway each one lists its "
+                    f"packs, e.g. {name}: 0,2,3"
+                )
+            gateways[name] = tuple(sorted(bms_ids))
+            continue
+        if not re.fullmatch(r"\d+(\s*,\s*\d+)*", rest):
+            raise ValueError(
+                f"bluetooth.gateway_id: {name}: expected comma-separated bus addresses, got {rest!r}"
+            )
+        addresses = [int(a) for a in rest.split(",")]
+        for address in addresses:
+            if address in owner:
+                raise ValueError(
+                    f"bluetooth.gateway_id: pack {address} is listed on {owner[address]} and "
+                    f"{name}; a pack belongs to one gateway"
+                )
+            owner[address] = name
+        gateways[name] = tuple(sorted(addresses))
+    if owner and set(owner) != set(bms_ids):
+        extra, missing = sorted(set(owner) - set(bms_ids)), sorted(set(bms_ids) - set(owner))
+        raise ValueError(
+            "bluetooth.gateway_id and bms_ids must name the same packs"
+            + (f"; not in bms_ids: {extra}" if extra else "")
+            + (f"; on no gateway: {missing}" if missing else "")
+        )
+    return gateways
+
+
 class Settings(BaseModel):
     """Run-time configuration. Frozen, validated, all-fields-required."""
 
@@ -210,6 +264,12 @@ class Settings(BaseModel):
         return Protocol.BLUETOOTH.value if self.bluetooth else self.topology.value
 
     @property
+    def ble_gateways(self) -> dict[str, tuple[int, ...]]:
+        """Gateway node name -> the packs it serves (``parse_gateways``); empty
+        unless bluetooth. Parsed on every call: callers keep the result."""
+        return parse_gateways(self.ble_gateway_id, self.bms_ids) if self.bluetooth else {}
+
+    @property
     def ble_writes_possible(self) -> bool:
         """A BLE write can be signed: bluetooth with a command key."""
         return self.bluetooth and bool(self.ble_command_key.get_secret_value())
@@ -272,16 +332,18 @@ class Settings(BaseModel):
             # Never echo the value: it is a secret.
             raise ValueError("bluetooth.command_key must be 64 hex characters (32 bytes) or empty")
         if self.bluetooth:
-            if not GATEWAY_ID_RE.fullmatch(self.ble_gateway_id):
+            if not self.ble_gateway_id.strip():
                 raise ValueError(
                     "protocol=bluetooth requires bluetooth.gateway_id: the ESPHome node name "
-                    "(letters, digits, '-' and '_')"
+                    "(letters, digits, '-' and '_'), or for more gateways "
+                    "<node>:<addresses> separated by ';'"
                 )
             if not self.bms_ids:
                 raise ValueError(
-                    "protocol=bluetooth requires bms_ids: the bus addresses the gateway's "
+                    "protocol=bluetooth requires bms_ids: the bus addresses the gateways' "
                     "BLE links are configured for, e.g. 0,2,3,4,5,6"
                 )
+            parse_gateways(self.ble_gateway_id, self.bms_ids)
         elif self.passive:
             if self.enable_basic_writes or self.enable_safety_writes:
                 raise ValueError(

@@ -215,7 +215,7 @@ async def test_rejections_are_logged_once(caplog: pytest.LogCaptureFixture) -> N
     for _ in range(3):
         await h.bridge.handle(f"{PREFIX}/5/frame", b"{}", retained=False)
     assert caplog.text.count("refused") == 1
-    assert h.bridge.rejected["address not configured"] == 3
+    assert h.bridge.rejected["address not configured on this gateway"] == 3
 
 
 async def test_link_status_health_and_ack() -> None:

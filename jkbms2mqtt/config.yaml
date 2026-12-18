@@ -108,7 +108,9 @@ schema:
     enable_safety_writes: bool
   passive_listening:
     stale_after_s: float(5,600)
-  # protocol=bluetooth only (esphome/CONTRACT_V2.md). gateway_id and a non-empty
+  # protocol=bluetooth only (esphome/CONTRACT_V2.md). gateway_id is one ESPHome
+  # node name, or "<node>: <addresses>" per gateway separated by ";" (checked
+  # against bms_ids at startup, config.parse_gateways). gateway_id and a non-empty
   # bms_ids are checked at startup; command_key is 64 hex characters or empty.
   bluetooth:
     gateway_id: str

@@ -18,7 +18,14 @@ so a pack is the same device with the same entities whichever protocol feeds it:
 Until a pack's device info has given its variant, its cell-info and settings
 frames are not decoded (the layout depends on it). A pack without a fresh
 cell-info frame for ``frame_stale_s`` goes unavailable, as does every pack when
-the gateway is offline or its link is down.
+its gateway is offline or its link is down.
+
+**Gateways.** One ESP holds a limited number of BLE links, so a bank may be
+served by several (``Settings.ble_gateways``). Each pack belongs to exactly one
+gateway: its messages are taken from that gateway only, ordering and freshness
+are checked per gateway (each ESP has its own ``boot_id`` / ``seq`` and clock),
+and a gateway going offline takes only its own packs offline. With one gateway
+its diagnostics keep the single-gateway topics and ids.
 """
 
 from __future__ import annotations
@@ -31,11 +38,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from jkbms2mqtt.ble_entities import (
-    GATEWAY_HEALTH_TOPIC,
-    GATEWAY_STATUS_TOPIC,
     ble_discovery_messages,
     gateway_discovery_messages,
     gateway_health_payload,
+    gateway_health_topic,
+    gateway_status_topic,
     link_state_messages,
     link_unknown_messages,
     new_fields,
@@ -206,7 +213,7 @@ def static_from_values(values: Mapping[str, Value]) -> JkStaticInfo:
 
 @dataclass
 class BleBridge:
-    """All packs of one gateway; fed with every message of its topics."""
+    """All packs of all gateways; fed with every message of the gateways' topics."""
 
     settings: Settings
     publish: PublishFn
@@ -219,23 +226,44 @@ class BleBridge:
     start_offline: bool = True
 
     rejected: Counter[str] = field(default_factory=Counter, init=False)
-    gateway_online: bool | None = field(default=None, init=False)
+    _gateways: dict[str, tuple[int, ...]] = field(init=False)
+    _gateway_of: dict[int, str] = field(default_factory=dict, init=False)
+    _gateway_online: dict[str, bool | None] = field(init=False)
     _packs: dict[int, _Pack] = field(default_factory=dict, init=False)
-    _stream: GatewayStream = field(init=False)
+    _streams: dict[str, GatewayStream] = field(init=False)
     _started_at: float = field(default=0.0, init=False)
 
     def __post_init__(self) -> None:
-        self._stream = GatewayStream(
-            frame_stale_s=self.settings.ble_frame_stale_s, monotonic=self.monotonic
-        )
-        for address in self.settings.bms_ids:
-            self._packs[address] = _Pack(address, f"{self.settings.bms_name_prefix}_{address}")
+        self._gateways = self.settings.ble_gateways
+        self._streams = {
+            gateway: GatewayStream(frame_stale_s=self.settings.ble_frame_stale_s,
+                                   monotonic=self.monotonic)
+            for gateway in self._gateways
+        }
+        self._gateway_online = dict.fromkeys(self._gateways)
+        for gateway, addresses in self._gateways.items():
+            for address in addresses:
+                self._gateway_of[address] = gateway
+                self._packs[address] = _Pack(address, f"{self.settings.bms_name_prefix}_{address}")
 
     # -- queries ----------------------------------------------------------------------
 
     @property
     def addresses(self) -> list[int]:
         return sorted(self._packs)
+
+    @property
+    def gateways(self) -> list[str]:
+        """The gateways' node names, as configured."""
+        return list(self._gateways)
+
+    def gateway_of(self, address: int) -> str:
+        """The node name of the gateway that serves the pack at ``address``."""
+        return self._gateway_of[address]
+
+    def gateway_online(self, gateway_id: str) -> bool | None:
+        """The gateway's last status; None before its first."""
+        return self._gateway_online[gateway_id]
 
     def bms_name(self, address: int) -> str:
         return self._packs[address].bms_name
@@ -259,7 +287,20 @@ class BleBridge:
         return self._packs[address].frame_time.get(frame_type)
 
     def link_up(self, address: int) -> bool:
-        return self.gateway_online is not False and self._packs[address].link_connected
+        gateway = self._gateway_of[address]
+        return self._gateway_online[gateway] is not False and self._packs[address].link_connected
+
+    def _entity_key(self, gateway_id: str) -> str | None:
+        """How a gateway's diagnostics are keyed: None (the single-gateway ids) for one."""
+        return None if len(self._gateways) == 1 else gateway_id
+
+    async def _announce_gateways(self) -> None:
+        for gateway in self._gateways:
+            for message in gateway_discovery_messages(
+                discovery_prefix=self.settings.discovery_prefix, gateway_id=self._entity_key(gateway)
+            ):
+                topic, payload = render(message)
+                await self.publish(topic, payload.decode(), 1, True)
 
     # -- lifecycle --------------------------------------------------------------------
 
@@ -271,9 +312,7 @@ class BleBridge:
         brings them.
         """
         self._started_at = self.monotonic()
-        for message in gateway_discovery_messages(discovery_prefix=self.settings.discovery_prefix):
-            topic, payload = render(message)
-            await self.publish(topic, payload.decode(), 1, True)
+        await self._announce_gateways()
         for pack in self._packs.values():
             self.catalog.confirm(pack.address, defer=False)
             await self._announce(pack)
@@ -298,9 +337,7 @@ class BleBridge:
 
     async def resend_all(self) -> None:
         """Home Assistant restarted: discovery and retained state again."""
-        for message in gateway_discovery_messages(discovery_prefix=self.settings.discovery_prefix):
-            topic, payload = render(message)
-            await self.publish(topic, payload.decode(), 1, True)
+        await self._announce_gateways()
         for pack in self._packs.values():
             await self._announce(pack)
             for topic, value in pack.retained.items():
@@ -315,8 +352,7 @@ class BleBridge:
         """One message of the gateway's topics. Invalid input is counted and
         logged (once per reason), never used."""
         try:
-            parsed = parse_topic(topic, gateway_id=self.settings.ble_gateway_id,
-                                 addresses=frozenset(self._packs))
+            parsed = parse_topic(topic, gateways=self._gateways)
             await self._dispatch(parsed, payload, retained)
         except BleIngestError as exc:
             reason = str(exc)
@@ -325,13 +361,15 @@ class BleBridge:
             self.rejected[reason] += 1
 
     async def _dispatch(self, topic: Topic, payload: bytes, retained: bool) -> None:
+        gateway = topic.gateway_id
         if topic.kind == "status":
-            await self._on_status(parse_status(payload))
+            await self._on_status(gateway, parse_status(payload))
             return
         if topic.kind == "health":
             health = parse_health(payload, retained=retained)
-            self._stream.accept_health(health)
-            await self.publish(GATEWAY_HEALTH_TOPIC, gateway_health_payload(health.values), 0, False)
+            self._streams[gateway].accept_health(health)
+            await self.publish(gateway_health_topic(self._entity_key(gateway)),
+                               gateway_health_payload(health.values), 0, False)
             return
         assert topic.address is not None
         pack = self._packs[topic.address]
@@ -343,16 +381,17 @@ class BleBridge:
                 await self.on_ack(pack.address, ack)
         else:
             message = parse_frame(payload, retained=retained)
-            self._stream.accept_frame(message)
+            self._streams[gateway].accept_frame(message)
             await self._on_frame(pack, message.frame_type, message.frame)
 
-    async def _on_status(self, online: bool) -> None:
-        await self.publish(GATEWAY_STATUS_TOPIC, "online" if online else "offline", 1, True)
-        if self.gateway_online is not False and not online:
-            logger.warning("ble: gateway %s is offline", self.settings.ble_gateway_id)
-            for pack in self._packs.values():
-                await self._set_online(pack, False)
-        self.gateway_online = online
+    async def _on_status(self, gateway: str, online: bool) -> None:
+        await self.publish(gateway_status_topic(self._entity_key(gateway)),
+                           "online" if online else "offline", 1, True)
+        if self._gateway_online[gateway] is not False and not online:
+            logger.warning("ble: gateway %s is offline", gateway)
+            for address in self._gateways[gateway]:
+                await self._set_online(self._packs[address], False)
+        self._gateway_online[gateway] = online
 
     async def _on_link(self, pack: _Pack, payload: bytes) -> None:
         link = parse_link(payload)

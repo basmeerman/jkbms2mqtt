@@ -110,8 +110,8 @@ topics, the Home Assistant entities and the pack history do not change.
 
 | Option | Default | Notes |
 |---|---|---|
-| `gateway_id` | empty | ESPHome node name of the BLE gateway; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. |
-| `command_key` | empty | 32-byte key shared with the gateway, as 64 hex characters, used to sign setting writes (HMAC-SHA256). Empty: no setting is ever written over Bluetooth and the write tiers show *off*. Never logged or published. |
+| `gateway_id` | empty | ESPHome node name of the BLE gateway; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. More gateways: `<node>: <addresses>` each, separated by `;`, e.g. `jk-ble-a: 0,2,3; jk-ble-b: 4,5,6` — see [More than one gateway](#more-than-one-gateway). |
+| `command_key` | empty | 32-byte key shared with the gateway(s), as 64 hex characters, used to sign setting writes (HMAC-SHA256). Empty: no setting is ever written over Bluetooth and the write tiers show *off*. Never logged or published. |
 | `frame_stale_s` | `30` | A frame older than this by the gateway's own clock is not used; a pack without a fresh frame for this long becomes *unavailable*. |
 
 **MQTT**
@@ -385,6 +385,34 @@ What you get:
 - The frame layout (JK02_24S / JK02_32S) is taken from the pack's device info
   (software major 11 and later = JK02_32S); until it has arrived the pack's
   other frames are not decoded.
+
+### More than one gateway
+
+On the tested board the ESP32's radio kept at most five BLE links stable
+(the sixth was refused; firmware 1.1.9 notes in `esphome/`), so a bank of six
+packs may need two gateways. List each gateway with the packs its links are configured for:
+
+```yaml
+bluetooth:
+  gateway_id: "jk-ble-a: 0,2,3; jk-ble-b: 4,5,6"
+bus:
+  bms_ids: 0,2,3,4,5,6
+```
+
+- Every pack in `bms_ids` is on exactly one gateway, and the add-on refuses to
+  start otherwise. A pack's frames are taken from its own gateway only: if
+  another gateway also has a link to it, those frames are refused (logged once),
+  never merged, so a pack is never counted twice.
+- Ordering and freshness are checked per gateway (each ESP has its own boot id,
+  sequence and clock); a gateway going offline makes only its own packs
+  *unavailable*. Writes are sent to the pack's own gateway. All gateways share
+  the one `command_key`.
+- Each gateway's status and health appear on the `jkbms2mqtt` bridge device as
+  *BLE gateway &lt;node name&gt; …*. With a single gateway (a plain node name, as
+  before) they keep their names and ids (*BLE gateway …*); going from one
+  gateway to several gives them new ones, and the old diagnostics stay
+  unavailable until removed in Home Assistant. The packs' own entities never
+  change.
 
 **Writes over Bluetooth** use the same two tiers and the same `…_control`
 entities as active polling, and additionally need `bluetooth.command_key`

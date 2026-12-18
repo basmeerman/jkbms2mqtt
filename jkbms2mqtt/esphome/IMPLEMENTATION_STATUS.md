@@ -7,6 +7,26 @@
 Legend: **[V]** verified fact (command output or code read in this assessment) ·
 **[A]** assumption · **[HW]** needs hardware evidence that does not exist yet.
 
+## Update 2026-12-18 — several BLE gateways in the add-on (branch `ble/multi-gateway`)
+
+Owner 2026-12-18: build multi-gateway support into the add-on now (firmware
+1.1.9 found five stable links per ESP on the tested board), still working with
+one gateway; one shared `command_key`. Supersedes D5's "one LOLIN D32" for the
+add-on side only; the firmware is unchanged.
+
+- `bluetooth.gateway_id`: a plain node name (one gateway, every pack of
+  `bms_ids`, unchanged) or `<node>: <addresses>` per gateway separated by `;`
+  (`config.parse_gateways`). Every pack on exactly one gateway; the union must
+  equal `bms_ids`; checked at startup. [V unit]
+- `BleBridge`: a pack's messages only from its own gateway (SPEC "two gateways
+  claiming same address": deterministic configured owner, never merged);
+  `GatewayStream` (boot id / seq / clock) per gateway; a gateway's status only
+  for its own packs; writes to the pack's gateway (`ble_writes`). [V unit]
+- Gateway diagnostics: one gateway keeps `jkbms2mqtt/ble_gateway/{status,health}`
+  and the `jkbms2mqtt_bridge_ble_gateway_*` ids; with more, each gateway's
+  carry its node name. Pack entities never change. [V unit]
+- Not verified: two real ESPs on one broker (MLT-08).
+
 ## Update 2026-12-17 — owner decisions + WP5 dashboard (branch `ble/wp5-dashboard`, not pushed)
 
 Owner decisions of 2026-12-17 are recorded in [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) "Owner decisions 2026-12-17". Status per decision; **nothing is hardware-verified [HW]**.
