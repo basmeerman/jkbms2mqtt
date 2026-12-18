@@ -23,7 +23,6 @@ import {
   valueHtml,
 } from "./format.js";
 import { navWrap } from "./nav.js";
-import { elapsedText } from "./charge.js";
 import { PACK_CSS, cellExtreme, modeEntity, normalizePack, packFreshness, renderPackRow } from "./pack.js";
 
 const BANK_KEYS = [
@@ -226,47 +225,9 @@ export function renderBank(hass, config) {
 </section>`;
 
   const rows = config.packs.length
-    ? `<div class="rows">${config.packs.map((p) => renderPackRow(hass, p, { extraHtml: config.charge_status === true ? chargeStripHtml(hass, p) : "" })).join("")}</div>`
+    ? `<div class="rows">${config.packs.map((p) => renderPackRow(hass, p)).join("")}</div>`
     : `<div class="card empty secondary">No packs discovered yet. Packs appear here after the bridge has confirmed them.</div>`;
   return `<div class="bank">${header}${rows}</div>`;
-}
-
-/**
- * The BMS's one charge-phase timer against the configured duration of a
- * phase: "12m 30s / 1h 00m". The timer measures the time in the *current*
- * charge status, so it belongs to this phase only while the pack is in it;
- * otherwise "—" stands in for it. Missing setting: "—" too.
- */
-export function phaseTimerModel(hass, e, phase, settingKey) {
-  const status = hass?.states?.[e.charge_status];
-  const setting = hass?.states?.[e[settingKey]];
-  const inPhase = missingReason(status) === null && status.state === phase;
-  const elapsed = inPhase ? elapsedText(hass?.states?.[e.charge_elapsed]) : null;
-  const set = elapsedText(setting);
-  if (elapsed === null && set === null) {
-    return displayNumber(null, { reason: missingReason(setting) ?? "Unknown" });
-  }
-  return { text: `${elapsed ?? DASH} / ${set ?? DASH}`, unit: "", missing: false, reason: null, value: null };
-}
-
-function stripTile(label, model, key, sub) {
-  return `<div class="tile" data-key="${esc(key)}"><span class="lbl">${esc(label)}</span><span class="val">${valueHtml(model)}</span><span class="sub">${esc(sub)}</span></div>`;
-}
-
-/**
- * Bluetooth (OWNER_DECISIONS_V3 D3): per pack row the charge status the BMS
- * reports, and the RCV / RFV timers as "elapsed / set" (``phaseTimerModel``).
- * Empty for a pack without a charge status entity (serial / tcp).
- */
-export function chargeStripHtml(hass, pack) {
-  const e = pack.entities;
-  if (!e.charge_status) return "";
-  const status = displayState(hass?.states?.[e.charge_status], { hass });
-  return `<div class="tiles chargestrip" data-charge-strip>${[
-    stripTile("Charge status", status, "charge_status", "Reported by the BMS"),
-    stripTile("RCV time", phaseTimerModel(hass, e, "Absorption", "rcv_time"), "rcv_time", "elapsed in Absorption / set"),
-    stripTile("RFV time", phaseTimerModel(hass, e, "Float", "rfv_time"), "rfv_time", "elapsed in Float / set"),
-  ].join("")}</div>`;
 }
 
 /**

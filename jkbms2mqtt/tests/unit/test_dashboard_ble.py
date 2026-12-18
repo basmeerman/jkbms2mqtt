@@ -18,7 +18,7 @@ from jkbms2mqtt.catalog import Catalog
 from jkbms2mqtt.config import Settings
 from jkbms2mqtt.dashboard_sync import DashboardSync, Debouncer
 from jkbms2mqtt.protocol import jk_ble
-from jkbms2mqtt.settings_meta import BLE_SETTINGS_META, PRIORITY_SETPOINTS, ble_setting_meta
+from jkbms2mqtt.settings_meta import BLE_SETTINGS_META, ble_setting_meta
 
 REPO = Path(__file__).resolve().parents[3]
 PACKS = bbc.packs_from_ids([0, 2, 3, 4, 5, 6], 16)
@@ -55,7 +55,7 @@ def strings(node: object) -> set[str]:
 def test_serial_and_tcp_are_unchanged() -> None:
     serial = bbc.render_bbc(PACKS)
     assert bbc.render_bbc(PACKS, protocol="tcp") == serial == bbc.render_bbc(PACKS, protocol="serial")
-    for marker in ("bbc-charge-card", "charge_status", "settings_last_read", "protocol:",
+    for marker in ("rcv_time", "charge_status", "settings_last_read", "protocol:",
                    "support_entity", bbc.TIMELINE_TITLE):
         assert marker not in serial, marker
     # The committed serial sample is byte-identical to the generator's output.
@@ -78,40 +78,25 @@ def test_unknown_protocol_is_refused() -> None:
 # -- bluetooth: the pack tab ----------------------------------------------------------------
 
 
-def test_pack_tab_order_and_charge_card() -> None:
+def test_pack_tab_has_no_charging_section_and_the_pack_card_carries_the_strip() -> None:
     view = ble_tree()["views"][3]
     types = [c["type"] for c in cards_of(view)]
-    assert types == ["custom:bbc-pack-card", "custom:bbc-charge-card", "custom:bbc-history-card",
+    assert types == ["custom:bbc-pack-card", "custom:bbc-history-card",
                      "custom:bbc-capacity-card", "entities", "custom:bbc-legend-card"]
-    charge = cards_of(view)[1]
-    assert charge["title"] == "Charging"
-    e = charge["pack"]["entities"]
+    e = cards_of(view)[0]["pack"]["entities"]
     assert e["charge_status"] == "sensor.bms_0_charge_status_text"
     assert e["charge_elapsed"] == "sensor.bms_0_charge_status_time_elapsed"
-    assert e["balancer_status"] == "sensor.bms_0_balancer_status_text"
-    keys = [s["key"] for s in charge["setpoints"]]
-    assert keys == list(PRIORITY_SETPOINTS)
-    by_key = {s["key"]: s for s in charge["setpoints"]}
-    rcv = by_key["cell_request_charge_voltage"]
-    assert (rcv["entity"], rcv["bms_label"], rcv["unit"]) == (
-        "sensor.bms_0_charge_voltage_request", "Vol. Cell RCV", "V")
-    assert rcv["read_entity"] == "sensor.bms_0_settings_last_read"
-    rcv_time = by_key["cell_request_charge_voltage_time"]
-    assert rcv_time["entity"] == "sensor.bms_0_rcv_time"
-    assert rcv_time["read_entity"] == "sensor.bms_0_device_info_last_read"
-    assert "bms_label" not in rcv_time  # no verified JK app label: "BMS label not verified"
-    assert rcv_time["unit"] == "h"
-    # The configured duration is never the measured elapsed timer.
-    assert e["charge_elapsed"] not in {s["entity"] for s in charge["setpoints"]}
+    assert e["rcv_time"] == "sensor.bms_0_rcv_time"
+    assert e["rfv_time"] == "sensor.bms_0_rfv_time"
     legend = cards_of(view)[-1]
     assert legend == {"type": "custom:bbc-legend-card", "variant": "pack", "charge": True}
-    history = cards_of(view)[2]
+    history = cards_of(view)[1]
     assert history["groups"][0]["title"] == "Charge and balancer status"
 
 
 def test_settings_section_lists_every_ble_setting_with_its_tier() -> None:
     view = ble_tree()["views"][3]
-    rows = cards_of(view)[4]["entities"]
+    rows = cards_of(view)[3]["entities"]
     setting_rows = [r for r in rows if r.get("type") == "custom:bbc-setting-row"]
     by_key = {r["source_key"]: r for r in setting_rows}
     for meta in BLE_SETTINGS_META:
@@ -146,7 +131,7 @@ def test_settings_section_lists_every_ble_setting_with_its_tier() -> None:
 
 def test_diagnostics_show_every_ble_only_field_once() -> None:
     view = ble_tree()["views"][3]
-    rows = cards_of(view)[4]["entities"]
+    rows = cards_of(view)[3]["entities"]
     entities = [r["entity"] for r in rows if "entity" in r]
     assert len(entities) == len(set(entities))
     labels = [r["label"] for r in rows if r.get("type") == "section"]
@@ -157,8 +142,11 @@ def test_diagnostics_show_every_ble_only_field_once() -> None:
                  if f.text_key and f.existing is None and f.ha}
     assert published - raw_enums <= shown
     assert not (raw_enums & shown)
-    # Charge card fields are not repeated as diagnostics rows.
-    assert "sensor.bms_0_charge_status_time_elapsed" not in entities
+    # Only the charge status sits in the pack card's strip; the balancer status and
+    # the raw phase timer are diagnostics rows (the charging section is gone).
+    assert "sensor.bms_0_charge_status_text" not in entities
+    assert "sensor.bms_0_balancer_status_text" in entities
+    assert "sensor.bms_0_charge_status_time_elapsed" in entities
     assert "sensor.bms_0_uart1_protocol_text" in entities
 
 
@@ -174,9 +162,9 @@ def test_every_ble_id_on_the_dashboard_is_published() -> None:
 # -- bluetooth: bank and capacity -----------------------------------------------------------
 
 
-def test_bank_compares_charge_status() -> None:
+def test_bank_rows_get_the_charge_entities() -> None:
     bank = cards_of(ble_tree()["views"][0])
-    assert bank[0]["charge_status"] is True
+    assert "charge_status" not in bank[0]
     assert bank[0]["packs"][1]["entities"]["charge_status"] == "sensor.bms_2_charge_status_text"
     assert bank[1] == {"type": "custom:bbc-legend-card", "variant": "bank", "charge": True}
     # Overview: the pack cards are unchanged apart from the extra entity keys.
@@ -272,13 +260,13 @@ def test_protocol_switch_regenerates_the_dashboard(tmp_path: Path) -> None:
                         debouncer=Debouncer(clock=lambda: 0.0), protocol="bluetooth")
     assert ble.sync() is True
     text = path.read_text(encoding="utf-8")
-    assert "custom:bbc-charge-card" in text and "# protocol: bluetooth" in text
+    assert "rcv_time: sensor.bms_" in text and "# protocol: bluetooth" in text
     # Restart on serial: the first sync rewrites it without anything bluetooth-only.
     serial = DashboardSync(catalog=_catalog("serial"), config_dir=tmp_path,
                            debouncer=Debouncer(clock=lambda: 0.0), protocol="serial")
     assert serial.sync() is True
     text = path.read_text(encoding="utf-8")
-    assert "bbc-charge-card" not in text and "settings_last_read" not in text
-    assert "custom:bbc-charge-card" in (path.parent / (bbc.FILE_NAME + bbc.PREV_SUFFIX)).read_text()
+    assert "rcv_time" not in text and "settings_last_read" not in text
+    assert "rcv_time: sensor.bms_" in (path.parent / (bbc.FILE_NAME + bbc.PREV_SUFFIX)).read_text()
     tree = yaml.safe_load(text)
     assert json.dumps(tree).count("charge_status") == 0

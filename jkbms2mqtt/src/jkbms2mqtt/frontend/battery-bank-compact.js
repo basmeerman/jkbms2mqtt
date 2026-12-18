@@ -8,7 +8,6 @@
 import { define } from "./base.js";
 import { BbcBankCard } from "./bank.js";
 import { BbcCapacityCard } from "./capacity.js";
-import { BbcChargeCard } from "./charge.js";
 import { BbcHistoryCard } from "./history.js";
 import { BbcLegendCard } from "./legend.js";
 import { BbcOverviewCard, BbcPackCard } from "./pack-card.js";
@@ -22,7 +21,6 @@ export const ELEMENTS = {
   "bbc-overview-card": BbcOverviewCard,
   "bbc-pack-card": BbcPackCard,
   "bbc-capacity-card": BbcCapacityCard,
-  "bbc-charge-card": BbcChargeCard,
   "bbc-legend-card": BbcLegendCard,
   "bbc-setting-row": BbcSettingRow,
   "bbc-note-row": BbcNoteRow,
@@ -42,7 +40,6 @@ if (w) {
     ["bbc-overview-card", "Battery Bank · Overview"],
     ["bbc-pack-card", "Battery Bank · Pack"],
     ["bbc-capacity-card", "Battery Bank · Capacity"],
-    ["bbc-charge-card", "Battery Bank · Charging"],
     ["bbc-legend-card", "Battery Bank · Legend"],
     ["bbc-history-card", "Battery Bank · History"],
     ["bbc-capacity-period", "Battery Bank · Capacity period"],

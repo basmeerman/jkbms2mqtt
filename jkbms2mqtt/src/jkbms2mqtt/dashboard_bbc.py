@@ -32,14 +32,12 @@ The dashboard follows the bridge's one protocol (OWNER_DECISIONS_V3 D1/D2,
 ``protocol``): ``serial`` and ``tcp`` give exactly the RS485 dashboard;
 ``bluetooth`` adds what only Bluetooth reads, and nothing else changes:
 
-- a pack's tab gets the D3 priority fields as a ``custom:bbc-charge-card``
-  right under the pack card — actual charge status and balancer status, the
-  *measured* time in the charge status, and the charge setpoints (RCV, RFV,
-  SoC 100 %, RCV time, RFV time) as read back with the age of that read;
+- the pack card on a pack's tab and every pack row on the Bank tab get a
+  charge strip: the charge status and the RCV / RFV timers as "elapsed /
+  set" (``_charge_entities``);
 - every BLE-only setting in its settings group (tier from the catalog,
   read-only with a reason where the bridge never writes it), every BLE-only
   diagnostic in a diagnostics group, the BLE link and read times;
-- the Bank card a compact charge-status comparison of all packs;
 - Capacity the O12 charge timeline of all packs (native history graphs).
 
 Fields a protocol does not read are not on its dashboard, never shown as 0.
@@ -75,19 +73,16 @@ from jkbms2mqtt.entities import (
     WRITABLE_ENTITIES,
 )
 from jkbms2mqtt.protocol.jk_ble import FIELDS as BLE_FIELDS
-from jkbms2mqtt.protocol.jk_ble import FRAME_DEVICE_INFO, BleField, field_by_key
+from jkbms2mqtt.protocol.jk_ble import BleField, field_by_key
 from jkbms2mqtt.protocol.jk_modbus import MAX_CELLS, RT_FIELDS_BEYOND_NATIVE_FRAME
 from jkbms2mqtt.protocol.jk_settings import WriteTier
 from jkbms2mqtt.settings_meta import (
     BLE_SETTINGS_META,
     DIAGNOSTICS_META,
-    PRIORITY_SETPOINTS,
     SETTINGS_META,
     BleSettingMeta,
     DiagnosticMeta,
     SettingMeta,
-    ble_setting_meta,
-    setting_meta,
 )
 from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, pack_entity_id
 
@@ -128,7 +123,6 @@ CUSTOM_PREFIX: Final = "custom:bbc-"
 NOT_VERIFIED: Final = "Not verified"
 HISTORY_TITLE: Final = "History"
 SETTINGS_TITLE: Final = "BMS settings and details"
-CHARGE_TITLE: Final = "Charging"
 TIMELINE_TITLE: Final = "Charge timeline (all packs)"
 TIMELINE_NOTE: Final = (
     "Source: Bluetooth frames from the BLE gateway, one sample per fresh frame. All graphs "
@@ -626,12 +620,13 @@ def _labels(keys: Iterable[str]) -> str:
     return ", ".join(by_key[k] for k in keys)
 
 
-# BLE-only fields the charge card shows (not repeated in the diagnostics).
-CHARGE_CARD_KEYS: Final = frozenset({"charge_status_id", "charge_status_elapsed_s",
-                                     "balancer_status_id"})
+# BLE-only fields shown in the charge strip of the pack card (not repeated in the
+# diagnostics). The balancer status and the raw phase timer are diagnostics.
+CHARGE_STRIP_KEYS: Final = frozenset({"charge_status_id"})
 # ``jk_ble`` group of a BLE-only diagnostic -> diagnostics subsection.
 _BLE_DIAGNOSTIC_GROUP: Final[dict[str, str]] = {
     "Status": "Diagnostics",
+    "Charging": "Diagnostics",
     "Identity": "Nameplate",
     "Protection countdowns": "Protection countdowns",
     "Communication": "Communication",
@@ -642,13 +637,13 @@ _BLE_LINK_ROWS: Final = ("ble_link", "ble_gateway", "ble_rssi", "ble_reconnects"
 
 
 def ble_diagnostic_fields() -> list[BleField]:
-    """BLE-only read-only fields with an entity, not a setting and not on the
-    charge card, one row per key in catalog order."""
+    """BLE-only read-only fields with an entity, not a setting and not in the
+    charge strip, one row per key in catalog order."""
     settings = {m.key for m in BLE_SETTINGS_META}
     seen: dict[str, BleField] = {}
     for f in BLE_FIELDS:
         if (f.existing is None and f.ha is not None and not f.setting
-                and f.key not in settings and f.key not in CHARGE_CARD_KEYS):
+                and f.key not in settings and f.key not in CHARGE_STRIP_KEYS):
             seen.setdefault(f.key, f)
     return list(seen.values())
 
@@ -707,38 +702,6 @@ def settings_card(pack: DashboardPack, *, protocol: str = DEFAULT_PROTOCOL) -> C
     ]}
 
 
-def _setpoint(pack: DashboardPack, key: str) -> Card:
-    """One D3 setpoint as read back, with the sensor of when its frame was read."""
-    f = field_by_key(key)
-    read = "device_info_last_read" if f.frame == FRAME_DEVICE_INFO else "settings_last_read"
-    row: Card = {"key": key}
-    if f.existing is None:
-        b = ble_setting_meta(key)
-        row.update(label=b.label, entity=ble_entity(pack, key), unit=b.unit)
-    else:
-        m = setting_meta(key)
-        row.update(label=m.label, bms_label=m.bms_label,
-                   entity=setting_entities(pack, key)[0], unit=m.unit)
-    row["read_entity"] = ble_link(pack, read)
-    return row
-
-
-def charge_card(pack: DashboardPack, *, stale_after_s: int) -> Card:
-    """D3 priority fields of one pack (bluetooth): ``custom:bbc-charge-card``.
-
-    Three kinds, never mixed: the actual state (charge status, balancer status
-    with balancing current and the balance switch), the *measured* time in the
-    charge status, and the configured setpoints as read back from the BMS with
-    the age of that read. Writes stay in the settings section below.
-    """
-    return {
-        "type": "custom:bbc-charge-card",
-        "title": CHARGE_TITLE,
-        "pack": pack_config(pack, stale_after_s=stale_after_s, protocol=BLUETOOTH),
-        "setpoints": [_setpoint(pack, k) for k in PRIORITY_SETPOINTS],
-    }
-
-
 def _parts(title: str, rows: Sequence[tuple[str, str]]) -> list[Card]:
     """History groups of at most ``MAX_HISTORY_ENTITIES`` (numbered when split)."""
     chunks = [rows[i:i + MAX_HISTORY_ENTITIES] for i in range(0, len(rows), MAX_HISTORY_ENTITIES)]
@@ -788,15 +751,13 @@ def _view(title: str, path: str, cards: list[Card]) -> Card:
 def bank_view(packs: Sequence[DashboardPack], *, stale_after_s: int,
               protocol: str = DEFAULT_PROTOCOL) -> Card:
     """Bank card + legend; with bluetooth every pack row also shows its charge
-    status and RCV / RFV timers (``charge_status: true``)."""
+    strip (from the pack's charge entities) and the legend explains it."""
     ble = protocol == BLUETOOTH and bool(packs)
     bank_card: Card = {
         "type": "custom:bbc-bank-card",
         "bank": {key: bank_entity(oid) for key, oid in BANK_CARD_KEYS.items()},
         "packs": [pack_config(p, stale_after_s=stale_after_s, protocol=protocol) for p in packs],
     }
-    if ble:
-        bank_card["charge_status"] = True
     return _view("Bank", "bank", [bank_card, legend("bank", charge=ble)])
 
 
@@ -853,15 +814,13 @@ def capacity_view(packs: Sequence[DashboardPack], *, stale_after_s: int,
 
 def pack_view(pack: DashboardPack, *, stale_after_s: int,
               protocol: str = DEFAULT_PROTOCOL) -> Card:
-    """Spec §6 binding order: card, history, capacity, settings + details, legend;
-    with bluetooth the D3 charge card right under the pack card."""
+    """Spec §6 binding order: card, history, capacity, settings + details, legend.
+    With bluetooth the pack card carries the charge strip."""
     ble = protocol == BLUETOOTH
-    charge = [charge_card(pack, stale_after_s=stale_after_s)] if ble else []
     cards: list[Card] = [
         {"type": "custom:bbc-pack-card",
          "pack": pack_config(pack, stale_after_s=stale_after_s, protocol=protocol),
          "navigate": False},
-        *charge,
         history_card(pack, protocol=protocol),
         capacity_card(pack, navigate=False, stale_after_s=stale_after_s, detail=True,
                       protocol=protocol),
