@@ -33,6 +33,8 @@ CONF_HEALTH_INTERVAL = "health_interval"
 CONF_RECONNECT_MIN = "reconnect_min"
 CONF_RECONNECT_MAX = "reconnect_max"
 CONF_STABLE_AFTER = "stable_after"
+CONF_MAX_ACTIVE_LINKS = "max_active_links"
+CONF_ROTATE_INTERVAL = "rotate_interval"
 CONF_STALE_TIMEOUT = "stale_timeout"
 CONF_LINKS = "links"
 CONF_BUS_ADDRESS = "bus_address"
@@ -130,6 +132,12 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_RECONNECT_MAX, default="300s"): cv.positive_time_period_milliseconds,
             cv.Optional(CONF_STABLE_AFTER, default="60s"): cv.positive_time_period_milliseconds,
+            # Radio limit on the S3 with six streaming JK BMS: five links (hardware, ESP_MEMORY_BUDGET_S3.md).
+            # More links than this rotate: one swap every rotate_interval.
+            cv.Optional(CONF_MAX_ACTIVE_LINKS, default=5): cv.int_range(min=1, max=8),
+            cv.Optional(CONF_ROTATE_INTERVAL, default="150s"): cv.All(
+                cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=30))
+            ),
             cv.Optional(CONF_STALE_TIMEOUT, default="60s"): cv.All(
                 cv.positive_time_period_milliseconds,
                 cv.Range(min=cv.TimePeriod(seconds=20)),
@@ -217,6 +225,7 @@ async def to_code(config):
         )
     )
     cg.add(var.set_stable_after(config[CONF_STABLE_AFTER].total_milliseconds))
+    cg.add(var.set_rotation(config[CONF_MAX_ACTIVE_LINKS], config[CONF_ROTATE_INTERVAL].total_milliseconds))
     cg.add(var.set_stale_timeout(config[CONF_STALE_TIMEOUT].total_milliseconds))
 
     # Web page assets, embedded at build time. The field table comes from the bridge repo

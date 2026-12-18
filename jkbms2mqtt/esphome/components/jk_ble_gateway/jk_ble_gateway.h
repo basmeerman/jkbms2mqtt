@@ -26,7 +26,7 @@ namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.1.9";
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.2.0";
 
 class JkBleGateway;
 
@@ -93,6 +93,10 @@ class JkBleLink : public ble_client::BLEClientNode {
   uint64_t established_ms_{0};
   uint64_t enable_at_ms_{0};  // 0 = no pending re-enable
   bool ever_connected_{false};
+  // Rotation (more links configured than max_active_links): a parked link stays disconnected until its turn
+  bool parked_{false};
+  uint32_t parked_seq_{0};
+  bool rotated_in_{false};
   bool stable_{false};
   uint32_t reconnects_{0};
   uint32_t failed_attempts_{0};
@@ -149,6 +153,10 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
     reconnect_max_ms_ = max_ms;
   }
   void set_stable_after(uint32_t ms) { stable_after_ms_ = ms; }
+  void set_rotation(uint8_t max_active, uint32_t interval_ms) {
+    max_active_ = max_active;
+    rotate_interval_ms_ = interval_ms;
+  }
   void set_stale_timeout(uint32_t ms) { stale_timeout_ms_ = ms; }
   void set_web_assets(const char *index_html, size_t index_len, const char *app_js, size_t app_len,
                       const char *table_js, size_t table_len) {
@@ -228,6 +236,13 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   web_server_base::WebServerBase *base_;
   time::RealTimeClock *time_{nullptr};
   std::vector<JkBleLink *> links_;
+  uint8_t max_active_{5};
+  uint32_t rotate_interval_ms_{150000};
+  uint64_t next_rotate_ms_{0};
+  uint32_t park_seq_{0};
+  bool rotation_active_() const;
+  void rotate_(uint64_t now);
+  unsigned busy_clients_(const JkBleLink *self) const;
   const char *gateway_id_{""};
   char gateway_id_buf_[jkgw::cfg::GATEWAY_ID_MAX + 1]{};  // running gateway id (from the stored settings)
   const char *topic_root_{"jkbms2mqtt/ble/v2"};

@@ -31,6 +31,7 @@ enum Event : uint8_t {
   EV_ENABLE_WAIT = 15,   // arg = address: enable postponed, another link is still connecting
   EV_HCI_CREATE_STATUS = 16,  // arg = HCI status of a refused LE Create Connection command
   EV_HCI_CONN_COMPLETE = 17,  // arg = HCI status of a failed LE Connection Complete event
+  EV_ROTATE = 18,        // arg = parked address << 4 | address whose turn it is
 };
 
 static constexpr uint32_t MAGIC = 0x4A4B4447;  // "JKDG"

@@ -272,8 +272,16 @@ void JkBleGateway::setup() {
     link->parent()->set_enabled(false);
     link->parent()->set_address(link->mac_);
     link->state_since_ms_ = now;
-    if (link->configured_())
-      link->enable_at_ms_ = now + FIRST_ENABLE_MS + ENABLE_STAGGER_MS * index++;
+    if (link->configured_()) {
+      if (index < this->max_active_) {
+        link->enable_at_ms_ = now + FIRST_ENABLE_MS + ENABLE_STAGGER_MS * index;
+      } else {
+        // More BMS than the radio can hold at once: wait for a turn (rotate_)
+        link->parked_ = true;
+        link->parked_seq_ = ++this->park_seq_;
+      }
+      index++;
+    }
 
     if (mqtt::global_mqtt_client != nullptr && link->configured_()) {
       // Commands are not retained (CONTRACT_V2 §2); QoS 1
@@ -294,6 +302,11 @@ void JkBleGateway::setup() {
     this->mark_failed();
     return;
   }
+
+  this->next_rotate_ms_ = now + this->rotate_interval_ms_;
+  if (this->rotation_active_())
+    ESP_LOGW(TAG, "%u links configured, %u at a time: rotating one every %" PRIu32 " s", index, this->max_active_,
+             this->rotate_interval_ms_ / 1000);
 
   // POST bodies of the admin app (max 2 KB) live in PSRAM
   this->body_ = static_cast<char *>(heap_caps_malloc(BODY_MAX + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -363,12 +376,76 @@ void JkBleGateway::loop() {
       this->publish_link_(link);
   }
 
+  if (this->rotation_active_() && now >= this->next_rotate_ms_)
+    this->rotate_(now);
+
   if (now - this->last_health_ms_ >= this->health_interval_ms_) {
     this->last_health_ms_ = now;
     this->publish_health_(now);
   }
 
   this->service_admin_(now);
+}
+
+bool JkBleGateway::rotation_active_() const {
+  unsigned configured = 0;
+  for (auto *l : this->links_)
+    if (l->store_ != nullptr && l->configured_())
+      configured++;
+  return configured > this->max_active_;
+}
+
+// Clients (other than self) that hold or are setting up a connection, including one still disconnecting
+unsigned JkBleGateway::busy_clients_(const JkBleLink *self) const {
+  unsigned n = 0;
+  for (auto *l : this->links_) {
+    if (l == self || l->store_ == nullptr || !l->configured_())
+      continue;
+    const espbt::ClientState cs = l->parent()->state();
+    if (cs != espbt::ClientState::IDLE && cs != espbt::ClientState::INIT)
+      n++;
+  }
+  return n;
+}
+
+// One rotation step: the link connected longest (with all three frame types read) gives its slot to the link that
+// has waited longest. Disconnect first; the waiting link is only enabled once a slot is free (supervise_link_).
+void JkBleGateway::rotate_(uint64_t now) {
+  JkBleLink *out = nullptr;
+  JkBleLink *in = nullptr;
+  for (auto *l : this->links_) {
+    if (l->store_ == nullptr || !l->configured_())
+      continue;
+    if (l->parked_) {
+      if (in == nullptr || l->parked_seq_ < in->parked_seq_)
+        in = l;
+      continue;
+    }
+    bool read_all;
+    {
+      LockGuard guard(this->mutex_);
+      read_all = l->store_->slots[0].valid && l->store_->slots[1].valid && l->store_->slots[2].valid &&
+                 l->store_->slots[0].t_ms >= l->established_ms_ && l->store_->slots[1].t_ms >= l->established_ms_ &&
+                 l->store_->slots[2].t_ms >= l->established_ms_;
+    }
+    if (l->state_ == LinkState::CONNECTED && read_all && (out == nullptr || l->established_ms_ < out->established_ms_))
+      out = l;
+  }
+  if (in == nullptr || out == nullptr) {
+    this->next_rotate_ms_ = now + 10000;  // nobody waiting, or nobody read yet: try again shortly
+    return;
+  }
+  diag::event(diag::EV_ROTATE, static_cast<uint16_t>(out->bus_address_ << 4 | in->bus_address_));
+  ESP_LOGI(TAG, "rotate: BMS %u leaves, BMS %u gets the slot", out->bus_address_, in->bus_address_);
+  out->parked_ = true;
+  out->parked_seq_ = ++this->park_seq_;
+  out->stable_ = true;  // a planned disconnect is not a failure
+  in->parked_ = false;
+  in->rotated_in_ = true;
+  in->backoff_.reset();
+  in->failed_attempts_ = 0;
+  in->enable_at_ms_ = now + FIRST_ENABLE_MS;
+  this->next_rotate_ms_ = now + this->rotate_interval_ms_;
 }
 
 bool JkBleGateway::other_link_connecting_(const JkBleLink *self) const {
@@ -402,6 +479,17 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
   auto *client = link->parent();
   const espbt::ClientState cs = client->state();
 
+  if (link->parked_) {
+    // Waiting for a turn: hold the client (set_enabled(false) also disconnects a link that was just rotated out)
+    if (client->enabled)
+      client->set_enabled(false);
+    link->enable_at_ms_ = 0;
+    link->last_client_state_ = cs;
+    this->set_link_state_(link, cs == espbt::ClientState::IDLE ? LinkState::DISCONNECTED : LinkState::CONNECTING,
+                          now);
+    return;
+  }
+
   // Map the client state to the contract's link state
   LinkState s;
   if (cs == espbt::ClientState::ESTABLISHED && link->ready_())
@@ -420,8 +508,9 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
     link->last_cell_kick_ms_ = now;
     link->last_info_request_ms_ = now;
     link->last_rssi_req_ms_ = 0;
-    if (link->ever_connected_)
+    if (link->ever_connected_ && !link->rotated_in_)
       link->reconnects_++;
+    link->rotated_in_ = false;
     link->ever_connected_ = true;
   }
   this->set_link_state_(link, s, now);
@@ -445,7 +534,7 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
   }
   if (link->enable_at_ms_ != 0 && now >= link->enable_at_ms_ && cs == espbt::ClientState::IDLE) {
     // One connection attempt at a time: wait while another link is still being set up
-    if (this->other_link_connecting_(link)) {
+    if (this->other_link_connecting_(link) || this->busy_clients_(link) >= this->max_active_) {
       link->enable_at_ms_ = now + ENABLE_RETRY_MS;
       diag::event(diag::EV_ENABLE_WAIT, link->bus_address_);
       return;

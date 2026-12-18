@@ -122,6 +122,15 @@ Commands: `…/<address>/ack` answers each `command` with `dispatched` (sent onc
 errors). Commands sent in the first minute after a reboot are refused (`issued_before_boot`): the replay counter
 lives in RAM.
 
+## 6b. More BMS than links: rotation
+
+The S3 radio holds five streaming JK links (hardware 2026-12-18, ESP_MEMORY_BUDGET_S3.md). With more links
+configured than `max_active_links` (YAML, default 5), the gateway rotates: every `rotate_interval` (default 150 s,
+two swaps per 5 minutes) the link that has been connected longest, once it has delivered all three frame types,
+is disconnected and the link that has waited longest gets the slot. With six BMS each one is offline for about
+2.5 minutes once every 15 minutes. Each swap is one BLE connect, so one BMS beep. A parked link reports
+`disconnected`; a signed write to it is rejected (`link_not_connected`). `/diag.json` records each swap (event 18).
+
 ## 7. Rollback
 
 - Bridge side: the add-on keeps working with its RS485 source; switch the BMS source back (no ESP needed).
