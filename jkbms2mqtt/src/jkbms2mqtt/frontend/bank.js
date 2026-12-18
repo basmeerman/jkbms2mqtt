@@ -57,6 +57,8 @@ const ROW_KEYS = [
   // Bluetooth: the charge-status comparison (absent on serial / tcp).
   "charge_status",
   "charge_elapsed",
+  "rcv_time",
+  "rfv_time",
 ];
 
 const DIRECTION_TEXT = {
@@ -224,31 +226,47 @@ export function renderBank(hass, config) {
 </section>`;
 
   const rows = config.packs.length
-    ? `<div class="rows">${config.packs.map((p) => renderPackRow(hass, p)).join("")}</div>`
+    ? `<div class="rows">${config.packs.map((p) => renderPackRow(hass, p, { extraHtml: config.charge_status === true ? chargeStripHtml(hass, p) : "" })).join("")}</div>`
     : `<div class="card empty secondary">No packs discovered yet. Packs appear here after the bridge has confirmed them.</div>`;
-  const charge = config.charge_status === true && config.packs.length ? chargeComparisonHtml(hass, config.packs) : "";
-  return `<div class="bank">${header}${charge}${rows}</div>`;
+  return `<div class="bank">${header}${rows}</div>`;
 }
 
 /**
- * Bluetooth (OWNER_DECISIONS_V3 D3, optional bank comparison): one small tile
- * per pack with the charge status its BMS reports and the time it measured
- * in it; a pack that is not current is greyed like its row. Each tile links
- * to the pack's tab.
+ * The BMS's one charge-phase timer against the configured duration of a
+ * phase: "12m 30s / 1h 00m". The timer measures the time in the *current*
+ * charge status, so it belongs to this phase only while the pack is in it;
+ * otherwise "—" stands in for it. Missing setting: "—" too.
  */
-export function chargeComparisonHtml(hass, packs) {
-  const tiles = packs
-    .map((p) => {
-      const e = p.entities;
-      const stale = packFreshness(hass, p).bucket !== "current";
-      const status = displayState(hass?.states?.[e.charge_status], { hass });
-      const elapsed = elapsedText(hass?.states?.[e.charge_elapsed]);
-      const sub = !status.missing && elapsed !== null ? `<span class="sub" data-elapsed>for ${esc(elapsed)}</span>` : "";
-      const tile = `<div class="tile${stale ? " stale" : ""}" data-key="charge_status" data-pack-id="${esc(p.pack_id)}"><span class="lbl">${esc(p.name)}</span><span class="val">${valueHtml(status)}</span>${sub}</div>`;
-      return navWrap(tile, p.route, `Open ${p.name}`, true);
-    })
-    .join("");
-  return `<section class="card chargecmp"><h3 class="sub-h">Charge status</h3><div class="tiles cmp">${tiles}</div></section>`;
+export function phaseTimerModel(hass, e, phase, settingKey) {
+  const status = hass?.states?.[e.charge_status];
+  const setting = hass?.states?.[e[settingKey]];
+  const inPhase = missingReason(status) === null && status.state === phase;
+  const elapsed = inPhase ? elapsedText(hass?.states?.[e.charge_elapsed]) : null;
+  const set = elapsedText(setting);
+  if (elapsed === null && set === null) {
+    return displayNumber(null, { reason: missingReason(setting) ?? "Unknown" });
+  }
+  return { text: `${elapsed ?? DASH} / ${set ?? DASH}`, unit: "", missing: false, reason: null, value: null };
+}
+
+function stripTile(label, model, key, sub) {
+  return `<div class="tile" data-key="${esc(key)}"><span class="lbl">${esc(label)}</span><span class="val">${valueHtml(model)}</span><span class="sub">${esc(sub)}</span></div>`;
+}
+
+/**
+ * Bluetooth (OWNER_DECISIONS_V3 D3): per pack row the charge status the BMS
+ * reports, and the RCV / RFV timers as "elapsed / set" (``phaseTimerModel``).
+ * Empty for a pack without a charge status entity (serial / tcp).
+ */
+export function chargeStripHtml(hass, pack) {
+  const e = pack.entities;
+  if (!e.charge_status) return "";
+  const status = displayState(hass?.states?.[e.charge_status], { hass });
+  return `<div class="tiles chargestrip" data-charge-strip>${[
+    stripTile("Charge status", status, "charge_status", "Reported by the BMS"),
+    stripTile("RCV time", phaseTimerModel(hass, e, "Absorption", "rcv_time"), "rcv_time", "elapsed in Absorption / set"),
+    stripTile("RFV time", phaseTimerModel(hass, e, "Float", "rfv_time"), "rfv_time", "elapsed in Float / set"),
+  ].join("")}</div>`;
 }
 
 /**
@@ -307,12 +325,7 @@ a.packlink { display: inline; min-height: 0; color: var(--bbc-text); text-decora
 .sub { display: block; font-size: 0.8em; color: var(--bbc-text-secondary); }
 .context { font-size: 0.85em; }
 .rows { display: flex; flex-direction: column; gap: 10px; }
-.chargecmp { display: flex; flex-direction: column; gap: 8px; container-type: inline-size; }
-.cmp { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.cmp a.nav { min-height: 0; border-radius: 8px; }
-.cmp a.nav:hover .tile { border-color: var(--bbc-selection); }
-@container (max-width: 900px) { .cmp { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 480px) { .cmp { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`;
+`;
   }
 
   normalizeConfig(config) {

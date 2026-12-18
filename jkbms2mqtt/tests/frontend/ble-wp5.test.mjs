@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 const charge = await mod("charge.js");
+const bank = await mod("bank.js");
 const legend = await mod("legend.js");
 const row = await mod("setting-row.js");
 
@@ -155,32 +156,46 @@ test("elapsedText: seconds, minutes, hours and the entity's own unit", () => {
   assert.match(squash(bare.shadowRoot.querySelector('[data-kind="setpoints"]')), /—$/);
 });
 
-// ---- bank comparison --------------------------------------------------------------------------
+// ---- bank: charge strip per pack row ---------------------------------------------------------
 
-test("bank: compact charge-status comparison, one linked tile per pack; serial bank has none", () => {
+test("bank: every pack row shows charge status and RCV / RFV as elapsed / set; serial rows have none", () => {
   const bankCfg = cards(ble.views[0])[0];
   const st = { [MODE]: S("bluetooth") };
   bankCfg.packs.forEach((p, i) => {
     Object.assign(st, packStates(p), {
       [p.entities.charge_status]: S(["Bulk", "Absorption", "Float"][i % 3]),
-      [p.entities.charge_elapsed]: S(String(60 * (i + 1)), { unit_of_measurement: "s" }),
+      [p.entities.charge_elapsed]: S(String(750 * (i + 1)), { unit_of_measurement: "s" }),
+      [p.entities.rcv_time]: S("1.0", { unit_of_measurement: "h" }),
+      [p.entities.rfv_time]: S("6.0", { unit_of_measurement: "h" }),
     });
   });
   delete st[bankCfg.packs[5].entities.charge_status];
-  st[bankCfg.packs[4].entities.voltage] = S("unavailable");
+  delete st[bankCfg.packs[5].entities.rcv_time];
+  delete st[bankCfg.packs[5].entities.rfv_time];
   const el = mount("bbc-bank-card", bankCfg, fakeHass(st));
-  const tiles = [...el.shadowRoot.querySelectorAll(".chargecmp .tile")];
-  assert.equal(tiles.length, 6);
-  assert.equal(squash(tiles[0]), "BMS 0Bulkfor 1m 00s");
-  assert.equal(squash(tiles[1]), "BMS 2Absorptionfor 2m 00s");
-  assert.equal(squash(tiles[5]), "BMS 6—Not received");
-  assert.ok(tiles[4].classList.contains("stale"));
-  assert.equal(tiles[1].closest("a.nav").getAttribute("href"), bankCfg.packs[1].route);
-  // The strip sits between the header and the pack rows.
-  const order = [...el.shadowRoot.querySelector(".bank").children].map((c) => c.className.split(" ").at(-1));
-  assert.deepEqual(order, ["bankhead", "chargecmp", "rows"]);
+  const rows = [...el.shadowRoot.querySelectorAll(".rows .row")];
+  assert.equal(rows.length, 6);
+  const strip = (r) => [...r.querySelectorAll("[data-charge-strip] .tile .val")].map(squash);
+  // Bulk: no phase timer runs, only the settings.
+  assert.deepEqual(strip(rows[0]), ["Bulk", "— / 1h 00m", "— / 6h 00m"]);
+  // Absorption: the BMS timer (1500 s) against RCV time.
+  assert.deepEqual(strip(rows[1]), ["Absorption", "25m 00s / 1h 00m", "— / 6h 00m"]);
+  // Float: the timer (2250 s) against RFV time.
+  assert.deepEqual(strip(rows[2]), ["Float", "— / 1h 00m", "37m 30s / 6h 00m"]);
+  // Nothing known: a reason, never a made-up value.
+  assert.deepEqual(strip(rows[5]), ["—Not received", "—Not received", "—Not received"]);
+  // No separate comparison block any more.
+  assert.equal(el.shadowRoot.querySelector(".chargecmp"), null);
   const plain = mount("bbc-bank-card", cards(serial.views[0])[0], fakeHass({}));
-  assert.equal(plain.shadowRoot.querySelector(".chargecmp"), null);
+  assert.equal(plain.shadowRoot.querySelector("[data-charge-strip]"), null);
+});
+
+test("bank: charge strip only when the card asks for it; a pack without charge entities has none", () => {
+  const bankCfg = cards(ble.views[0])[0];
+  const off = mount("bbc-bank-card", { ...bankCfg, charge_status: false }, fakeHass({}));
+  assert.equal(off.shadowRoot.querySelector("[data-charge-strip]"), null);
+  const p = bankCfg.packs[0];
+  assert.equal(bank.chargeStripHtml(fakeHass({}), { ...p, entities: { ...p.entities, charge_status: undefined } }), "");
 });
 
 test("bank card: an update of an entity it does not show causes no render (ids listed twice count once)", () => {

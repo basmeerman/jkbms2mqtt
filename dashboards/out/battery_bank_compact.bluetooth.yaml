@@ -103,6 +103,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       - pack_id: p002
         name: BMS 2
         role: slave
@@ -185,6 +187,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       - pack_id: p003
         name: BMS 3
         role: slave
@@ -267,6 +271,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       - pack_id: p004
         name: BMS 4
         role: slave
@@ -349,6 +355,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       - pack_id: p005
         name: BMS 5
         role: slave
@@ -431,6 +439,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       - pack_id: p006
         name: BMS 6
         role: slave
@@ -513,6 +523,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       charge_status: true
     - type: custom:bbc-legend-card
       variant: bank
@@ -607,6 +619,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       - pack_id: p002
         name: BMS 2
         role: slave
@@ -689,6 +703,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       - pack_id: p003
         name: BMS 3
         role: slave
@@ -771,6 +787,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       - pack_id: p004
         name: BMS 4
         role: slave
@@ -853,6 +871,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       - pack_id: p005
         name: BMS 5
         role: slave
@@ -935,6 +955,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       - pack_id: p006
         name: BMS 6
         role: slave
@@ -1017,6 +1039,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
     - type: custom:bbc-legend-card
       variant: overview
 - title: Capacity
@@ -1116,6 +1140,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1201,6 +1227,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1286,6 +1314,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1371,6 +1401,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1456,6 +1488,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1541,6 +1575,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       navigate: true
     - type: custom:bbc-history-card
       title: Charge timeline (all packs)
@@ -1739,6 +1775,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       navigate: false
     - type: custom:bbc-charge-card
       title: Charging
@@ -1825,6 +1863,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       setpoints:
       - key: cell_request_charge_voltage
         label: Charge voltage request
@@ -1983,6 +2023,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -3128,6 +3170,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       navigate: false
     - type: custom:bbc-charge-card
       title: Charging
@@ -3214,6 +3258,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       setpoints:
       - key: cell_request_charge_voltage
         label: Charge voltage request
@@ -3372,6 +3418,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -4517,6 +4565,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       navigate: false
     - type: custom:bbc-charge-card
       title: Charging
@@ -4603,6 +4653,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       setpoints:
       - key: cell_request_charge_voltage
         label: Charge voltage request
@@ -4761,6 +4813,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -5906,6 +5960,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       navigate: false
     - type: custom:bbc-charge-card
       title: Charging
@@ -5992,6 +6048,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       setpoints:
       - key: cell_request_charge_voltage
         label: Charge voltage request
@@ -6150,6 +6208,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -7295,6 +7355,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       navigate: false
     - type: custom:bbc-charge-card
       title: Charging
@@ -7381,6 +7443,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       setpoints:
       - key: cell_request_charge_voltage
         label: Charge voltage request
@@ -7539,6 +7603,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -8684,6 +8750,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       navigate: false
     - type: custom:bbc-charge-card
       title: Charging
@@ -8770,6 +8838,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       setpoints:
       - key: cell_request_charge_voltage
         label: Charge voltage request
@@ -8928,6 +8998,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       navigate: false
       detail: true
     - type: entities

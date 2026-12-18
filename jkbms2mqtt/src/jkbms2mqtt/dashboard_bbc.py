@@ -323,6 +323,9 @@ def _charge_entities(pack: DashboardPack) -> Card:
         "charge_status": ble_entity(pack, "charge_status_id", "text"),
         "charge_elapsed": ble_entity(pack, "charge_status_elapsed_s"),
         "balancer_status": ble_entity(pack, "balancer_status_id", "text"),
+        # Configured durations of the charge / float voltage request (Bank row timers).
+        "rcv_time": ble_entity(pack, "cell_request_charge_voltage_time"),
+        "rfv_time": ble_entity(pack, "cell_request_float_voltage_time"),
     }
 
 
@@ -784,8 +787,8 @@ def _view(title: str, path: str, cards: list[Card]) -> Card:
 
 def bank_view(packs: Sequence[DashboardPack], *, stale_after_s: int,
               protocol: str = DEFAULT_PROTOCOL) -> Card:
-    """Bank card + legend; with bluetooth the card also compares the packs'
-    charge status (``charge_status: true``)."""
+    """Bank card + legend; with bluetooth every pack row also shows its charge
+    status and RCV / RFV timers (``charge_status: true``)."""
     ble = protocol == BLUETOOTH and bool(packs)
     bank_card: Card = {
         "type": "custom:bbc-bank-card",

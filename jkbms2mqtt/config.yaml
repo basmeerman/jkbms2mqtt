@@ -1,6 +1,6 @@
 ---
 name: jkbms2mqtt
-version: "3.3.1"
+version: "3.4.0"
 slug: jkbms2mqtt
 description: JK-BMS to MQTT bridge over RS485 Modbus (serial / TCP) or Bluetooth via an ESP32 gateway
 url: https://github.com/basmeerman/jkbms2mqtt

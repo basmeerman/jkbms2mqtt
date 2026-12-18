@@ -411,7 +411,7 @@ function footerNotes(hass, pack, fresh) {
 }
 
 /** Compact stacked row for the Bank page: same blocks, fewer fields. */
-export function renderPackRow(hass, pack, { now } = {}) {
+export function renderPackRow(hass, pack, { now, extraHtml = "" } = {}) {
   const e = pack.entities;
   const fresh = packFreshness(hass, pack, { now });
   const current = currentModel(hass, pack);
@@ -432,6 +432,7 @@ export function renderPackRow(hass, pack, { now } = {}) {
     ${cellExtremeTile(hass, pack, "min")}
     ${cellExtremeTile(hass, pack, "max")}
   </div>
+  ${extraHtml}
   <div class="badges">
     ${statusBadge("Charge", st(hass, e.charge), { stale })}
     ${statusBadge("Discharge", st(hass, e.discharge), { stale })}
@@ -505,6 +506,8 @@ h4 { color: var(--bbc-text); }
 .ident { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .ident .avail { font-size: 0.8em; }
 .rowtiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* Bluetooth: the charge strip sits right under the six tiles, in their column. */
+.chargestrip { grid-column: 3; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .row .badges { justify-content: flex-end; }
 @container row (max-width: 1240px) {
   .rowin { grid-template-columns: 150px 52px minmax(0, 1fr); }
@@ -513,6 +516,11 @@ h4 { color: var(--bbc-text); }
 @container row (max-width: 820px) {
   .rowin { grid-template-columns: minmax(0, 1fr) 52px; }
   .rowtiles { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .chargestrip { grid-column: 1 / -1; grid-row: auto; }
+}
+@container row (max-width: 520px) {
+  .chargestrip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chargestrip .tile:first-child { grid-column: 1 / -1; }
 }
 @container row (max-width: 420px) {
   .rowtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

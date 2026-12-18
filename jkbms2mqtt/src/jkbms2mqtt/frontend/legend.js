@@ -90,9 +90,11 @@ export const CHARGE_LEGEND = [
   ["RCV / RFV time", "Configured duration of the charge (absorption) and float voltage request; not the measured time in charge status."],
 ];
 
-/** Bluetooth: the charge-status comparison on the Bank tab. */
+/** Bluetooth: the charge strip of each pack row on the Bank tab. */
 export const BANK_CHARGE_LEGEND = [
-  ["Charge status", "Charging phase each pack's BMS reports now, with the time it has measured in that phase."],
+  ["Charge status", "Charging phase each pack's BMS reports now: Bulk, Absorption or Float."],
+  ["RCV time", "Time the BMS has measured in Absorption / configured charge voltage request (RCV) time. The BMS has one timer for its current charge status, so the elapsed part shows only while the pack is in Absorption."],
+  ["RFV time", "Time the BMS has measured in Float / configured float voltage request (RFV) time; the elapsed part shows only while the pack is in Float."],
 ];
 
 /** Bluetooth: the O12 charge timeline on the Capacity tab. */
