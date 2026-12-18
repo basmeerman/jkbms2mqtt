@@ -7,6 +7,16 @@
 Legend: **[V]** verified fact (command output or code read in this assessment) ·
 **[A]** assumption · **[HW]** needs hardware evidence that does not exist yet.
 
+## Update 2026-12-18 — two gateways on hardware, released as 3.3.0
+
+- Both gateways run firmware `jk_ble_gateway/1.2.0` [V `/diag.json`]. S3 `jk-ble-gateway`: packs 0, 2, 3
+  (no rotation needed). LOLIN D32 `jk-ble-gateway-2` (Wi-Fi, garden house): packs 4, 5, 6. All six links
+  connected and streaming all three frame types; no reconnects [V `/frames.json`].
+- D32 with Wi-Fi + three links, first minute: `heap_internal_free` 67.7 KB, `heap_min` 64.9 KB, largest block
+  41 KB [V `/diag.json`]. Four links on the D32 still [HW]. S3 RSSI to pack 2 is weak (-90 dBm).
+- Branch merged to `main` as 3.3.0 (frontend module version bumped with it). Full local CI green: 1744 pytest
+  at 100 % branch coverage, ruff, mypy, dashboards in sync, 153 frontend tests.
+
 ## Update 2026-12-18 — several BLE gateways in the add-on (branch `ble/multi-gateway`)
 
 Owner 2026-12-18: build multi-gateway support into the add-on now (firmware
@@ -59,7 +69,7 @@ WP5 dashboard (protocol `bluetooth` only; serial/tcp unchanged):
 - Legends list the charge / timeline definitions only where shown; colours unchanged. `base.js` now counts each entity id once (cards no longer re-render on unrelated updates).
 - Local E2E (127.0.0.1 only: mosquitto, HA 2026.2.3, bridge on `bluetooth`, fake gateway publishing the syssi fixture frames for addresses 0,2,3,4,5,6): every BLE entity id the dashboard references exists in the HA entity registry; screenshots light/dark at 1440 and 390 px. The only registry misses are the unverified packed-bit twins, as on serial (hidden unless `debug_unverified_fields`).
 
-Open: JK app labels for the BLE-only settings need a primary source (screenshot) before they can replace "BMS label not verified"; `charge_status_elapsed_s` unit still unverified on hardware; BLE label "Heating" (setting) and the RS485 live "Heating" would share an entity id only with `debug_unverified_fields` on; frontend module version is still 3.2.1 (cache-busting needs a version bump at release).
+Open: JK app labels for the BLE-only settings need a primary source (screenshot) before they can replace "BMS label not verified"; `charge_status_elapsed_s` unit still unverified on hardware; BLE label "Heating" (setting) and the RS485 live "Heating" would share an entity id only with `debug_unverified_fields` on; frontend module version bumped to 3.3.0 at release.
 
 ## Update 2026-12-16 — bridge side of BLE (branch `ble/bridge`, not pushed)
 
