@@ -1,0 +1,133 @@
+# JK BMS BLE gateway - LOLIN D32 (ESP32-WROOM-32, 4 MB flash, no PSRAM), Wi-Fi. A second (or temporary) gateway
+# next to jk-ble-gateway-s3-eth.yaml: the same component, contract (CONTRACT_V2.md), setup/admin page and command
+# signing; up to FOUR BMS links. Setup, flashing and rollback: GATEWAY_SETUP.md (section "LOLIN D32").
+#
+# GENERIC FIRMWARE: no MAC, broker, password, key or Wi-Fi credentials in this file, no secrets.yaml.
+# 1. Flash over USB (`esphome run jk-ble-gateway-d32.yaml`).
+# 2. Wi-Fi: with the D32 still on USB, open https://web.esphome.io , "Connect", pick the port, "Configure Wi-Fi"
+#    (Improv serial). Stored in flash; the gateway joins the network and keeps the credentials across reflashes.
+# 3. Open http://jk-ble-gateway-2.local/ : admin password, MQTT broker, gateway id (must differ from the other
+#    gateway, e.g. jk-ble-b), the BMS MAC per bus address (1 to 4 links), command key (paste the SAME key as on the
+#    first gateway: the add-on has one bluetooth.command_key).
+#
+# Not verified on hardware: four links next to Wi-Fi on a no-PSRAM ESP32, RAM at runtime, Improv on the D32's
+# CP2104. Watch heap_internal_min / heap_internal_block in the health message (GATEWAY_SETUP.md section 6).
+#
+# Pinned toolchain: ESPHome 2026.11.3, ESP-IDF 5.5.6, as the S3 build.
+
+substitutions:
+  # Node name = default mDNS name and default gateway id until one is set in the web app. Differs from the S3
+  # gateway's default so two fresh gateways never share a name or MQTT topics.
+  node_name: jk-ble-gateway-2
+  ntp_server: pool.ntp.org
+
+esphome:
+  name: ${node_name}
+  friendly_name: JK BLE gateway 2
+  comment: "JK BMS BLE -> MQTT raw-frame gateway (jkbms2mqtt CONTRACT_V2), LOLIN D32, configured in the browser"
+  min_version: 2026.11.0
+  project:
+    name: basmeerman.jk-ble-gateway-d32
+    version: 1.2.0
+
+esp32:
+  board: lolin_d32
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # As the S3 build: headroom for the admin page's request headers, shorter URL buffers on the httpd stack.
+      CONFIG_HTTPD_MAX_REQ_HDR_LEN: "2048"
+      CONFIG_HTTPD_MAX_URI_LEN: "128"
+
+logger:
+  level: WARN
+
+# No credentials here: set by Improv serial (step 2 above) and kept in flash. Power save stays at ESPHome's default
+# for Wi-Fi with BLE (light): Wi-Fi and BLE share the one radio.
+wifi:
+
+improv_serial:
+
+mdns:
+
+# No native ESPHome OTA, as the S3 build: firmware updates go through the authenticated upload on /admin (or USB).
+
+mqtt:
+  broker: unconfigured.invalid
+  enable_on_boot: false
+  discovery: false
+  discover_ip: false
+  log_topic: null
+  topic_prefix: jkbms2mqtt/ble/v2/${node_name}
+  birth_message:
+    topic: jkbms2mqtt/ble/v2/${node_name}/status
+    payload: online
+    qos: 1
+    retain: true
+  will_message:
+    topic: jkbms2mqtt/ble/v2/${node_name}/status
+    payload: offline
+    qos: 1
+    retain: true
+  shutdown_message:
+    topic: jkbms2mqtt/ble/v2/${node_name}/status
+    payload: offline
+    qos: 1
+    retain: true
+  reboot_timeout: 0s
+
+time:
+  - platform: sntp
+    id: sntp_time
+    servers:
+      - ${ntp_server}
+
+esp32_ble:
+  # Four links plus one spare slot. On the S3 the controller needed headroom above the link count (see the S3 YAML);
+  # whether the classic ESP32 does is not verified.
+  max_connections: 5
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+# One ble_client per link; the MACs MUST stay 00:00:00:00:00:00 (the real ones come from the web app).
+ble_client:
+  - id: link0_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link1_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link2_client
+    mac_address: "00:00:00:00:00:00"
+  - id: link3_client
+    mac_address: "00:00:00:00:00:00"
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [jk_ble_gateway]
+
+jk_ble_gateway:
+  id: gateway
+  time_id: sntp_time
+  gateway_id: ${node_name}
+  frame_interval: 5s
+  info_interval: 60s
+  health_interval: 30s
+  reconnect_min: 5s
+  reconnect_max: 300s
+  stable_after: 60s
+  stale_timeout: 60s
+  # LOLIN D32 has no BOOT button wired for use at run time (GPIO0 is the strap the auto-reset circuit drives);
+  # factory reset is on /admin, or erase the flash over USB.
+  # Defaults for the four rows of the setup page (the second half of the owner's bank); changed in the web app.
+  links:
+    - ble_client_id: link0_client
+      bus_address: 4
+    - ble_client_id: link1_client
+      bus_address: 5
+    - ble_client_id: link2_client
+      bus_address: 6
+    - ble_client_id: link3_client
+      bus_address: 3

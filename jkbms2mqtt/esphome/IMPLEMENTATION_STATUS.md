@@ -25,6 +25,16 @@ add-on side only; the firmware is unchanged.
 - Gateway diagnostics: one gateway keeps `jkbms2mqtt/ble_gateway/{status,health}`
   and the `jkbms2mqtt_bridge_ble_gateway_*` ids; with more, each gateway's
   carry its node name. Pack entities never change. [V unit]
+- Learnt split (owner 2026-12-18): `gateway_id: "jk-ble-a; jk-ble-b"` lets every
+  gateway serve every pack; the bridge takes a pack's frames from one gateway at
+  a time (its owner, set by the first frames) and lets another take over only
+  when the owner is offline, its link to the pack is down, or it sent no frame
+  for `frame_stale_s`. Retained link messages claim nothing. Per-pack diagnostic
+  `BLE gateway`. The fixed form above still pins it. [V unit]
+- `jk-ble-gateway-d32.yaml`: LOLIN D32 as a temporary second gateway, up to four
+  links, Wi-Fi via Improv serial (no credentials in the build). Compiled with
+  ESPHome 2026.11.3: static RAM 75,188 of 124,580 B (60.4 %), flash 72.4 % [V compile].
+  Runtime heap with Wi-Fi + four links [HW].
 - Not verified: two real ESPs on one broker (MLT-08).
 
 ## Update 2026-12-17 — owner decisions + WP5 dashboard (branch `ble/wp5-dashboard`, not pushed)

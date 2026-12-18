@@ -131,6 +131,32 @@ is disconnected and the link that has waited longest gets the slot. With six BMS
 2.5 minutes once every 15 minutes. Each swap is one BLE connect, so one BMS beep. A parked link reports
 `disconnected`; a signed write to it is rejected (`link_not_connected`). `/diag.json` records each swap (event 18).
 
+## 6c. Two gateways: LOLIN D32 as the second one
+
+`jk-ble-gateway-d32.yaml` builds the same gateway for a LOLIN D32 (ESP32-WROOM-32, no PSRAM, Wi-Fi only) with up
+to **four** links; the S3 build takes one to six. Split the bank over both, e.g. 0, 2, 3 on the S3 and 4, 5, 6 on
+the D32, so neither runs more than four links and neither rotates.
+
+1. Flash over USB: `esphome run jk-ble-gateway-d32.yaml` (the D32's USB port is a CP2104 serial bridge).
+2. Wi-Fi, D32 still on USB: open https://web.esphome.io in Chrome or Edge, "Connect", pick the port, "Configure
+   Wi-Fi" (Improv serial). The credentials are kept in flash, also across reflashes.
+3. Open `http://jk-ble-gateway-2.local/` (or its IP from the router) and do the setup of section 2, with:
+   - **Gateway id**: different from the first gateway (e.g. `jk-ble-a` on the S3, `jk-ble-b` on the D32).
+   - **BMS links**: up to four rows. Give each BMS to one gateway only; take the D32's packs off the S3 (clear their
+     MAC on the S3's `/admin`, save, reboot), else both try to connect and only one gets the BMS.
+   - **Command key**: paste the S3's key (the add-on has one `bluetooth.command_key` for all gateways). The
+     fingerprints on both admin pages must match.
+4. Add-on: `bluetooth.gateway_id: "jk-ble-a; jk-ble-b"`, `bms_ids` all six. The add-on learns which gateway serves
+   which pack from the frames (DOCS.md, "More than one gateway"); each pack's *BLE gateway* diagnostic shows it.
+   Moving a pack later = change the MACs on the two gateways only.
+
+The D32 has no run-time BOOT button: factory reset is on `/admin`, or erase the flash over USB. Not verified on
+hardware: four links next to Wi-Fi on the WROOM's internal RAM; watch `heap_internal_min` and
+`heap_internal_block` in its health (section 6) during the first days.
+
+Removing the D32 again: move its
+packs back to the S3 (MACs on `/admin`), and set `gateway_id` back to the S3's id alone.
+
 ## 7. Rollback
 
 - Bridge side: the add-on keeps working with its RS485 source; switch the BMS source back (no ESP needed).
