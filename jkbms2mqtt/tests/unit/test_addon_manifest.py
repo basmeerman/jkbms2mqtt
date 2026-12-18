@@ -17,9 +17,9 @@ import yaml
 from jkbms2mqtt.config import (
     OPTION_GROUPS,
     LogLevel,
+    Protocol,
     Settings,
     Topology,
-    Transport,
     flatten_options,
 )
 from jkbms2mqtt.store import StorePaths
@@ -59,7 +59,7 @@ def test_defaults_are_valid_settings() -> None:
 def test_choice_lists_match_the_enums() -> None:
     schema = MANIFEST["schema"]
     assert _choices(schema["bus"]["topology"]) == {t.value for t in Topology}
-    assert _choices(schema["connection"]["transport"]) == {t.value for t in Transport}
+    assert _choices(schema["connection"]["protocol"]) == {p.value for p in Protocol}
     assert _choices(schema["diagnostics"]["log_level"]) == {lv.value for lv in LogLevel}
 
 

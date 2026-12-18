@@ -21,20 +21,46 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from enum import Enum, unique
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 HA_OPTIONS_PATH = Path("/data/options.json")
 
 
 @unique
+class Protocol(str, Enum):
+    """The one source of BMS data of this bridge (OWNER_DECISIONS_V3 D1).
+
+    ``SERIAL`` / ``TCP``: the RS485 Modbus stack over a USB adapter or an
+    RTU-over-TCP gateway, with the active / passive sub-choice of
+    ``Topology``. ``BLUETOOTH``: raw JK BLE frames forwarded by an ESP32
+    gateway over MQTT (``esphome/CONTRACT_V2.md``). Exactly one per bridge: no
+    blending, no sidecar.
+    """
+
+    SERIAL = "serial"
+    TCP = "tcp"
+    BLUETOOTH = "bluetooth"
+
+
+@unique
 class Transport(str, Enum):
+    """The RS485 physical link of ``serial`` / ``tcp`` (the 3.2 option values)."""
+
     TCP_GATEWAY = "tcp_gateway"
     USB_SERIAL = "usb_serial"
+
+
+# The 3.2 ``connection.transport`` value -> its 3.3 ``connection.protocol``.
+TRANSPORT_TO_PROTOCOL: dict[str, str] = {
+    Transport.TCP_GATEWAY.value: Protocol.TCP.value,
+    Transport.USB_SERIAL.value: Protocol.SERIAL.value,
+}
 
 
 @unique
@@ -53,6 +79,11 @@ class Topology(str, Enum):
 # Values renamed in 2.6.0, still accepted so an unmigrated install starts.
 LEGACY_TOPOLOGY = {"master_poll": Topology.ACTIVE_POLLING.value}
 
+# ESPHome node name of the BLE gateway: one MQTT topic level, no wildcards.
+GATEWAY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# The HMAC key shared with the ESP (CONTRACT_V2 §4): 32 random bytes as hex.
+COMMAND_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
 # Bus addresses. 0 is a JK master's own address on its native bus, and the
 # Modbus broadcast address: no pack answers a request to 0, and a write to 0
 # reaches every pack at once — so active polling never addresses it.
@@ -67,12 +98,79 @@ class LogLevel(str, Enum):
     ERROR = "error"
 
 
+def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
+    """The BLE gateways of ``bluetooth.gateway_id`` and the packs each one may serve.
+
+    - **Node names**, separated by ``;`` (``jk-ble`` or ``jk-ble-a; jk-ble-b``):
+      every gateway may serve every pack of ``bms_ids``. Which one does is set
+      on the gateways themselves (the MAC per bus address on their setup page)
+      and learnt by the bridge from the frames (``ble_source``), so the add-on
+      needs no change when a pack moves to another gateway.
+    - **Fixed**: ``<node>: <addresses>`` per gateway, e.g.
+      ``jk-ble-a: 0,2,3; jk-ble-b: 4,5,6``. Every pack of ``bms_ids`` on exactly
+      one gateway; frames of a pack from any other gateway are refused.
+
+    Either way a pack is fed by one gateway at a time, never two. The two forms
+    are not mixed. Raises ``ValueError`` with the reason.
+    """
+    entries = [e.strip() for e in text.split(";")]
+    if entries[-1] == "" and len(entries) > 1:
+        entries.pop()  # one trailing ";" is harmless
+    parsed: list[tuple[str, str | None]] = []
+    for entry in entries:
+        name, sep, rest = (s.strip() for s in entry.partition(":"))
+        if not GATEWAY_ID_RE.fullmatch(name):
+            raise ValueError(
+                "bluetooth.gateway_id: each gateway is its ESPHome node name (letters, "
+                f"digits, '-' and '_'), got {name!r}"
+            )
+        if any(name == n for n, _ in parsed):
+            raise ValueError(f"bluetooth.gateway_id: gateway {name} is listed twice")
+        parsed.append((name, rest if sep else None))
+    fixed = [rest is not None for _, rest in parsed]
+    if not any(fixed):
+        return {name: tuple(sorted(bms_ids)) for name, _ in parsed}
+    if not all(fixed):
+        raise ValueError(
+            "bluetooth.gateway_id: either only node names (the gateways' own link settings "
+            "decide which packs each serves) or every gateway with its packs, "
+            "e.g. jk-ble-a: 0,2,3; jk-ble-b: 4,5,6"
+        )
+    gateways: dict[str, tuple[int, ...]] = {}
+    owner: dict[int, str] = {}
+    for name, spec in parsed:
+        assert spec is not None
+        if not re.fullmatch(r"\d+(\s*,\s*\d+)*", spec):
+            raise ValueError(
+                f"bluetooth.gateway_id: {name}: expected comma-separated bus addresses, got {spec!r}"
+            )
+        addresses = [int(a) for a in spec.split(",")]
+        for address in addresses:
+            if address in owner:
+                raise ValueError(
+                    f"bluetooth.gateway_id: pack {address} is listed on {owner[address]} and "
+                    f"{name}; a pack belongs to one gateway"
+                )
+            owner[address] = name
+        gateways[name] = tuple(sorted(addresses))
+    if set(owner) != set(bms_ids):
+        extra, missing = sorted(set(owner) - set(bms_ids)), sorted(set(bms_ids) - set(owner))
+        raise ValueError(
+            "bluetooth.gateway_id and bms_ids must name the same packs"
+            + (f"; not in bms_ids: {extra}" if extra else "")
+            + (f"; on no gateway: {missing}" if missing else "")
+        )
+    return gateways
+
+
 class Settings(BaseModel):
     """Run-time configuration. Frozen, validated, all-fields-required."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    # hide_input_in_errors: a validation error must never print the raw options,
+    # which hold the MQTT password and the BLE command key.
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
-    transport: Transport = Transport.TCP_GATEWAY
+    protocol: Protocol = Protocol.TCP
     gateway_host: str = "192.168.1.100"
     gateway_port: Annotated[int, Field(ge=1, le=65535)] = 502
     jkbms_path: str = "/dev/ttyUSB0"
@@ -82,6 +180,13 @@ class Settings(BaseModel):
     bms_ids: list[Annotated[int, Field(ge=0, le=MAX_BUS_ADDRESS)]] = Field(default_factory=list)
     topology: Topology = Topology.ACTIVE_POLLING
     poll_interval_s: Annotated[float, Field(ge=1.0, le=60.0)] = 5.0
+
+    # Bluetooth (CONTRACT_V2): the gateway's ESPHome node name, the HMAC key for
+    # signed write commands (empty: no write is ever sent) and the age at which
+    # a BLE frame counts as stale (measured from the ESP's own frame time).
+    ble_gateway_id: str = ""
+    ble_command_key: SecretStr = SecretStr("")
+    ble_frame_stale_s: Annotated[float, Field(ge=5.0, le=600.0)] = 30.0
 
     # Passive listening: a pack that has sent nothing valid for this long is
     # published as unavailable. The JK master's cycle measured 4.74-4.94 s on
@@ -147,7 +252,61 @@ class Settings(BaseModel):
 
     @property
     def passive(self) -> bool:
-        return self.topology is Topology.PASSIVE_LISTENING
+        """Passive listening on the RS485 bus (``serial`` / ``tcp`` only)."""
+        return self.protocol is not Protocol.BLUETOOTH and self.topology is Topology.PASSIVE_LISTENING
+
+    @property
+    def bluetooth(self) -> bool:
+        return self.protocol is Protocol.BLUETOOTH
+
+    @property
+    def transport(self) -> Transport:
+        """The RS485 link of ``serial`` / ``tcp``; bluetooth has none."""
+        if self.protocol is Protocol.TCP:
+            return Transport.TCP_GATEWAY
+        if self.protocol is Protocol.SERIAL:
+            return Transport.USB_SERIAL
+        raise ValueError("protocol=bluetooth has no RS485 transport")
+
+    @property
+    def mode(self) -> str:
+        """The operating mode shown on the bridge device: ``active_polling``,
+        ``passive_listening`` or ``bluetooth``."""
+        return Protocol.BLUETOOTH.value if self.bluetooth else self.topology.value
+
+    @property
+    def ble_gateways(self) -> dict[str, tuple[int, ...]]:
+        """Gateway node name -> the packs it may serve (``parse_gateways``); empty
+        unless bluetooth. Parsed on every call: callers keep the result."""
+        return parse_gateways(self.ble_gateway_id, self.bms_ids) if self.bluetooth else {}
+
+    @property
+    def ble_writes_possible(self) -> bool:
+        """A BLE write can be signed: bluetooth with a command key."""
+        return self.bluetooth and bool(self.ble_command_key.get_secret_value())
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_transport(cls, data: Any) -> Any:
+        """Accept the 3.2 ``transport`` key as ``protocol`` (unmigrated options,
+        YAML or env). Both given must agree."""
+        if not isinstance(data, dict) or "transport" not in data:
+            return data
+        data = dict(data)
+        raw = data.pop("transport")
+        value = raw.value if isinstance(raw, Enum) else raw
+        if value not in TRANSPORT_TO_PROTOCOL:
+            raise ValueError(f"transport: unknown value {value!r}")
+        mapped = TRANSPORT_TO_PROTOCOL[value]
+        given = data.get("protocol")
+        given = given.value if isinstance(given, Enum) else given
+        if given is not None and given != mapped:
+            raise ValueError(
+                f"connection: transport={value} (3.2) and protocol={given} disagree; "
+                "remove transport"
+            )
+        data["protocol"] = mapped
+        return data
 
     @field_validator("topology", mode="before")
     @classmethod
@@ -173,13 +332,30 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
-        if self.transport is Transport.TCP_GATEWAY and not self.gateway_host:
-            raise ValueError("transport=tcp_gateway requires a non-empty gateway_host")
-        if self.transport is Transport.USB_SERIAL and not self.jkbms_path:
-            raise ValueError("transport=usb_serial requires a non-empty jkbms_path")
+        if self.protocol is Protocol.TCP and not self.gateway_host:
+            raise ValueError("protocol=tcp requires a non-empty gateway_host")
+        if self.protocol is Protocol.SERIAL and not self.jkbms_path:
+            raise ValueError("protocol=serial requires a non-empty serial_device (jkbms_path)")
         if len(self.bms_ids) != len(set(self.bms_ids)):
             raise ValueError(f"bms_ids contains duplicates: {self.bms_ids}")
-        if self.passive:
+        key = self.ble_command_key.get_secret_value()
+        if key and not COMMAND_KEY_RE.fullmatch(key):
+            # Never echo the value: it is a secret.
+            raise ValueError("bluetooth.command_key must be 64 hex characters (32 bytes) or empty")
+        if self.bluetooth:
+            if not self.ble_gateway_id.strip():
+                raise ValueError(
+                    "protocol=bluetooth requires bluetooth.gateway_id: the ESPHome node name "
+                    "(letters, digits, '-' and '_'), or for more gateways "
+                    "<node>:<addresses> separated by ';'"
+                )
+            if not self.bms_ids:
+                raise ValueError(
+                    "protocol=bluetooth requires bms_ids: the bus addresses the gateways' "
+                    "BLE links are configured for, e.g. 0,2,3,4,5,6"
+                )
+            parse_gateways(self.ble_gateway_id, self.bms_ids)
+        elif self.passive:
             if self.enable_basic_writes or self.enable_safety_writes:
                 raise ValueError(
                     "topology=passive_listening never transmits, so it cannot write "
@@ -241,7 +417,7 @@ def load_settings(
 # Option groups as the add-on UI shows them: group -> {option key: Settings field}.
 OPTION_GROUPS: dict[str, dict[str, str]] = {
     "connection": {
-        "transport": "transport",
+        "protocol": "protocol",
         "gateway_host": "gateway_host",
         "gateway_port": "gateway_port",
         "serial_device": "jkbms_path",
@@ -259,6 +435,11 @@ OPTION_GROUPS: dict[str, dict[str, str]] = {
     },
     "passive_listening": {
         "stale_after_s": "stale_after_s",
+    },
+    "bluetooth": {
+        "gateway_id": "ble_gateway_id",
+        "command_key": "ble_command_key",
+        "frame_stale_s": "ble_frame_stale_s",
     },
     "mqtt": {
         "host": "mqtt_host",
@@ -284,10 +465,23 @@ OPTION_GROUPS: dict[str, dict[str, str]] = {
     },
 }
 
-# The flat option keys of 2.5.x and earlier — exactly the Settings fields.
-LEGACY_KEYS: frozenset[str] = frozenset(
-    field for group in OPTION_GROUPS.values() for field in group.values()
+# Options of 3.2 that 3.3 replaced, still read from an unmigrated install:
+# group -> {option key: Settings input}. ``Settings`` maps ``transport`` onto
+# ``protocol``; ``options_migration`` rewrites the stored options.
+LEGACY_GROUP_OPTIONS: dict[str, dict[str, str]] = {
+    "connection": {"transport": "transport"},
+}
+
+# Settings fields added after 2.5.x, so never a flat (2.5.x) option key.
+_FIELDS_AFTER_2_5: frozenset[str] = frozenset(
+    {"protocol", "ble_gateway_id", "ble_command_key", "ble_frame_stale_s"}
 )
+
+# The flat option keys of 2.5.x and earlier — the Settings fields of that time
+# (``transport`` included: it became ``protocol`` in 3.3).
+LEGACY_KEYS: frozenset[str] = frozenset(
+    {field for group in OPTION_GROUPS.values() for field in group.values()} - _FIELDS_AFTER_2_5
+) | {"transport"}
 
 # Options removed with the old JK-BMS dashboard in 3.2 (they only shaped that
 # dashboard and its template package). A stored value — grouped, or flat from
@@ -309,10 +503,11 @@ def flatten_options(raw: dict[str, object]) -> dict[str, object]:
         group = OPTION_GROUPS.get(key)
         if group is None or not isinstance(value, dict):
             continue
-        for option, field in group.items():
+        accepted = {**LEGACY_GROUP_OPTIONS.get(key, {}), **group}
+        for option, field in accepted.items():
             if option in value:
                 out[field] = value[option]
-        unknown = set(value) - set(group) - RETIRED_OPTIONS
+        unknown = set(value) - set(accepted) - RETIRED_OPTIONS
         if unknown:
             raise ValueError(f"unknown option(s) in {key}: {sorted(unknown)}")
     for key, value in raw.items():
@@ -339,6 +534,8 @@ def _load_yaml(path: Path) -> dict[str, object]:
 
 _ENV_PREFIX = "JKBMS2MQTT_"
 _ENV_SKIP = frozenset({"CONFIG_YAML"})
+# Kept as strings: a hex key or a gateway id of digits only is no number.
+_ENV_VERBATIM = frozenset({"bms_ids", "ble_command_key", "ble_gateway_id"})
 
 
 def _collect_env(env: dict[str, str]) -> dict[str, object]:
@@ -356,8 +553,8 @@ def _collect_env(env: dict[str, str]) -> dict[str, object]:
         if suffix in _ENV_SKIP:
             continue
         field = suffix.lower()
-        if field == "bms_ids":
-            out[field] = value  # parsed by Settings._parse_bms_ids
+        if field in _ENV_VERBATIM:
+            out[field] = value  # bms_ids: parsed by Settings._parse_bms_ids
         else:
             out[field] = _coerce_env_value(value)
     return out

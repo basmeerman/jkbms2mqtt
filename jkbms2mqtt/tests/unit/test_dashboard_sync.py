@@ -151,8 +151,11 @@ def test_debounce_max_delay_under_a_continuous_burst() -> None:
 class Recorder:
     def __init__(self) -> None:
         self.calls: list[tuple[Path, list[Any], int]] = []
+        self.protocols: list[str] = []
 
-    def __call__(self, config_dir: Path, packs: list[Any], *, stale_after_s: int) -> None:
+    def __call__(self, config_dir: Path, packs: list[Any], *, stale_after_s: int,
+                 protocol: str = "serial") -> None:
+        self.protocols.append(protocol)
         self.calls.append((config_dir, packs, stale_after_s))
 
 

@@ -41,6 +41,7 @@ from jkbms2mqtt.entities import (
     expand_cell_entities,
     writable_component,
 )
+from jkbms2mqtt.protocol.jk_ble import field_by_key
 from jkbms2mqtt.protocol.jk_modbus import MAX_CELLS
 from jkbms2mqtt.protocol.jk_settings import Encoding, WriteTier
 
@@ -137,3 +138,48 @@ MODE_SENSOR: Final = f"sensor.{BRIDGE_DEVICE_NAME}_{ha_slugify(BRIDGE_MODE_NAME)
 def tier_sensor(tier: WriteTier) -> str:
     """Entity id of the bridge sensor reporting whether a write tier is on."""
     return f"binary_sensor.{BRIDGE_DEVICE_NAME}_{tier.value}_writes"
+
+
+# -- bluetooth-only entities (``ble_entities``) ------------------------------------------------
+# Same naming rule: ``<domain>.<device slug>_<slug of the discovery name>``; the
+# names come from the ``jk_ble`` catalog labels and the table below, which
+# ``ble_entities`` publishes. tests/unit/test_dashboard_ble.py checks every id
+# against the discovery payloads.
+
+BLE_LINK_NAMES: Final[dict[str, str]] = {
+    "ble_link": "BLE link",
+    "ble_rssi": "BLE RSSI",
+    "ble_reconnects": "BLE reconnects",
+    "ble_gateway": "BLE gateway",
+    "settings_last_read": "Settings last read",
+    "device_info_last_read": "Device info last read",
+    "unsupported_settings": "Unsupported settings",
+}
+
+
+def ble_link_entity(device_name: str, object_id: str) -> str:
+    """``sensor`` id of a pack's BLE link / read-time / unsupported-settings entity."""
+    return f"sensor.{ha_slugify(device_name)}_{ha_slugify(BLE_LINK_NAMES[object_id])}"
+
+
+def ble_field_entity(device_name: str, key: str, *, part: str = "state") -> str:
+    """Entity id of a BLE-only catalog field (``jk_ble.FIELDS`` row with ``ha``).
+
+    ``part``: ``state`` — its sensor / binary_sensor (a setting's read-only
+    twin); ``text`` — the text sensor of an enum (``text_key``); ``control`` —
+    the number / switch of a writable setting.
+    """
+    f = field_by_key(key)
+    if f.existing is not None or f.ha is None:
+        raise KeyError(key)
+    device = ha_slugify(device_name)
+    if part == "text":
+        if f.text_key is None:
+            raise KeyError(key)
+        return f"sensor.{device}_{ha_slugify(f'{f.label} text')}"
+    if part == "control":
+        if f.write is None:
+            raise KeyError(key)
+        domain = "switch" if f.kind in ("bool", "flag") else "number"
+        return f"{domain}.{device}_{ha_slugify(control_name(f.label))}"
+    return f"{f.ha}.{device}_{ha_slugify(f.label)}"

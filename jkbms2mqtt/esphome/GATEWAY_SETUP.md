@@ -1,0 +1,191 @@
+# JK BLE gateway: setup, operation, rollback
+
+Firmware: `jk-ble-gateway-s3-eth.yaml` + `components/jk_ble_gateway` (contract: [CONTRACT_V2.md](CONTRACT_V2.md)).
+Hardware: Waveshare ESP32-S3-ETH with PoE (SKU 28771): ESP32-S3R8, 8 MB PSRAM, 16 MB flash (W25Q128)
+(https://docs.waveshare.com/ESP32-S3-ETH). BLE range note: the board selects the ceramic or the IPEX antenna with a
+0 Ω resistor; with the gateway in a metal cabinet, an external antenna on IPEX (resistor moved) helps. Toolchain the build was verified with: **ESPHome 2026.11.3**
+(ESP-IDF 5.5.6). Use that version; newer ones may work but were not compiled.
+
+What it does: holds up to six BLE links to JK BMS (one per bus address), publishes each checksum-valid raw frame
+to MQTT (`jkbms2mqtt/ble/v2/<gateway_id>/<address>/frame`), executes only HMAC-signed write commands from the
+bridge, and serves a read-only status page plus a setup/admin page. It decodes nothing itself and has no Home
+Assistant entities.
+
+**One generic firmware.** The YAML contains no MAC, broker, password or key and needs no `secrets.yaml`. You flash
+it once over USB; everything else is set in the browser and stored in the gateway's NVS (flash).
+
+## 1. Build and first flash (USB)
+
+1. Install the pinned ESPHome: `python3 -m venv ~/esphome-2026.11.3 && ~/esphome-2026.11.3/bin/pip install esphome==2026.11.3`.
+2. Connect the board's USB-C port (native USB of the ESP32-S3, GPIO19/20; no UART bridge chip), then from
+   `jkbms2mqtt/esphome`: `esphome run jk-ble-gateway-s3-eth.yaml` and pick the serial port. If the port does not
+   show up or flashing fails, enter download mode: hold BOOT, press and release RESET, then release BOOT
+   (https://docs.waveshare.com/ESP32-S3-ETH/FAQ), and run the command again.
+   (`esphome compile` alone produces `.esphome/build/jk-ble-gateway/build/firmware.factory.bin` for
+   `esptool.py write_flash 0x0 firmware.factory.bin`, and `firmware.ota.bin` for later browser updates.)
+3. Plug in Ethernet (PoE or USB power). The gateway gets its address by DHCP and announces itself by mDNS as
+   `jk-ble-gateway.local` (after setup: `<gateway_id>.local`). If mDNS does not resolve on your network, use the
+   address from the router's lease list.
+
+## 2. First boot: setup mode
+
+1. Open `http://jk-ble-gateway.local/` (or `http://<gateway-ip>/`). Without settings it redirects to `/setup`.
+2. **Step 1, set the admin password immediately** (at least 10 characters). Until it is set, anyone on the same
+   network who opens the page first could set it (the "first-boot window"). The gateway stores only a salted
+   PBKDF2-SHA256 hash.
+3. **Step 2, settings** (you are logged in now):
+   - MQTT broker host or IP, port, username, password.
+   - Gateway id (`a-z 0-9 -`, default `jk-ble-gateway`): the MQTT topic level, the MQTT client id and the mDNS name.
+     The same value goes into the add-on option `bluetooth.gateway_id`.
+   - BMS links: one row per JK bus address (default 0, 2, 3, 4, 5, 6; up to 6 rows, addresses 0-15). Pick each BMS
+     from the scan list (name, MAC, RSSI; "Refresh scan list") or type its MAC. An empty MAC keeps that link off. A
+     BMS connected to the JK app (or to another gateway) does not advertise: close the app first. Cell layout:
+     `auto` (from the software version in the device-info frame: major >= 11 means 32 cells, like syssi
+     `jk02_protocol_version_for_software()`), or force `24S` / `32S`.
+   - Cell-info interval (s, default 5) and, optionally, "The table page needs a login too".
+4. **Command key:** press "Generate new key". The gateway creates 32 bytes with its hardware RNG and shows them
+   **once**: copy the 64 hex characters into the add-on option `bluetooth.command_key` (type password). Afterwards
+   the page only shows the fingerprint (first 8 hex characters of SHA-256 over the key bytes) so you can compare it
+   with the add-on. Alternatively paste an existing key. Without a key the gateway refuses every command (`no_key`).
+5. "Save settings", then "Reboot to apply". MQTT connects and the links are enabled one after the other (2 s, then
+   every 3 s), so the BMS beep once each, not all at the same moment.
+
+## 3. Later changes: `http://<gateway_id>.local/admin`
+
+Log in with the admin password. Change any setting (an empty MQTT password field keeps the stored one), rotate the
+command key (active immediately; update the add-on right away, or writes are refused with `bad_hmac`), change the
+admin password (logs out other sessions), reboot, factory-reset, or update the firmware. Settings take effect after
+a reboot. If you change the gateway id, change `bluetooth.gateway_id` in the add-on too.
+
+Wrong passwords are rate-limited (from the 3rd failure: 1 s, 2 s, 4 s ... up to 5 min lock). Sessions end after
+15 min without use (12 h at most) and on every reboot.
+
+The admin page only answers when opened by IP address or as `<gateway_id>.local` / `jk-ble-gateway.local` (also
+without `.local`): other host names get "421", a defence against DNS rebinding.
+
+**Factory reset** (gateway settings only: admin password, MQTT, MACs, key; nothing on the BMS): on the admin page
+(type `RESET`), or physically by holding the BOOT button for 10 s **while the gateway runs** (holding BOOT while
+powering up enters the ROM download mode instead). The gateway reboots into setup mode. A lost admin password can
+only be recovered this way (or by erasing the flash over USB: `esptool.py erase_flash`, then reflash).
+
+## 4. Firmware updates
+
+- Browser: `/admin` -> "Firmware update" -> choose `firmware.ota.bin` from the ESPHome build output -> "Upload".
+  Needs the admin session. The gateway writes the image into the inactive OTA slot, checks it (`esp_ota_end`:
+  image header, chip, SHA-256), switches the boot slot and reboots. The settings in NVS are kept.
+- USB: `esphome run jk-ble-gateway-s3-eth.yaml` (serial) or `esptool.py write_flash 0x0 firmware.factory.bin`.
+  Flashing does not erase NVS, so the settings survive.
+- There is no ESPHome native OTA (`esphome run --device <ip>`): its password would have to be stored in plaintext.
+
+A reflash reconnects all links, so every BMS beeps once.
+
+## 5. The web page
+
+`http://<gateway_id>.local/` (read-only, no controls; needs the admin login only if you ticked that option):
+
+- Columns = configured BMS; header rows: bus address, MAC suffix, link state (+RSSI), frame age
+  `cell/settings/device` and the cell layout in use.
+- Rows = fields from the field table, grouped. Values are decoded in the browser from the raw frames. The page
+  polls `/frames.json` every 2 s and only rewrites cells whose text changed (yellow flash); the layout never
+  reflows, so it does not jump while you scroll.
+- The field table is compiled in: `web/field_table.js` (generated by the bridge repo) if it exists, else the
+  ~20-field `web/field_table.sample.js`. Rebuild the firmware after the table changes.
+- `GET /frames.json`: last frame of each type per BMS as hex, with `age_ms` and link state. Device-info frames
+  have the device password (bytes 62-77), passcode (97-101) and settings password (118-133) **zeroed** before they
+  are stored, so they never reach MQTT or the page.
+- `GET /scan`: the nearby-device list as JSON (also used by the setup page).
+
+## 6. Reading health
+
+MQTT `jkbms2mqtt/ble/v2/<gateway_id>/health` every 30 s:
+
+| Field | Meaning / what to watch |
+|---|---|
+| `uptime_ms`, `boot_id` | A new `boot_id` = reboot. Unexpected reboots: check `heap_internal_min`. |
+| `heap_internal_free` / `heap_internal_min` / `heap_internal_block` | Internal RAM now / lowest since boot / largest free block. Investigate if `heap_internal_min` drops below ~30 KB or `heap_internal_block` below ~10 KB. |
+| `psram_free` | PSRAM left (frame buffers and Bluedroid allocations live there). |
+| `links`, `links_connected` | Configured links (non-zero MAC) / currently connected. |
+| `time_valid` | SNTP synced. Without it every command is rejected (`time_not_synced`). |
+| `crc_errors` | Frames dropped for a bad checksum (all links). A steady rise points at a weak link. |
+| `frames_published`, `frames_unpublished` | Frames sent / dropped because MQTT was down or its queue full. |
+| `commands_dispatched`, `commands_rejected` | Signed commands sent to a BMS / refused (reason in the `ack`). |
+
+Per link (retained) `…/<address>/link`: `state`, `rssi`, `mac_suffix`, `since_ms`, `reconnects`. A link that drops
+retries after 5 s, 10 s, 20 s … up to 5 min (+0-25 % jitter); the history is forgotten after 60 s of stable data.
+A connected link without any frame for 60 s is dropped and retried the same way. `status` is `online`/`offline`
+(LWT, retained).
+
+Commands: `…/<address>/ack` answers each `command` with `dispatched` (sent once to the BMS, never retried) or
+`rejected` + reason (`bad_hmac`, `expired`, `expiry_too_far`, `issued_before_boot`, `replayed_counter`,
+`address_mismatch`, `unknown_address`, `link_not_connected`, `time_not_synced`, `bad_frame*`,
+`reserved_command`, `denied_command`, `write_in_progress`, `link_busy`, `link_lost`, `ble_write_failed`, parse
+errors). Commands sent in the first minute after a reboot are refused (`issued_before_boot`): the replay counter
+lives in RAM.
+
+## 6b. More BMS than links: rotation
+
+The S3 radio holds five streaming JK links (hardware 2026-12-18, ESP_MEMORY_BUDGET_S3.md). With more links
+configured than `max_active_links` (YAML, default 5), the gateway rotates: every `rotate_interval` (default 150 s,
+two swaps per 5 minutes) the link that has been connected longest, once it has delivered all three frame types,
+is disconnected and the link that has waited longest gets the slot. With six BMS each one is offline for about
+2.5 minutes once every 15 minutes. Each swap is one BLE connect, so one BMS beep. A parked link reports
+`disconnected`; a signed write to it is rejected (`link_not_connected`). `/diag.json` records each swap (event 18).
+
+## 6c. Two gateways: LOLIN D32 as the second one
+
+`jk-ble-gateway-d32.yaml` builds the same gateway for a LOLIN D32 (ESP32-WROOM-32, no PSRAM, Wi-Fi only) with up
+to **four** links; the S3 build takes one to six. Split the bank over both, e.g. 0, 2, 3 on the S3 and 4, 5, 6 on
+the D32, so neither runs more than four links and neither rotates.
+
+1. Flash over USB: `esphome run jk-ble-gateway-d32.yaml` (the D32's USB port is a CP2104 serial bridge).
+2. Wi-Fi, D32 still on USB: open https://web.esphome.io in Chrome or Edge, "Connect", pick the port, "Configure
+   Wi-Fi" (Improv serial). The credentials are kept in flash, also across reflashes.
+3. Open `http://jk-ble-gateway-2.local/` (or its IP from the router) and do the setup of section 2, with:
+   - **Gateway id**: different from the first gateway (e.g. `jk-ble-a` on the S3, `jk-ble-b` on the D32).
+   - **BMS links**: up to four rows. Give each BMS to one gateway only; take the D32's packs off the S3 (clear their
+     MAC on the S3's `/admin`, save, reboot), else both try to connect and only one gets the BMS.
+   - **Command key**: paste the S3's key (the add-on has one `bluetooth.command_key` for all gateways). The
+     fingerprints on both admin pages must match.
+4. Add-on: `bluetooth.gateway_id: "jk-ble-a; jk-ble-b"`, `bms_ids` all six. The add-on learns which gateway serves
+   which pack from the frames (DOCS.md, "More than one gateway"); each pack's *BLE gateway* diagnostic shows it.
+   Moving a pack later = change the MACs on the two gateways only.
+
+The D32 has no run-time BOOT button: factory reset is on `/admin`, or erase the flash over USB. Not verified on
+hardware: four links next to Wi-Fi on the WROOM's internal RAM; watch `heap_internal_min` and
+`heap_internal_block` in its health (section 6) during the first days.
+
+Removing the D32 again: move its
+packs back to the S3 (MACs on `/admin`), and set `gateway_id` back to the S3's id alone.
+
+## 7. Rollback
+
+- Bridge side: the add-on keeps working with its RS485 source; switch the BMS source back (no ESP needed).
+- Firmware: upload the previous `firmware.ota.bin` on `/admin`, or over USB
+  (`esptool.py write_flash 0x0 firmware.factory.bin`). Firmware before 1.1.0 (MACs and key in YAML) ignores the
+  NVS settings; going back to it needs its old `secrets.yaml`.
+- Free the BMS for the JK app: power the gateway off (or clear that link's MAC on `/admin` and reboot).
+  A JK BMS accepts only one BLE central; while the gateway holds the link, the app cannot connect.
+
+## 8. Not verified on hardware yet
+
+See the list in the gateway PR / report: W5500 pins on the owner's board (the pin mapping itself is checked against
+the Waveshare pinout and schematic), six concurrent links on
+this S3, RSSI reporting, runtime heap figures, active scanning alongside six links, whether V15.41 firmware accepts
+writes without the settings password. Setup/admin app (compile- and host-tested only): BOOT button on GPIO0, mDNS
+rename to the gateway id, login duration (PBKDF2 10 000 iterations on the S3), httpd stack headroom while saving to
+NVS (shown as `httpd_stack_free` on `/admin`), browser upload of a ~1.1 MB image.
+
+## 9. Security notes
+
+- **First-boot window:** until the admin password is set, the first person to open `/setup` sets it. Set it right
+  after the first boot, on a network you trust.
+- **NVS is not encrypted.** Anyone with physical access to the board (USB, or the flash chip) can read the MQTT
+  password and the command key, and can replace the admin hash. Flash encryption is not enabled in this firmware.
+  The admin password itself is stored only as salted PBKDF2-SHA256 hash.
+- Secrets are never returned after they are set (`/api/config` shows "set" / the key fingerprint), never logged and
+  never published to MQTT. The full key is shown exactly once, in the response to "Generate new key".
+- The admin app uses a session cookie (`HttpOnly`, `SameSite=Strict`) plus a CSRF token header, checks
+  `Origin`/`Referer` and the `Host` header, and runs over plain HTTP on the LAN: anyone who can sniff the LAN can
+  see the password at login. Keep the gateway on a trusted network segment.
+- The web app cannot write BMS settings. BMS writes only happen through HMAC-signed commands from the bridge
+  (CONTRACT_V2 §4).

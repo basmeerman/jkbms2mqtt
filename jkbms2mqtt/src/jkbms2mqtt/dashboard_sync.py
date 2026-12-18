@@ -10,6 +10,13 @@ Pure parts, tested without I/O:
 
 ``app.py`` drives them from a once-a-second loop; ``dashboard_bbc.install_bbc`` writes the
 file atomically and skips an unchanged one.
+
+Protocol switch (owner decision 2026-12-17, item 4): ``DashboardSync.protocol`` is the
+bridge's ``connection.protocol``. Changing it restarts the add-on, whose first ``sync``
+renders the dashboard for the new protocol; the text differs, so the file is rewritten
+(previous one kept as ``.prev``): bluetooth-only cards and rows appear or disappear in one
+step, never as fake zeros. Retained BLE-only states stay on the broker; no dashboard of
+another protocol refers to them.
 """
 
 from __future__ import annotations
@@ -20,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jkbms2mqtt.catalog import Catalog, CatalogEvent, nominal_of
-from jkbms2mqtt.dashboard_bbc import DashboardNominal, DashboardPack, install_bbc
+from jkbms2mqtt.dashboard_bbc import DEFAULT_PROTOCOL, DashboardNominal, DashboardPack, install_bbc
 
 # Quiet time after the last structure change before the dashboard is rewritten.
 REGEN_DEBOUNCE_S = 5.0
@@ -85,8 +92,9 @@ class Debouncer:
         return True
 
 
-def _install(config_dir: Path, packs: Sequence[DashboardPack], *, stale_after_s: int) -> Path:
-    return install_bbc(config_dir, packs, stale_after_s=stale_after_s)
+def _install(config_dir: Path, packs: Sequence[DashboardPack], *, stale_after_s: int,
+             protocol: str = DEFAULT_PROTOCOL) -> Path:
+    return install_bbc(config_dir, packs, stale_after_s=stale_after_s, protocol=protocol)
 
 
 @dataclass
@@ -97,6 +105,8 @@ class DashboardSync:
     config_dir: Path
     debouncer: Debouncer
     stale_after_s: int = 15
+    # The bridge's protocol: the dashboard shows what it reads (dashboard_bbc).
+    protocol: str = DEFAULT_PROTOCOL
     install: Callable[..., object] = _install
     _written: list[DashboardPack] | None = field(default=None, init=False)
 
@@ -112,7 +122,8 @@ class DashboardSync:
         packs = dashboard_packs(self.catalog)
         if packs == self._written:
             return False
-        self.install(self.config_dir, packs, stale_after_s=self.stale_after_s)
+        self.install(self.config_dir, packs, stale_after_s=self.stale_after_s,
+                     protocol=self.protocol)
         self._written = packs
         return True
 

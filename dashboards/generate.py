@@ -8,6 +8,10 @@ check that the committed sample is in sync with the generator.
 
     python dashboards/generate.py --bms-ids 1,2,3,4,5,6 --cells 16
     python dashboards/generate.py --bms-ids 0,2,3 --cells 0=16,2=8,3=24
+    python dashboards/generate.py --bms-ids 0,2,3,4,5,6 --cells 16 --protocol bluetooth
+
+With ``--protocol bluetooth`` the default output is ``out/battery_bank_compact.bluetooth.yaml``
+(the dashboard the add-on writes when it runs on bluetooth).
 """
 
 from __future__ import annotations
@@ -48,13 +52,19 @@ def main() -> int:
                     help="comma-separated bus addresses (0..15), e.g. 0,2,3")
     ap.add_argument("--cells", default="16",
                     help="cells per pack: '16' or per address '1=16,3=8,7=24'")
-    ap.add_argument("--out", default=str(HERE / "out" / dashboard_bbc.FILE_NAME),
+    ap.add_argument("--protocol", default=dashboard_bbc.DEFAULT_PROTOCOL,
+                    choices=dashboard_bbc.PROTOCOLS, help="the bridge protocol")
+    ap.add_argument("--out", default=None,
                     help="Battery Bank dashboard (packs p001… in address order)")
     args = ap.parse_args()
 
     ids = parse_ids(args.bms_ids)
-    out = Path(args.out)
-    dashboard_bbc.write_bbc(out, dashboard_bbc.packs_from_ids(ids, parse_cells(args.cells, ids)))
+    default = HERE / "out" / dashboard_bbc.FILE_NAME
+    if args.protocol == dashboard_bbc.BLUETOOTH:
+        default = default.with_suffix(".bluetooth.yaml")
+    out = Path(args.out) if args.out else default
+    dashboard_bbc.write_bbc(out, dashboard_bbc.packs_from_ids(ids, parse_cells(args.cells, ids)),
+                            protocol=args.protocol)
     print(f"wrote {out} ({len(ids)} packs)")
     return 0
 

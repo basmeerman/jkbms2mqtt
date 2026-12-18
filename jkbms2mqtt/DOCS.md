@@ -51,13 +51,18 @@ The relevant connectors are on the JK-BMS communication board. Use **UART1**
 | Main-board layout   | ![](docs/wiring/JK_main_board.png) |
 | Daisy-chain wiring  | ![](docs/wiring/JK_wiring.png) |
 
-Two supported transports between the bus and this add-on:
+The add-on uses **exactly one protocol** (`connection.protocol`): `serial` or
+`tcp` for the RS485 bus described here, or `bluetooth` for an ESP32 BLE
+gateway (see [Bluetooth](#bluetooth-esp32-gateway)). Data from two protocols is
+never mixed in one add-on.
 
-- **TCP gateway** — a serial-over-IP bridge (Elfin EW10/EW11, USR-W630,
+Two supported RS485 links between the bus and this add-on:
+
+- **TCP gateway** (`protocol: tcp`) — a serial-over-IP bridge (Elfin EW10/EW11, USR-W630,
   Waveshare, ser2net, etc.) connected to the same network as Home Assistant.
   Set the gateway to *transparent* mode (NOT Modbus-TCP); this add-on speaks
   RTU and the gateway just passes bytes through.
-- **USB serial** — a USB-to-RS485 adapter (FT232, CH340, CP2102) plugged into
+- **USB serial** (`protocol: serial`) — a USB-to-RS485 adapter (FT232, CH340, CP2102) plugged into
   the HA host. The add-on opens it as a serial port.
 
 ## Add-on configuration
@@ -65,25 +70,28 @@ Two supported transports between the bus and this add-on:
 The options are grouped. Each group and option has a label and a description
 in the Configuration tab. Upgrading from 2.5.x moves your existing values into
 the groups automatically on the first start (logged as `options migration`).
+Upgrading from 3.2 or earlier turns `transport` into `protocol` the same way
+(`tcp_gateway` → `tcp`, `usb_serial` → `serial`); the operating mode, the MQTT
+topics, the Home Assistant entities and the pack history do not change.
 
 **Connection**
 
 | Option | Default | Notes |
 |---|---|---|
-| `transport` | `tcp_gateway` | `tcp_gateway` or `usb_serial`. |
-| `gateway_host` | `192.168.1.100` | IP / hostname of the TCP-RS485 gateway. |
-| `gateway_port` | `502` | TCP port of the gateway. |
-| `serial_device` | `/dev/ttyUSB0` | Serial device path when `transport: usb_serial` (was `jkbms_path`). |
+| `protocol` | `tcp` | `serial`, `tcp` or `bluetooth` — the one data source of this add-on. Was `transport` (`usb_serial` / `tcp_gateway`) up to 3.2. |
+| `gateway_host` | `192.168.1.100` | IP / hostname of the TCP-RS485 gateway (`tcp`). |
+| `gateway_port` | `502` | TCP port of the gateway (`tcp`). |
+| `serial_device` | `/dev/ttyUSB0` | Serial device path (`serial`; was `jkbms_path`). |
 
 **BMS bus**
 
 | Option | Default | Notes |
 |---|---|---|
-| `topology` | `active_polling` | `active_polling` or `passive_listening` (see above). 2.5.x's `master_poll` becomes `active_polling`. |
-| `bms_ids` | `auto` | `auto` finds the packs: active polling scans addresses 1..15 at startup, passive listening adds every pack it hears (after two valid frames). Or a comma-separated list of bus addresses, e.g. `1,2,3` or `0,2,3,4,5,6`; then only those are served. Address 0 is only valid in passive listening. A pack missed by the active scan is found at the next start — list the packs for a bank that must always be complete. |
+| `topology` | `active_polling` | `serial` / `tcp` only: `active_polling` or `passive_listening` (see above). 2.5.x's `master_poll` becomes `active_polling`. Ignored for `bluetooth`. |
+| `bms_ids` | `auto` | `auto` finds the packs: active polling scans addresses 1..15 at startup, passive listening adds every pack it hears (after two valid frames). Or a comma-separated list of bus addresses, e.g. `1,2,3` or `0,2,3,4,5,6`; then only those are served. Address 0 is only valid in passive listening and bluetooth. With `bluetooth` the list is required: one address per BLE link of the gateway. A pack missed by the active scan is found at the next start — list the packs for a bank that must always be complete. |
 | `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. A changed prefix is applied to the existing packs at the next start; their pack ids and history stay. |
 
-**Active polling** (ignored in passive listening)
+**Active polling and writes** (the polling options apply to active polling only; the two write tiers to active polling and bluetooth)
 
 | Option | Default | Notes |
 |---|---|---|
@@ -97,6 +105,14 @@ the groups automatically on the first start (logged as `options migration`).
 | Option | Default | Notes |
 |---|---|---|
 | `stale_after_s` | `15` | A pack that sends nothing valid for this long becomes *unavailable* in Home Assistant; the others stay current. The JK master polls each pack about every 4.8 s, so 15 s allows three missed cycles. |
+
+**Bluetooth** (`protocol: bluetooth` only)
+
+| Option | Default | Notes |
+|---|---|---|
+| `gateway_id` | empty | ESPHome node name of the BLE gateway; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. More gateways: their ids separated by `;` (`jk-ble-a; jk-ble-b`), or each with its packs (`jk-ble-a: 0,2,3; jk-ble-b: 4,5,6`) — see [More than one gateway](#more-than-one-gateway). |
+| `command_key` | empty | 32-byte key shared with the gateway(s), as 64 hex characters, used to sign setting writes (HMAC-SHA256). Empty: no setting is ever written over Bluetooth and the write tiers show *off*. Never logged or published. |
+| `frame_stale_s` | `30` | A frame older than this by the gateway's own clock is not used; a pack without a fresh frame for this long becomes *unavailable*. |
 
 **MQTT**
 
@@ -339,6 +355,89 @@ itself when it is heard again. Its entities stay (unavailable) until
 forgotten. The pack catalog keeps a forgotten pack, so it stays on the Battery
 Bank dashboard and in the bank totals as not reporting until you archive it
 (see *Pack catalog*).
+
+## Bluetooth (ESP32 gateway)
+
+**Status: implemented in the add-on, not yet verified on hardware.** With
+`protocol: bluetooth` the add-on reads nothing from RS485. An ESP32 gateway
+holds one permanent BLE link per pack and forwards each complete, checksum-valid
+JK BLE frame unchanged over MQTT (`esphome/CONTRACT_V2.md`); the add-on decodes
+every frame itself and publishes the packs exactly like serial / tcp: the same
+`BMS_<address>/…` topics, the same Home Assistant devices and entity ids, the
+same pack catalog and history.
+
+Setup: set `protocol: bluetooth`, `bluetooth.gateway_id` to the gateway's
+ESPHome node name and `bms_ids` to the bus addresses its links are configured
+for (e.g. `0,2,3,4,5,6`). `topology` is ignored.
+
+What you get:
+
+- Every entity serial / tcp has, fed from the BLE frames (field by field in
+  `esphome/BLE_FIELD_MATRIX.md`), plus BLE-only entities on the same device:
+  charge status (`sensor.bms_<n>_charge_status`) and its elapsed time, balancer
+  status text, RCV / RFV time, Re-Bulk SoC, protection recovery countdowns,
+  dry contacts, the BLE-only settings and the link (state, RSSI, reconnects).
+  The gateway's own health appears on the `jkbms2mqtt` bridge device.
+- One fresh cell-info frame is one sample for the bank, usage and capacity
+  estimates. A field a frame does not carry (e.g. an unconnected probe) is
+  *unknown*, never 0. A pack without a fresh frame for `frame_stale_s`, or
+  whose BLE link is down, is *unavailable*.
+- The frame layout (JK02_24S / JK02_32S) is taken from the pack's device info
+  (software major 11 and later = JK02_32S); until it has arrived the pack's
+  other frames are not decoded.
+
+### More than one gateway
+
+On the tested board the ESP32's radio kept at most five BLE links stable
+(the sixth was refused; firmware 1.1.9 notes in `esphome/`), so a bank of six
+packs may need two gateways. Give each gateway its own gateway id on its setup
+page, pick there which packs it connects to, and list the gateways in the
+add-on:
+
+```yaml
+bluetooth:
+  gateway_id: "jk-ble-a; jk-ble-b"
+bus:
+  bms_ids: 0,2,3,4,5,6
+```
+
+The add-on learns which gateway serves which pack from the frames it receives,
+so moving a pack to the other gateway needs no change here. For the packs,
+Home Assistant and the Battery Bank dashboard nothing depends on the split:
+same devices, entities, history and bank totals. Each pack's *BLE gateway*
+diagnostic shows which gateway serves it now.
+
+- At any time one gateway serves a pack, and only its frames are used: a pack is
+  never counted twice. Another gateway takes over only once the current one can
+  no longer be serving it (offline, its link to the pack not connected, or no
+  frame of the pack for `frame_stale_s`); the log says
+  `BMS_4 moved from gateway … to …`. A JK BMS accepts one Bluetooth connection at
+  a time, so normally only one gateway can reach it anyway.
+- To pin the split instead, give each gateway its packs:
+  `jk-ble-a: 0,2,3; jk-ble-b: 4,5,6` (every pack of `bms_ids` on exactly one
+  gateway; checked at startup). Frames of a pack from the other gateway are then
+  refused. The two forms are not mixed.
+- Ordering and freshness are checked per gateway (each ESP has its own boot id,
+  sequence and clock); a gateway going offline makes only the packs it serves
+  *unavailable*. Writes are sent to the pack's gateway. All gateways share the
+  one `command_key`.
+- Each gateway's status and health appear on the `jkbms2mqtt` bridge device as
+  *BLE gateway &lt;gateway id&gt; …*. With a single gateway they keep their names and
+  ids (*BLE gateway …*); going from one gateway to several gives them new ones,
+  and the old diagnostics stay unavailable until removed in Home Assistant.
+
+**Writes over Bluetooth** use the same two tiers and the same `…_control`
+entities as active polling, and additionally need `bluetooth.command_key`
+(the same key as in the gateway's `secrets.yaml`). Each write is signed,
+sent once (never retried), and checked against the next settings readback:
+`<bms_name>/write_result` reports `VERIFIED`, `FAILED` or `UNKNOWN_OUTCOME`
+(no acknowledgement, or no readback in time). After `UNKNOWN_OUTCOME`, a
+rejection, or a setting changed outside the add-on (e.g. in the JK app), the
+pack accepts no further write until a fresh readback has arrived. One write at a
+time per pack; only the JK02_32S layout is written. Every step is published on
+`<bms_name>/write_audit`. Actions that are not settings (factory reset,
+shutdown, restart, emergency, passwords, presets, calibration) and the
+communication-protocol settings are never offered.
 
 ## Moving a pack to another address
 

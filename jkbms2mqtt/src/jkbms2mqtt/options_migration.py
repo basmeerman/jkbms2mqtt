@@ -1,4 +1,5 @@
-"""One-time migration of the add-on options from flat (2.5.x) to grouped (2.6.0).
+"""One-time migrations of the add-on options: flat (2.5.x) to grouped (2.6.0),
+and ``connection.transport`` (3.2) to ``connection.protocol`` (3.3).
 
 After the upgrade the Supervisor still stores the user's flat options
 (``gateway_host``, ``mqtt_host``, …), but it writes ``/data/options.json``
@@ -16,6 +17,13 @@ there, moves them into their groups, saves the result with ``POST
 start. The add-on already has ``hassio_api: true``.
 
 Supervisor at 3c77d367 for every reference above.
+
+3.3 replaced ``connection.transport`` (``tcp_gateway`` / ``usb_serial``) by
+``connection.protocol`` (``tcp`` / ``serial`` / ``bluetooth``). The Supervisor
+drops the unknown ``transport`` the same way, so the stored value is read and
+moved here too: ``tcp_gateway`` -> ``tcp``, ``usb_serial`` -> ``serial``. The
+active / passive sub-choice (``bus.topology``) is unchanged, and so are the
+MQTT topics, unique ids and pack ids: only the option is renamed.
 """
 
 from __future__ import annotations
@@ -27,7 +35,13 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
-from jkbms2mqtt.config import LEGACY_KEYS, LEGACY_TOPOLOGY, OPTION_GROUPS, RETIRED_OPTIONS
+from jkbms2mqtt.config import (
+    LEGACY_KEYS,
+    LEGACY_TOPOLOGY,
+    OPTION_GROUPS,
+    RETIRED_OPTIONS,
+    TRANSPORT_TO_PROTOCOL,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +70,15 @@ def migrated_options(raw: dict[str, Any]) -> dict[str, Any] | None:
     is translated. ``RETIRED_OPTIONS`` (flat or grouped) are not carried over.
     """
     legacy = {k: v for k, v in raw.items() if k in LEGACY_KEYS}
-    if not legacy:
+    connection = raw.get("connection")
+    grouped_transport = connection.get("transport") if isinstance(connection, dict) else None
+    if not legacy and grouped_transport is None:
         return None
     out: dict[str, Any] = {}
     for group, options in OPTION_GROUPS.items():
         current = raw.get(group)
         values: dict[str, Any] = (
-            {k: v for k, v in current.items() if k not in RETIRED_OPTIONS}
+            {k: v for k, v in current.items() if k not in RETIRED_OPTIONS and k in options}
             if isinstance(current, dict) else {}
         )
         for option, field in options.items():
@@ -72,6 +88,18 @@ def migrated_options(raw: dict[str, Any]) -> dict[str, Any] | None:
     bus = out["bus"]
     if bus.get("topology") in LEGACY_TOPOLOGY:
         bus["topology"] = LEGACY_TOPOLOGY[bus["topology"]]
+    # The user's own transport wins over a protocol the Supervisor filled with
+    # its default; a flat (2.5.x) one over a grouped (3.2) one.
+    transport = legacy.get("transport", grouped_transport)
+    if transport is not None:
+        protocol = TRANSPORT_TO_PROTOCOL.get(str(transport))
+        if protocol is None:
+            logger.warning(
+                "options migration: unknown transport %r; protocol left at %r",
+                transport, out["connection"].get("protocol"),
+            )
+        else:
+            out["connection"]["protocol"] = protocol
     return out
 
 
@@ -144,6 +172,8 @@ def migrate(
     if options is None:
         return None
     moved = sorted(k for k in stored if k in LEGACY_KEYS)
+    if not moved:
+        moved = ["connection.transport -> connection.protocol"]
     if save_options(options, token, opener):
         logger.info("options migration: moved %s into option groups", ", ".join(moved))
     else:

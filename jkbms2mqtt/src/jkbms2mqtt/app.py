@@ -55,6 +55,10 @@ from aiomqtt import Will
 
 from jkbms2mqtt import __version__
 from jkbms2mqtt.bank_mqtt import BankPublisher, LiveTracker
+from jkbms2mqtt.ble_ingest import TOPIC_PREFIX as BLE_TOPIC_PREFIX
+from jkbms2mqtt.ble_ingest import topic_filters
+from jkbms2mqtt.ble_source import BleBridge
+from jkbms2mqtt.ble_writes import BleWriteManager, PendingJournal
 from jkbms2mqtt.bms_runner import BmsRunner
 from jkbms2mqtt.capacity import profile_for
 from jkbms2mqtt.catalog import Catalog, CatalogEvent
@@ -97,6 +101,8 @@ HA_CONFIG_DIR = Path("/homeassistant")
 DATA_DIR = Path("/data")
 # How often the Battery Bank dashboard checks for a settled catalog change.
 DASHBOARD_CHECK_S = 1.0
+# Bluetooth writes in flight, across MQTT sessions and restarts (ble_writes, item 6).
+BLE_PENDING_WRITES_FILE = "ble_pending_writes.json"
 
 
 def configure_logging(settings: Settings) -> None:
@@ -531,7 +537,7 @@ def _catalog_publisher(  # pragma: no cover - MQTT glue
         catalog=catalog,
         publish=publish,
         discovery_prefix=settings.discovery_prefix,
-        topology=settings.topology.value,
+        topology=settings.mode,
         monotonic=time.monotonic,
     )
     publisher.attach()
@@ -949,6 +955,114 @@ async def _run_passive_session(  # pragma: no cover - top-level glue
             publisher.detach()
 
 
+async def handle_ble_message(
+    bridge: BleBridge, writes: BleWriteManager, topic: str, payload: bytes, *, retained: bool
+) -> bool:
+    """Route one message of a bluetooth session: gateway topics to the bridge,
+    ``<bms_name>/control/<name>/set`` to the write manager. True when handled.
+
+    A retained ``/set`` is ignored: a command must be issued now, not replayed.
+    """
+    if topic.startswith(f"{BLE_TOPIC_PREFIX}/"):
+        await bridge.handle(topic, payload, retained=retained)
+        return True
+    bms_name, _, suffix = topic.partition("/")
+    if (bridge.address_of(bms_name) is None or not suffix.startswith("control/")
+            or not suffix.endswith("/set")):
+        return False
+    if retained:
+        logger.warning("ble write: retained command on %s ignored", topic)
+        return True
+    object_id = suffix.removeprefix("control/").removesuffix("/set")
+    await writes.submit(bms_name, object_id, payload.decode(errors="replace"))
+    return True
+
+
+async def _run_ble_session(  # pragma: no cover - top-level glue
+    settings: Settings,
+    shutdown_event: asyncio.Event,
+    catalog: Catalog,
+    pipelines: Pipelines,
+    *,
+    first: bool,
+    journal: PendingJournal,
+) -> None:
+    """One MQTT connection's lifetime with protocol bluetooth (CONTRACT_V2).
+
+    Like passive listening, every pack is rebuilt per session so a reconnect
+    re-announces everything; the gateway's frames arrive on the same broker.
+    ``journal`` outlives the session: a write it cut off is reported
+    UNKNOWN_OUTCOME by the next one.
+    """
+    async with _mqtt_client(settings) as mqtt, offline_on_exit(_retained_publish(mqtt)) as notice:
+        await _announce_bridge(mqtt, settings)
+
+        async def publish(topic: str, payload: str, qos: int = 0, retain: bool = False) -> None:
+            await mqtt.publish(topic, payload=payload, qos=qos, retain=retain)
+
+        bridge = BleBridge(
+            settings=settings, publish=publish, monotonic=time.monotonic, catalog=catalog,
+            on_settings=pipelines.tracker.on_settings, start_offline=first,
+        )
+        writes = BleWriteManager(settings=settings, bridge=bridge, catalog=catalog,
+                                 publish=publish, journal=journal)
+        bridge.on_readback = writes.on_readback
+        bridge.on_ack = writes.on_ack
+        notice.bms_names = lambda: [bridge.bms_name(a) for a in bridge.addresses]
+        pipelines.usage.new_source()
+
+        if settings.clean_orphaned_discovery:
+            await _clean_orphaned_discovery(mqtt, settings, bridge.addresses)
+        await _learn_retained_counters(mqtt, catalog, pipelines)
+        await bridge.start()
+        # Writes an earlier session left pending end UNKNOWN_OUTCOME now (item 6).
+        await writes.recover()
+
+        for gateway in bridge.gateways:
+            for topic in topic_filters(gateway):
+                await mqtt.subscribe(topic, qos=1)
+        await mqtt.subscribe("+/control/+/set", qos=1)
+        if settings.ha_status_topic:
+            await mqtt.subscribe(settings.ha_status_topic, qos=1)
+        await mqtt.subscribe(CATALOG_SET_TOPIC, qos=1)
+        await mqtt.subscribe(IMPORT_SET_TOPIC, qos=1)
+        publisher = _catalog_publisher(settings, catalog, publish)
+        outputs = session_outputs(settings, catalog, pipelines, publish)
+        await outputs.announce_imports()
+
+        async def dispatch() -> None:
+            async for message in mqtt.messages:
+                topic = str(message.topic)
+                raw = bytes(message.payload)
+                payload = raw.decode(errors="replace")
+                if is_ha_birth(topic, payload, settings.ha_status_topic):
+                    logger.info("Home Assistant is online — re-announcing everything")
+                    await bridge.resend_all()
+                    publisher.resend_all()
+                    outputs.resend_all()
+                    await outputs.announce_imports()
+                    continue
+                if topic == CATALOG_SET_TOPIC:
+                    publisher.handle_command(payload)
+                    continue
+                if outputs.handle_command(topic, payload):
+                    continue
+                await handle_ble_message(bridge, writes, topic, raw, retained=message.retain)
+
+        async def check() -> None:
+            await bridge.check_stale()
+            await writes.tick()
+
+        tasks = [
+            asyncio.create_task(_catalog_loop(catalog, publisher, check, outputs)),
+            asyncio.create_task(dispatch()),
+        ]
+        try:
+            await _supervise(tasks, shutdown_event)
+        finally:
+            publisher.detach()
+
+
 async def _resolve_active_ids(  # pragma: no cover - top-level glue
     settings: Settings, shutdown_event: asyncio.Event
 ) -> list[int]:
@@ -1043,6 +1157,25 @@ async def run(settings: Settings) -> None:  # pragma: no cover - top-level glue
 async def _run_mode(  # pragma: no cover - top-level glue
     settings: Settings, shutdown_event: asyncio.Event, catalog: Catalog, pipelines: Pipelines
 ) -> None:
+    if settings.bluetooth:
+        logger.info(
+            "mode: bluetooth — frames from BLE gateway(s) %s; nothing is read over RS485",
+            "; ".join(f"{gateway} (packs {', '.join(map(str, addresses))})"
+                      for gateway, addresses in settings.ble_gateways.items()),
+        )
+        sessions = 0
+        journal = PendingJournal(DATA_DIR / BLE_PENDING_WRITES_FILE)
+
+        async def ble_session() -> None:
+            nonlocal sessions
+            sessions += 1
+            await _run_ble_session(
+                settings, shutdown_event, catalog, pipelines, first=sessions == 1,
+                journal=journal,
+            )
+
+        await _run_with_backoff(ble_session, shutdown_event)
+        return
     if settings.passive:
         logger.info("mode: passive_listening — receive only, nothing is ever transmitted")
         sessions = 0
@@ -1108,7 +1241,10 @@ async def _battery_bank_compact(  # pragma: no cover - add-on glue
     """
     sync = DashboardSync(
         catalog=catalog, config_dir=config_dir, debouncer=Debouncer(clock=time.monotonic),
-        stale_after_s=round(settings.stale_after_s),
+        protocol=settings.protocol.value,
+        stale_after_s=round(
+            settings.ble_frame_stale_s if settings.bluetooth else settings.stale_after_s
+        ),
     )
     detach = sync.attach()
     try:

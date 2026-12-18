@@ -3,9 +3,12 @@
 //
 // - Two labels: readable English main label, and below it `BMS: <app-label>`
 //   in the secondary theme colour, or "BMS label not verified" (SET-07/08).
-// - Editable only when ALL hold: mode == active_polling, tier == on, pack
-//   current, control entity available with a known current value. Otherwise the read-only value with a
-//   reason; the row never disappears (SET-02, SET-03).
+// - Editable only when ALL hold: mode == active_polling or bluetooth, tier ==
+//   on, pack current, control entity available with a known current value,
+//   and (bluetooth) the BMS supports the setting (`support_entity`). Otherwise
+//   the read-only value with a reason; the row never disappears (SET-02,
+//   SET-03). `read_only: true` rows (settings the bridge never writes) show
+//   their `note` as the reason.
 // - 3.1: a reason that follows from mode / write tiers alone (passive
 //   listening, writes off, permission unknown) is the same for the whole
 //   section and is shown once by <bbc-note-row kind="writes"> at the top of
@@ -42,7 +45,29 @@ export const REASONS = {
   controlUnavailable: "Control unavailable",
   controlUnknown: "Current value not received",
   notVerified: "Not verified",
+  readOnly: "Read-only",
+  notSupported: "Not supported by this BMS",
 };
+
+/**
+ * Modes in which the bridge writes settings: active polling (RS485) and
+ * bluetooth (signed BLE writes, OWNER_DECISIONS_V3 D4). Passive listening
+ * never writes.
+ */
+export const WRITE_MODES = new Set(["active_polling", "bluetooth"]);
+
+/**
+ * Why the bridge refuses this setting on this pack, from its
+ * `unsupported_settings` sensor (bluetooth): attributes `keys` (setting keys)
+ * and `reason` ("Not supported by this BMS", or the JK02_24S read-only
+ * reason). Null when the setting is supported or nothing is known yet.
+ */
+export function unsupportedReason(hass, cfg) {
+  const s = cfg.support_entity ? hass?.states?.[cfg.support_entity] : undefined;
+  const keys = s?.attributes?.keys;
+  if (!Array.isArray(keys) || !keys.includes(cfg.source_key)) return null;
+  return s.attributes.reason ? String(s.attributes.reason) : REASONS.notSupported;
+}
 
 /** Reasons that depend only on mode / write tiers: shown once per section (3.1). */
 export const SECTION_REASONS = new Set([REASONS.passive, REASONS.basicOff, REASONS.safetyOff, REASONS.unknown]);
@@ -67,7 +92,7 @@ export function writesNote(hass, cfg) {
   const mode = st(hass, cfg.mode_entity ?? DEFAULT_MODE_ENTITY);
   if (missingReason(mode) !== null) return SECTION_NOTES.unknown;
   if (mode.state === "passive_listening") return SECTION_NOTES.passive;
-  if (mode.state !== "active_polling") return SECTION_NOTES.unknown;
+  if (!WRITE_MODES.has(mode.state)) return SECTION_NOTES.unknown;
   const basic = binaryLabel(st(hass, cfg.basic_writes_entity));
   const safety = binaryLabel(st(hass, cfg.safety_writes_entity));
   if (basic === "UNKNOWN" || safety === "UNKNOWN") return SECTION_NOTES.unknown;
@@ -85,10 +110,15 @@ export function writeDecision(hass, cfg) {
   // A setting whose decoding is not verified on hardware is never writable,
   // whatever the mode or tier; its note is the read-only reason.
   if (cfg.verified === false) return { editable: false, reason: cfg.note ? String(cfg.note) : REASONS.notVerified };
+  // A setting the bridge never writes (e.g. communication settings over BLE).
+  if (cfg.read_only === true) return { editable: false, reason: cfg.note ? String(cfg.note) : REASONS.readOnly };
+  // A setting the bridge refuses for this BMS: per row, whatever the tiers.
+  const unsupported = unsupportedReason(hass, cfg);
+  if (unsupported !== null) return { editable: false, reason: unsupported };
   const mode = st(hass, cfg.mode_entity);
   if (missingReason(mode) !== null) return { editable: false, reason: REASONS.unknown };
   if (mode.state === "passive_listening") return { editable: false, reason: REASONS.passive };
-  if (mode.state !== "active_polling") return { editable: false, reason: REASONS.unknown };
+  if (!WRITE_MODES.has(mode.state)) return { editable: false, reason: REASONS.unknown };
 
   const tier = binaryLabel(st(hass, cfg.tier_entity));
   if (tier === "UNKNOWN") return { editable: false, reason: REASONS.unknown };
@@ -227,7 +257,7 @@ button.act[disabled] { cursor: default; color: var(--bbc-text-secondary); }
 
   entityIds() {
     const c = this._config;
-    return [c.readonly_entity, c.control_entity, c.mode_entity, c.tier_entity, c.pack_entity].filter(Boolean);
+    return [c.readonly_entity, c.control_entity, c.mode_entity, c.tier_entity, c.pack_entity, c.support_entity].filter(Boolean);
   }
 
   renderHtml() {

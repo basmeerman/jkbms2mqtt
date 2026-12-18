@@ -100,7 +100,9 @@ export class BbcElement extends HTMLElement {
   }
 
   _entitiesChanged(hass) {
-    const ids = this.entityIds();
+    // Unique ids: a card listing one id twice (e.g. the mode sensor once per
+    // pack) would otherwise never match `_seen` and re-render on every update.
+    const ids = [...new Set(this.entityIds())];
     let changed = ids.length !== this._seen.size;
     const next = new Map();
     for (const id of ids) {

@@ -196,6 +196,75 @@ PACK_CARD_KEYS: Final[tuple[str, ...]] = (
 UI_EXCLUDED_KEYS: Final[tuple[str, ...]] = ("total_power",)
 
 
+@dataclass(frozen=True, slots=True)
+class BleSettingMeta:
+    """A BMS setting only the bluetooth protocol reads (``jk_ble`` field ``key``).
+
+    Shown on the pack page only when the bridge runs on bluetooth, in an
+    existing settings group. No JK app label has been verified against a
+    primary source for these, so the UI shows "BMS label not verified".
+    ``read_only`` is the row's reason when the bridge never writes the setting
+    (owner decision 2026-12-17: communication, port mode, emergency, GPS locks).
+    """
+
+    key: str
+    group: SettingGroup
+    label: str
+    unit: str | None
+    read_only: str | None = None
+
+
+def _b(key: str, group: SettingGroup, label: str, unit: str | None = None, *,
+       read_only: str | None = None) -> BleSettingMeta:
+    return BleSettingMeta(key=key, group=group, label=label, unit=unit, read_only=read_only)
+
+
+_COMMS_RO: Final = "Read-only: communication setting"
+_EMERGENCY_RO: Final = "Read-only: emergency function"
+_GPS_RO: Final = "Read-only: locks a MOSFET"
+
+# Tiers come from the catalog (owner-approved 2026-12-17); order within a group
+# follows the JK app's grouping as far as the catalog shows it.
+BLE_SETTINGS_META: Final[tuple[BleSettingMeta, ...]] = (
+    _b("cell_request_charge_voltage_time", _BS, "Charge voltage request time (absorption)", "h"),
+    _b("cell_request_float_voltage_time", _BS, "Float voltage request time", "h"),
+    _b("re_bulk_soc", _BS, "Re-bulk state of charge", "%"),
+    _b("smart_sleep_delay", _BS, "Smart sleep delay", "h"),
+    _b("discharge_precharge_time", _ST, "Discharge precharge time", "s"),
+    _b("discharge_undertemperature_protection", _ST, "Discharge undertemperature protection", "°C"),
+    _b("discharge_undertemperature_protection_recovery", _ST,
+       "Discharge undertemperature recovery", "°C"),
+    _b("heating_start_temperature", _ST, "Heating start temperature", "°C"),
+    _b("heating_stop_temperature", _ST, "Heating stop temperature", "°C"),
+    _b("charging_float_mode_switch", _AX, "Charging float mode"),
+    _b("display_always_on_switch", _AX, "Display always on"),
+    _b("heating_switch", _AX, "Heating"),
+    _b("disable_temperature_sensors_switch", _AX, "Disable temperature sensors"),
+    _b("discharge_overcurrent_protection_2_switch", _AX, "Discharge overcurrent protection II"),
+    _b("discharge_overcurrent_protection_3_switch", _AX, "Discharge overcurrent protection III"),
+    _b("dry_contact_alarm_intermittent_switch", _AX, "Dry contact alarm intermittent"),
+    _b("multiplexed_port_rs485", _AX, "Multiplexed port: RS485 (off: CAN)", read_only=_COMMS_RO),
+    _b("emergency_button_trigger_switch", _AX, "Emergency button trigger", read_only=_EMERGENCY_RO),
+    _b("gps_locked_charging_switch", _AX, "GPS locked charging", read_only=_GPS_RO),
+    _b("gps_locked_discharging_switch", _AX, "GPS locked discharging", read_only=_GPS_RO),
+)
+
+# OWNER_DECISIONS_V3 D3: the charge setpoints shown first class (as read back),
+# RS485-shared voltages first, then the BLE-only durations.
+PRIORITY_SETPOINTS: Final[tuple[str, ...]] = (
+    "cell_request_charge_voltage", "cell_request_float_voltage", "cell_soc100_voltage",
+    "cell_request_charge_voltage_time", "cell_request_float_voltage_time",
+)
+
+
+def ble_setting_meta(key: str) -> BleSettingMeta:
+    """The metadata of one BLE-only setting; ``KeyError`` for an unknown key."""
+    for meta in BLE_SETTINGS_META:
+        if meta.key == key:
+            return meta
+    raise KeyError(key)
+
+
 def setting_meta(source_key: str) -> SettingMeta:
     """The metadata for one setting; ``KeyError`` for an unknown key."""
     for meta in SETTINGS_META:

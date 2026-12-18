@@ -21,6 +21,7 @@ EXPECTED = {
     "base.js",
     "capacity.js",
     "cells.js",
+    "charge.js",
     "format.js",
     "history.js",
     "legend.js",

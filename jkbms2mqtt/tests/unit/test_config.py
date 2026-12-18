@@ -181,7 +181,10 @@ class TestGroupedOptions:
         fields = [f for g in OPTION_GROUPS.values() for f in g.values()]
         assert len(fields) == len(set(fields))
         assert set(fields) == set(Settings.model_fields)
-        assert set(fields) == LEGACY_KEYS
+        # 2.5.x flat keys: every field of that time, transport (now protocol)
+        # included, none added since.
+        added = {"protocol", "ble_gateway_id", "ble_command_key", "ble_frame_stale_s"}
+        assert (set(fields) - added) | {"transport"} == LEGACY_KEYS
 
     def test_load_settings_reads_grouped_options(self, tmp_path: Path) -> None:
         opts = tmp_path / "options.json"

@@ -28,6 +28,25 @@ Entity ids are derived with ``entity_ids.device_ent`` / ``device_setting`` /
 the entity table and the pack's device name, so ``BMS_0`` yields
 ``…bms_0_…`` (DISC-02). ``dashboards/check_entities.py`` verifies every id.
 
+The dashboard follows the bridge's one protocol (OWNER_DECISIONS_V3 D1/D2,
+``protocol``): ``serial`` and ``tcp`` give exactly the RS485 dashboard;
+``bluetooth`` adds what only Bluetooth reads, and nothing else changes:
+
+- a pack's tab gets the D3 priority fields as a ``custom:bbc-charge-card``
+  right under the pack card — actual charge status and balancer status, the
+  *measured* time in the charge status, and the charge setpoints (RCV, RFV,
+  SoC 100 %, RCV time, RFV time) as read back with the age of that read;
+- every BLE-only setting in its settings group (tier from the catalog,
+  read-only with a reason where the bridge never writes it), every BLE-only
+  diagnostic in a diagnostics group, the BLE link and read times;
+- the Bank card a compact charge-status comparison of all packs;
+- Capacity the O12 charge timeline of all packs (native history graphs).
+
+Fields a protocol does not read are not on its dashboard, never shown as 0.
+Every RS485 field has a Bluetooth source (``jk_ble`` ``existing``), so the
+bluetooth dashboard is a strict superset. The add-on regenerates the file at
+start, so a protocol switch rewrites it for the new protocol (``.prev`` kept).
+
 The module needs PyYAML and the standard library only, so it imports without
 the bridge's runtime dependencies (issue #24).
 """
@@ -55,13 +74,20 @@ from jkbms2mqtt.entities import (
     PACKED_BIT_ENTITIES,
     WRITABLE_ENTITIES,
 )
+from jkbms2mqtt.protocol.jk_ble import FIELDS as BLE_FIELDS
+from jkbms2mqtt.protocol.jk_ble import FRAME_DEVICE_INFO, BleField, field_by_key
 from jkbms2mqtt.protocol.jk_modbus import MAX_CELLS, RT_FIELDS_BEYOND_NATIVE_FRAME
 from jkbms2mqtt.protocol.jk_settings import WriteTier
 from jkbms2mqtt.settings_meta import (
+    BLE_SETTINGS_META,
     DIAGNOSTICS_META,
+    PRIORITY_SETPOINTS,
     SETTINGS_META,
+    BleSettingMeta,
     DiagnosticMeta,
     SettingMeta,
+    ble_setting_meta,
+    setting_meta,
 )
 from jkbms2mqtt.usage_entities import BANK_USAGE_ENTITIES, PACK_USAGE_ENTITIES, pack_entity_id
 
@@ -102,6 +128,17 @@ CUSTOM_PREFIX: Final = "custom:bbc-"
 NOT_VERIFIED: Final = "Not verified"
 HISTORY_TITLE: Final = "History"
 SETTINGS_TITLE: Final = "BMS settings and details"
+CHARGE_TITLE: Final = "Charging"
+TIMELINE_TITLE: Final = "Charge timeline (all packs)"
+TIMELINE_NOTE: Final = (
+    "Source: Bluetooth frames from the BLE gateway, one sample per fresh frame. All graphs "
+    "share one time axis; times are when Home Assistant recorded each value."
+)
+
+# The bridge's one data source (config ``connection.protocol``).
+PROTOCOLS: Final[tuple[str, ...]] = ("serial", "tcp", "bluetooth")
+BLUETOOTH: Final = "bluetooth"
+DEFAULT_PROTOCOL: Final = "serial"
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,8 +307,35 @@ def setting_entities(pack: DashboardPack, source_key: str) -> tuple[str, str]:
             entity_ids.device_setting(pack.bms_name, source_key, writable=True))
 
 
-def pack_entities(pack: DashboardPack) -> Card:
-    """The ``entities`` block of a pack config (contract C5)."""
+def ble_entity(pack: DashboardPack, key: str, part: str = "state") -> str:
+    """Entity id of a BLE-only field of ``pack`` (``entity_ids.ble_field_entity``)."""
+    return entity_ids.ble_field_entity(pack.bms_name, key, part=part)
+
+
+def ble_link(pack: DashboardPack, object_id: str) -> str:
+    """Entity id of a pack's BLE link / read time / unsupported-settings sensor."""
+    return entity_ids.ble_link_entity(pack.bms_name, object_id)
+
+
+def _charge_entities(pack: DashboardPack) -> Card:
+    """The D3 status fields of a pack (bluetooth): texts, not the raw enum ids."""
+    return {
+        "charge_status": ble_entity(pack, "charge_status_id", "text"),
+        "charge_elapsed": ble_entity(pack, "charge_status_elapsed_s"),
+        "balancer_status": ble_entity(pack, "balancer_status_id", "text"),
+    }
+
+
+def pack_entities(pack: DashboardPack, *, protocol: str = DEFAULT_PROTOCOL) -> Card:
+    """The ``entities`` block of a pack config (contract C5); bluetooth adds
+    the charge and balancer status (``_charge_entities``)."""
+    block = _rs485_pack_entities(pack)
+    if protocol == BLUETOOTH:
+        block.update(_charge_entities(pack))
+    return block
+
+
+def _rs485_pack_entities(pack: DashboardPack) -> Card:
     def s(key: str) -> str:
         return readonly_entity(pack, key)
 
@@ -314,7 +378,8 @@ def pack_entities(pack: DashboardPack) -> Card:
     }
 
 
-def pack_config(pack: DashboardPack, *, stale_after_s: int = DEFAULT_STALE_AFTER_S) -> Card:
+def pack_config(pack: DashboardPack, *, stale_after_s: int = DEFAULT_STALE_AFTER_S,
+                protocol: str = DEFAULT_PROTOCOL) -> Card:
     """The ``pack`` block shared by every card that shows ``pack`` (contract C5)."""
     block: Card = {
         "pack_id": pack.pack_id,
@@ -328,7 +393,7 @@ def pack_config(pack: DashboardPack, *, stale_after_s: int = DEFAULT_STALE_AFTER
         "stale_after_s": stale_after_s if pack.stale_after_s is None else pack.stale_after_s,
         "not_seen_after_s": (DEFAULT_NOT_SEEN_AFTER_S if pack.not_seen_after_s is None
                              else pack.not_seen_after_s),
-        "entities": pack_entities(pack),
+        "entities": pack_entities(pack, protocol=protocol),
     }
     if pack.nominal is not None:
         n = pack.nominal
@@ -342,10 +407,17 @@ def pack_config(pack: DashboardPack, *, stale_after_s: int = DEFAULT_STALE_AFTER
 # --------------------------------------------------------------------------- #
 
 
-def legend(variant: str, fields: Sequence[str] | None = None) -> Card:
+def legend(variant: str, fields: Sequence[str] | None = None, *, charge: bool = False,
+           timeline: bool = False) -> Card:
+    """The tab's legend; ``charge`` / ``timeline`` add the definitions of the
+    bluetooth charge fields / charge timeline, only on tabs that show them."""
     card: Card = {"type": "custom:bbc-legend-card", "variant": variant}
     if fields is not None:
         card["fields"] = list(fields)
+    if charge:
+        card["charge"] = True
+    if timeline:
+        card["timeline"] = True
     return card
 
 
@@ -360,21 +432,29 @@ def _history_group(title: str, rows: Sequence[tuple[str, str]]) -> Card:
     return {"title": title, "entities": [{"entity": e, "name": name} for e, name in rows]}
 
 
-def history_card(pack: DashboardPack) -> Card:
+def history_card(pack: DashboardPack, *, protocol: str = DEFAULT_PROTOCOL) -> Card:
     """Spec §6 history as one ``custom:bbc-history-card`` (HIST-01/02).
 
     The card draws each group with a native ``history-graph`` and drives them
     all from one ``6 hours / 24 hours / 7 days`` selector, so Current and
     Voltage always share the window; it also states that older data may be
-    aggregated statistics.
+    aggregated statistics. Bluetooth adds the charge and balancer status as a
+    state timeline (D3: every transition is recorded).
     """
     def s(key: str) -> str:
         return readonly_entity(pack, key)
 
+    status: list[Card] = []
+    if protocol == BLUETOOTH:
+        status.append(_history_group("Charge and balancer status", [
+            (ble_entity(pack, "charge_status_id", "text"), "Charge status"),
+            (ble_entity(pack, "balancer_status_id", "text"), "Balancer status"),
+        ]))
     return {
         "type": "custom:bbc-history-card",
         "title": HISTORY_TITLE,
         "groups": [
+            *status,
             _history_group("Current", [(s("total_current"), "Current")]),
             _history_group("Voltage", [(s("total_voltage"), "Voltage")]),
             _history_group("State of charge", [(s("soc_percentage"), "State of charge")]),
@@ -392,7 +472,23 @@ def history_card(pack: DashboardPack) -> Card:
     }
 
 
-def setting_row(pack: DashboardPack, meta: SettingMeta) -> Card:
+def _write_context(pack: DashboardPack, protocol: str) -> Card:
+    """The entities a setting row decides writability from."""
+    ctx: Card = {
+        "mode_entity": MODE_ENTITY,
+        "basic_writes_entity": BASIC_WRITES_ENTITY,
+        "safety_writes_entity": SAFETY_WRITES_ENTITY,
+        "pack_entity": readonly_entity(pack, "total_voltage"),
+    }
+    if protocol == BLUETOOTH:
+        # Settings this BMS does not support (bitmask) / a JK02_24S pack: read-only
+        # with the bridge's reason (owner decision 2026-12-17).
+        ctx["support_entity"] = ble_link(pack, "unsupported_settings")
+    return ctx
+
+
+def setting_row(pack: DashboardPack, meta: SettingMeta, *,
+                protocol: str = DEFAULT_PROTOCOL) -> Card:
     """One ``custom:bbc-setting-row`` (contract C5) for ``meta`` on ``pack``."""
     readonly, control = setting_entities(pack, meta.source_key)
     row: Card = {
@@ -413,12 +509,34 @@ def setting_row(pack: DashboardPack, meta: SettingMeta) -> Card:
         row["note"] = NOT_VERIFIED
     if meta.unit is not None:
         row["unit"] = meta.unit
-    row.update({
-        "mode_entity": MODE_ENTITY,
-        "basic_writes_entity": BASIC_WRITES_ENTITY,
-        "safety_writes_entity": SAFETY_WRITES_ENTITY,
-        "pack_entity": readonly_entity(pack, "total_voltage"),
-    })
+    row.update(_write_context(pack, protocol))
+    return row
+
+
+def ble_setting_row(pack: DashboardPack, meta: BleSettingMeta) -> Card:
+    """A ``custom:bbc-setting-row`` for a BLE-only setting (bluetooth only).
+
+    No verified JK app label exists for these (``settings_meta``), so the row
+    says "BMS label not verified". The tier is the catalog's; a setting the
+    bridge never writes is read-only with ``note`` as the reason.
+    """
+    f = field_by_key(meta.key)
+    row: Card = {
+        "type": "custom:bbc-setting-row",
+        "source_key": meta.key,
+        "label": meta.label,
+        "readonly_entity": ble_entity(pack, meta.key),
+    }
+    if meta.read_only is not None:
+        row["read_only"] = True
+        row["note"] = meta.read_only
+    else:
+        assert f.write is not None, meta.key
+        row["tier"] = f.write.tier.value
+        row["control_entity"] = ble_entity(pack, meta.key, "control")
+    if meta.unit is not None:
+        row["unit"] = meta.unit
+    row.update(_write_context(pack, BLUETOOTH))
     return row
 
 
@@ -463,16 +581,27 @@ def status_rows(pack: DashboardPack) -> list[Card]:
     ]
 
 
-def settings_rows(pack: DashboardPack) -> list[Card]:
-    """Every settings group as a subsection, in spec §6 order."""
+def settings_rows(pack: DashboardPack, *, protocol: str = DEFAULT_PROTOCOL) -> list[Card]:
+    """Every settings group as a subsection, in spec §6 order; with bluetooth
+    each group also lists its BLE-only settings, after the shared ones."""
+    ble = protocol == BLUETOOTH
     rows: list[Card] = []
     for group, metas in _groups(SETTINGS_META).items():
         rows.append(_section(group))
-        if any(not m.verified for m in metas):
+        unverified = [m for m in metas if not m.verified]
+        if unverified and not ble:
             rows.append(_note(
                 "the bridge's decoding of these switches is not confirmed on hardware, so they "
                 "are read-only here.", lead=f"{NOT_VERIFIED}:"))
-        rows.extend(setting_row(pack, m) for m in metas)
+        elif unverified:
+            # The group also holds BLE-only switches that are not affected.
+            names = ", ".join(m.label for m in unverified)
+            rows.append(_note(
+                f"{names}: the bridge's decoding of these switches is not confirmed on "
+                "hardware, so they are read-only here.", lead=f"{NOT_VERIFIED}:"))
+        rows.extend(setting_row(pack, m, protocol=protocol) for m in metas)
+        if ble:
+            rows.extend(ble_setting_row(pack, b) for b in BLE_SETTINGS_META if b.group == group)
     return rows
 
 
@@ -494,26 +623,71 @@ def _labels(keys: Iterable[str]) -> str:
     return ", ".join(by_key[k] for k in keys)
 
 
-def diagnostics_rows(pack: DashboardPack) -> list[Card]:
-    """Every diagnostic field, one subsection per group (SET-01)."""
+# BLE-only fields the charge card shows (not repeated in the diagnostics).
+CHARGE_CARD_KEYS: Final = frozenset({"charge_status_id", "charge_status_elapsed_s",
+                                     "balancer_status_id"})
+# ``jk_ble`` group of a BLE-only diagnostic -> diagnostics subsection.
+_BLE_DIAGNOSTIC_GROUP: Final[dict[str, str]] = {
+    "Status": "Diagnostics",
+    "Identity": "Nameplate",
+    "Protection countdowns": "Protection countdowns",
+    "Communication": "Communication",
+}
+BLE_LINK_GROUP: Final = "Bluetooth link"
+_BLE_LINK_ROWS: Final = ("ble_link", "ble_gateway", "ble_rssi", "ble_reconnects", "settings_last_read",
+                         "device_info_last_read", "unsupported_settings")
+
+
+def ble_diagnostic_fields() -> list[BleField]:
+    """BLE-only read-only fields with an entity, not a setting and not on the
+    charge card, one row per key in catalog order."""
+    settings = {m.key for m in BLE_SETTINGS_META}
+    seen: dict[str, BleField] = {}
+    for f in BLE_FIELDS:
+        if (f.existing is None and f.ha is not None and not f.setting
+                and f.key not in settings and f.key not in CHARGE_CARD_KEYS):
+            seen.setdefault(f.key, f)
+    return list(seen.values())
+
+
+def _ble_diagnostic_rows(pack: DashboardPack) -> dict[str, list[Card]]:
+    out: dict[str, list[Card]] = {}
+    for f in ble_diagnostic_fields():
+        entity = ble_entity(pack, f.key, "text" if f.text_key else "state")
+        out.setdefault(_BLE_DIAGNOSTIC_GROUP[f.group], []).append(
+            {"entity": entity, "name": f.label})
+    out[BLE_LINK_GROUP] = [
+        {"entity": ble_link(pack, k), "name": entity_ids.BLE_LINK_NAMES[k]} for k in _BLE_LINK_ROWS
+    ]
+    return out
+
+
+def diagnostics_rows(pack: DashboardPack, *, protocol: str = DEFAULT_PROTOCOL) -> list[Card]:
+    """Every diagnostic field, one subsection per group (SET-01); with bluetooth
+    the BLE-only ones too (in their group, new groups at the end)."""
     passive_notes = {
         "Nameplate": _PASSIVE_ABSENT_NAMEPLATE,
         "Temperatures": _PASSIVE_ABSENT_TEMPS,
     }
+    extra = _ble_diagnostic_rows(pack) if protocol == BLUETOOTH else {}
     rows: list[Card] = []
     for group, metas in _groups(DIAGNOSTICS_META).items():
         rows.append(_section(group))
         rows.extend(row for m in metas if m.source_key != "last_seen"
                     for row in _diagnostic_rows(pack, m))
+        rows.extend(extra.pop(group, []))
         if group in passive_notes:
             rows.append(_note(
                 f"in passive listening: {_labels(passive_notes[group])}. The JK master does not "
                 "request these over the bus; the bridge does not switch to active polling to "
                 "fill them.", lead="Not received from this source", when_mode="passive_listening"))
+    for group, group_rows in extra.items():
+        rows.append(_section(group))
+        rows.extend(group_rows)
     return rows
 
 
-def settings_card(pack: DashboardPack) -> Card:
+def settings_card(pack: DashboardPack, *, protocol: str = DEFAULT_PROTOCOL) -> Card:
     """"BMS settings and details" as ONE native ``entities`` card (3.1).
 
     Status, the settings groups and the diagnostics groups are native
@@ -525,9 +699,77 @@ def settings_card(pack: DashboardPack) -> Card:
     return {"type": "entities", "title": SETTINGS_TITLE, "entities": [
         _writes_note(),
         *status_rows(pack),
-        *settings_rows(pack),
-        *diagnostics_rows(pack),
+        *settings_rows(pack, protocol=protocol),
+        *diagnostics_rows(pack, protocol=protocol),
     ]}
+
+
+def _setpoint(pack: DashboardPack, key: str) -> Card:
+    """One D3 setpoint as read back, with the sensor of when its frame was read."""
+    f = field_by_key(key)
+    read = "device_info_last_read" if f.frame == FRAME_DEVICE_INFO else "settings_last_read"
+    row: Card = {"key": key}
+    if f.existing is None:
+        b = ble_setting_meta(key)
+        row.update(label=b.label, entity=ble_entity(pack, key), unit=b.unit)
+    else:
+        m = setting_meta(key)
+        row.update(label=m.label, bms_label=m.bms_label,
+                   entity=setting_entities(pack, key)[0], unit=m.unit)
+    row["read_entity"] = ble_link(pack, read)
+    return row
+
+
+def charge_card(pack: DashboardPack, *, stale_after_s: int) -> Card:
+    """D3 priority fields of one pack (bluetooth): ``custom:bbc-charge-card``.
+
+    Three kinds, never mixed: the actual state (charge status, balancer status
+    with balancing current and the balance switch), the *measured* time in the
+    charge status, and the configured setpoints as read back from the BMS with
+    the age of that read. Writes stay in the settings section below.
+    """
+    return {
+        "type": "custom:bbc-charge-card",
+        "title": CHARGE_TITLE,
+        "pack": pack_config(pack, stale_after_s=stale_after_s, protocol=BLUETOOTH),
+        "setpoints": [_setpoint(pack, k) for k in PRIORITY_SETPOINTS],
+    }
+
+
+def _parts(title: str, rows: Sequence[tuple[str, str]]) -> list[Card]:
+    """History groups of at most ``MAX_HISTORY_ENTITIES`` (numbered when split)."""
+    chunks = [rows[i:i + MAX_HISTORY_ENTITIES] for i in range(0, len(rows), MAX_HISTORY_ENTITIES)]
+    if len(chunks) == 1:
+        return [_history_group(title, chunks[0])]
+    return [_history_group(f"{title} (part {i} of {len(chunks)})", c)
+            for i, c in enumerate(chunks, start=1)]
+
+
+def timeline_card(packs: Sequence[DashboardPack]) -> Card:
+    """O12 (OWNER_DECISIONS_V3 D3): every pack's charge phase and its drivers on
+    one time axis — native history graphs, one column, one window selector."""
+    def each(key: str, part: str = "state") -> list[tuple[str, str]]:
+        return [(ble_entity(p, key, part), p.name) for p in packs]
+
+    def rs(key: str) -> list[tuple[str, str]]:
+        return [(readonly_entity(p, key), p.name) for p in packs]
+
+    groups = [
+        ("Charge status", each("charge_status_id", "text")),
+        ("Time in charge status", each("charge_status_elapsed_s")),
+        ("State of charge", rs("soc_percentage")),
+        ("Remaining capacity", rs("remaining_capacity_ah")),
+        ("Pack voltage", rs("total_voltage")),
+        ("Lowest cell voltage", rs("cell_voltage_min_value")),
+        ("Highest cell voltage", rs("cell_voltage_max_value")),
+    ]
+    return {
+        "type": "custom:bbc-history-card",
+        "title": TIMELINE_TITLE,
+        "layout": "column",
+        "note": TIMELINE_NOTE,
+        "groups": [g for title, rows in groups for g in _parts(title, rows)],
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -540,26 +782,35 @@ def _view(title: str, path: str, cards: list[Card]) -> Card:
             "cards": [{"type": "vertical-stack", "cards": cards}]}
 
 
-def bank_view(packs: Sequence[DashboardPack], *, stale_after_s: int) -> Card:
+def bank_view(packs: Sequence[DashboardPack], *, stale_after_s: int,
+              protocol: str = DEFAULT_PROTOCOL) -> Card:
+    """Bank card + legend; with bluetooth the card also compares the packs'
+    charge status (``charge_status: true``)."""
+    ble = protocol == BLUETOOTH and bool(packs)
     bank_card: Card = {
         "type": "custom:bbc-bank-card",
         "bank": {key: bank_entity(oid) for key, oid in BANK_CARD_KEYS.items()},
-        "packs": [pack_config(p, stale_after_s=stale_after_s) for p in packs],
+        "packs": [pack_config(p, stale_after_s=stale_after_s, protocol=protocol) for p in packs],
     }
-    return _view("Bank", "bank", [bank_card, legend("bank")])
+    if ble:
+        bank_card["charge_status"] = True
+    return _view("Bank", "bank", [bank_card, legend("bank", charge=ble)])
 
 
-def overview_view(packs: Sequence[DashboardPack], *, stale_after_s: int) -> Card:
+def overview_view(packs: Sequence[DashboardPack], *, stale_after_s: int,
+                  protocol: str = DEFAULT_PROTOCOL) -> Card:
     card: Card = {"type": "custom:bbc-overview-card",
-                  "packs": [pack_config(p, stale_after_s=stale_after_s) for p in packs]}
+                  "packs": [pack_config(p, stale_after_s=stale_after_s, protocol=protocol)
+                            for p in packs]}
     return _view("Overview", "overview", [card, legend("overview")])
 
 
 def capacity_card(pack: DashboardPack, *, navigate: bool, stale_after_s: int,
-                  detail: bool = False) -> Card:
+                  detail: bool = False, protocol: str = DEFAULT_PROTOCOL) -> Card:
     """Per-pack capacity card; ``detail`` on the pack's own page (spec §6)."""
     card: Card = {"type": "custom:bbc-capacity-card",
-                  "pack": pack_config(pack, stale_after_s=stale_after_s), "navigate": navigate}
+                  "pack": pack_config(pack, stale_after_s=stale_after_s, protocol=protocol),
+                  "navigate": navigate}
     if detail:
         card["detail"] = True
     return card
@@ -571,57 +822,88 @@ def bank_capacity_card() -> Card:
             "bank": {key: bank_entity(f"bank_{key}") for key in CAPACITY_KEYS}}
 
 
-def capacity_view(packs: Sequence[DashboardPack], *, stale_after_s: int) -> Card:
-    """Spec §5 order: bank aggregation, pack cards, Field + Color legend."""
-    cards: list[Card] = [capacity_card(p, navigate=True, stale_after_s=stale_after_s) for p in packs]
-    field_legend = legend("capacity")
+def capacity_view(packs: Sequence[DashboardPack], *, stale_after_s: int,
+                  protocol: str = DEFAULT_PROTOCOL) -> Card:
+    """Spec §5 order: bank aggregation, pack cards, Field + Color legend; with
+    bluetooth the O12 charge timeline of all packs before the legend.
+
+    The timeline sits here, not on a pack tab: it compares all packs on one
+    time axis (one instance instead of six copies), and Capacity is the tab
+    for bank-wide behaviour over time; a pack tab keeps that pack's own
+    charge-status history.
+    """
+    cards: list[Card] = [capacity_card(p, navigate=True, stale_after_s=stale_after_s,
+                                       protocol=protocol) for p in packs]
+    timeline = protocol == BLUETOOTH and bool(packs)
+    field_legend = legend("capacity", timeline=timeline)
     if not cards:
         cards.append(_markdown(
             "No packs discovered yet. Packs appear here after the bridge has confirmed them."
         ))
         # Without pack cards the Field legend explains only the bank fields (CAP-10).
         field_legend["bank_only"] = True
+    if timeline:
+        cards.append(timeline_card(packs))
     # Otherwise no ``fields`` filter: the legend's default is the Capacity page's field set.
     return _view("Capacity", "capacity", [bank_capacity_card(), *cards, field_legend])
 
 
-def pack_view(pack: DashboardPack, *, stale_after_s: int) -> Card:
-    """Spec §6 binding order: card, history, capacity, settings + details, legend."""
+def pack_view(pack: DashboardPack, *, stale_after_s: int,
+              protocol: str = DEFAULT_PROTOCOL) -> Card:
+    """Spec §6 binding order: card, history, capacity, settings + details, legend;
+    with bluetooth the D3 charge card right under the pack card."""
+    ble = protocol == BLUETOOTH
+    charge = [charge_card(pack, stale_after_s=stale_after_s)] if ble else []
     cards: list[Card] = [
-        {"type": "custom:bbc-pack-card", "pack": pack_config(pack, stale_after_s=stale_after_s),
+        {"type": "custom:bbc-pack-card",
+         "pack": pack_config(pack, stale_after_s=stale_after_s, protocol=protocol),
          "navigate": False},
-        history_card(pack),
-        capacity_card(pack, navigate=False, stale_after_s=stale_after_s, detail=True),
-        settings_card(pack),
-        legend("pack"),
+        *charge,
+        history_card(pack, protocol=protocol),
+        capacity_card(pack, navigate=False, stale_after_s=stale_after_s, detail=True,
+                      protocol=protocol),
+        settings_card(pack, protocol=protocol),
+        legend("pack", charge=ble),
     ]
     return _view(pack.name, pack.view_path, cards)
 
 
-def build_bbc(packs: Iterable[DashboardPack], *, stale_after_s: int = DEFAULT_STALE_AFTER_S) -> Card:
-    """The whole dashboard (contract C6)."""
+def _check_protocol(protocol: str) -> None:
+    if protocol not in PROTOCOLS:
+        raise ValueError(f"unknown protocol {protocol!r}; one of {', '.join(PROTOCOLS)}")
+
+
+def build_bbc(packs: Iterable[DashboardPack], *, stale_after_s: int = DEFAULT_STALE_AFTER_S,
+              protocol: str = DEFAULT_PROTOCOL) -> Card:
+    """The whole dashboard (contract C6) for the bridge's protocol."""
+    _check_protocol(protocol)
     active = active_packs(packs)
     views = [
-        bank_view(active, stale_after_s=stale_after_s),
-        overview_view(active, stale_after_s=stale_after_s),
-        capacity_view(active, stale_after_s=stale_after_s),
-        *[pack_view(p, stale_after_s=stale_after_s) for p in active],
+        bank_view(active, stale_after_s=stale_after_s, protocol=protocol),
+        overview_view(active, stale_after_s=stale_after_s, protocol=protocol),
+        capacity_view(active, stale_after_s=stale_after_s, protocol=protocol),
+        *[pack_view(p, stale_after_s=stale_after_s, protocol=protocol) for p in active],
     ]
     return {"title": TITLE, "views": views}
 
 
-def _header(packs: Sequence[DashboardPack]) -> str:
+def _header(packs: Sequence[DashboardPack], protocol: str = DEFAULT_PROTOCOL) -> str:
     listed = ", ".join(f"{p.pack_id}=BMS_{p.bus_address}" for p in packs) or "none"
+    # serial / tcp: the 3.2 header, unchanged.
+    proto = f"# protocol: {protocol}\n" if protocol == BLUETOOTH else ""
     return (
         "# Generated by jkbms2mqtt (dashboard_bbc.py) — do not edit by hand.\n"
         f"# {TITLE}: YAML-mode dashboard, url path /{URL_PATH}.\n"
         f"# packs: {listed}\n"
+        f"{proto}"
     )
 
 
-def render_bbc(packs: Iterable[DashboardPack], *, stale_after_s: int = DEFAULT_STALE_AFTER_S) -> str:
+def render_bbc(packs: Iterable[DashboardPack], *, stale_after_s: int = DEFAULT_STALE_AFTER_S,
+               protocol: str = DEFAULT_PROTOCOL) -> str:
     packs = list(packs)
-    return _header(active_packs(packs)) + dump_yaml(build_bbc(packs, stale_after_s=stale_after_s))
+    return _header(active_packs(packs), protocol) + dump_yaml(
+        build_bbc(packs, stale_after_s=stale_after_s, protocol=protocol))
 
 
 # --------------------------------------------------------------------------- #
@@ -640,12 +922,13 @@ def _replace_atomically(path: Path, text: str) -> None:
 
 
 def write_bbc(path: Path, packs: Iterable[DashboardPack], *, keep_prev: bool = False,
-              stale_after_s: int = DEFAULT_STALE_AFTER_S) -> bool:
+              stale_after_s: int = DEFAULT_STALE_AFTER_S,
+              protocol: str = DEFAULT_PROTOCOL) -> bool:
     """Write the dashboard atomically; returns False if the file was already current.
 
     With ``keep_prev`` the file it replaces is kept as ``<name>.prev`` (rollback).
     """
-    text = render_bbc(packs, stale_after_s=stale_after_s)
+    text = render_bbc(packs, stale_after_s=stale_after_s, protocol=protocol)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         old = path.read_text(encoding="utf-8")
@@ -658,14 +941,15 @@ def write_bbc(path: Path, packs: Iterable[DashboardPack], *, keep_prev: bool = F
 
 
 def install_bbc(config_dir: Path, packs: Iterable[DashboardPack], *,
-                stale_after_s: int = DEFAULT_STALE_AFTER_S) -> Path:
+                stale_after_s: int = DEFAULT_STALE_AFTER_S,
+                protocol: str = DEFAULT_PROTOCOL) -> Path:
     """Write ``<config>/jkbms2mqtt/battery_bank_compact.yaml`` (C6), keeping ``.prev``.
 
     Leaves every other file there alone, including the ``dashboard.yaml`` and
     ``packages/`` an add-on before 3.2 wrote (MIGRATION.md "3.1 → 3.2").
     """
     path = Path(config_dir) / "jkbms2mqtt" / FILE_NAME
-    write_bbc(path, packs, keep_prev=True, stale_after_s=stale_after_s)
+    write_bbc(path, packs, keep_prev=True, stale_after_s=stale_after_s, protocol=protocol)
     return path
 
 

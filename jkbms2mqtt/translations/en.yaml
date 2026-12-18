@@ -1,22 +1,24 @@
 configuration:
   connection:
     name: Connection
-    description: How the add-on reaches the RS485 bus.
+    description: Where the add-on gets its BMS data from. Exactly one protocol per add-on.
     fields:
-      transport:
-        name: Transport
+      protocol:
+        name: Protocol
         description: >-
-          tcp_gateway = an RS485-to-Ethernet gateway in transparent mode;
-          usb_serial = a USB RS485 adapter on the Home Assistant host.
+          serial = a USB RS485 adapter on the Home Assistant host; tcp = an
+          RS485-to-Ethernet gateway in transparent mode; bluetooth = an ESP32 BLE
+          gateway that forwards the packs' Bluetooth frames over MQTT (see the
+          Bluetooth section). serial and tcp use the operating mode under BMS bus.
       gateway_host:
         name: Gateway host
-        description: IP address or host name of the gateway (tcp_gateway only).
+        description: IP address or host name of the RS485 gateway (tcp only).
       gateway_port:
         name: Gateway port
-        description: TCP port of the gateway (tcp_gateway only).
+        description: TCP port of the RS485 gateway (tcp only).
       serial_device:
         name: Serial device
-        description: Path of the USB RS485 adapter, e.g. /dev/ttyUSB0 (usb_serial only).
+        description: Path of the USB RS485 adapter, e.g. /dev/ttyUSB0 (serial only).
   bus:
     name: BMS bus
     description: Operating mode and which packs to serve.
@@ -24,23 +26,26 @@ configuration:
       topology:
         name: Operating mode
         description: >-
-          active_polling = this add-on is the bus master, polls the packs and may
-          write settings. passive_listening = a JK master (address 0) polls the
-          packs; this add-on only listens and never transmits, so settings are
-          read-only.
+          serial and tcp only. active_polling = this add-on is the bus master,
+          polls the packs and may write settings. passive_listening = a JK master
+          (address 0) polls the packs; this add-on only listens and never
+          transmits, so settings are read-only. Ignored for bluetooth.
       bms_ids:
         name: BMS addresses
         description: >-
           "auto" to find the packs (active polling scans 1-15 at startup; passive
           listening adds every pack it hears), or a comma-separated list of bus
           addresses such as 0,2,3,4,5,6. Address 0 is a JK master and only works
-          in passive_listening.
+          in passive_listening or bluetooth. bluetooth needs the list: one address
+          per BLE link of the gateway.
       bms_name_prefix:
         name: Device name prefix
         description: Packs are named "<prefix>_<address>", e.g. BMS_0.
   active_polling:
-    name: Active polling
-    description: Only used in active_polling. Ignored in passive_listening.
+    name: Active polling and writes
+    description: >-
+      Polling options apply to active_polling only. The two write switches apply
+      to active_polling and bluetooth; passive_listening never writes.
     fields:
       poll_interval_s:
         name: Poll interval (s)
@@ -65,6 +70,31 @@ configuration:
         description: >-
           A pack that sends nothing valid for this long is shown as unavailable.
           The JK master polls every pack about every 5 s.
+  bluetooth:
+    name: Bluetooth
+    description: >-
+      Only used with protocol bluetooth: one or more ESP32 gateways keep the BLE
+      links to the packs and forward their raw frames over MQTT; the add-on
+      decodes them.
+    fields:
+      gateway_id:
+        name: Gateway id
+        description: >-
+          The gateway id set on the ESP32 gateway's setup page (its MQTT topics use
+          it). More gateways: their ids separated by ';', e.g. "jk-ble-a; jk-ble-b";
+          which packs each serves is learnt from the gateways themselves. To pin
+          it: "jk-ble-a: 0,2,3; jk-ble-b: 4,5,6".
+      command_key:
+        name: Command key
+        description: >-
+          The 32-byte key shared with the gateway (64 hex characters), used to sign
+          setting writes. Empty: no setting is ever written over Bluetooth. Never
+          logged or published.
+      frame_stale_s:
+        name: Frame is stale after (s)
+        description: >-
+          A BLE frame older than this (by the gateway's own clock) is not used, and
+          a pack without a fresh frame is shown as unavailable.
   mqtt:
     name: MQTT
     description: The MQTT broker Home Assistant uses.
