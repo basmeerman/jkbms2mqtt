@@ -23,7 +23,6 @@ import {
   valueHtml,
 } from "./format.js";
 import { navWrap } from "./nav.js";
-import { elapsedText } from "./charge.js";
 import { PACK_CSS, cellExtreme, modeEntity, normalizePack, packFreshness, renderPackRow } from "./pack.js";
 
 const BANK_KEYS = [
@@ -57,6 +56,8 @@ const ROW_KEYS = [
   // Bluetooth: the charge-status comparison (absent on serial / tcp).
   "charge_status",
   "charge_elapsed",
+  "rcv_time",
+  "rfv_time",
 ];
 
 const DIRECTION_TEXT = {
@@ -226,29 +227,7 @@ export function renderBank(hass, config) {
   const rows = config.packs.length
     ? `<div class="rows">${config.packs.map((p) => renderPackRow(hass, p)).join("")}</div>`
     : `<div class="card empty secondary">No packs discovered yet. Packs appear here after the bridge has confirmed them.</div>`;
-  const charge = config.charge_status === true && config.packs.length ? chargeComparisonHtml(hass, config.packs) : "";
-  return `<div class="bank">${header}${charge}${rows}</div>`;
-}
-
-/**
- * Bluetooth (OWNER_DECISIONS_V3 D3, optional bank comparison): one small tile
- * per pack with the charge status its BMS reports and the time it measured
- * in it; a pack that is not current is greyed like its row. Each tile links
- * to the pack's tab.
- */
-export function chargeComparisonHtml(hass, packs) {
-  const tiles = packs
-    .map((p) => {
-      const e = p.entities;
-      const stale = packFreshness(hass, p).bucket !== "current";
-      const status = displayState(hass?.states?.[e.charge_status], { hass });
-      const elapsed = elapsedText(hass?.states?.[e.charge_elapsed]);
-      const sub = !status.missing && elapsed !== null ? `<span class="sub" data-elapsed>for ${esc(elapsed)}</span>` : "";
-      const tile = `<div class="tile${stale ? " stale" : ""}" data-key="charge_status" data-pack-id="${esc(p.pack_id)}"><span class="lbl">${esc(p.name)}</span><span class="val">${valueHtml(status)}</span>${sub}</div>`;
-      return navWrap(tile, p.route, `Open ${p.name}`, true);
-    })
-    .join("");
-  return `<section class="card chargecmp"><h3 class="sub-h">Charge status</h3><div class="tiles cmp">${tiles}</div></section>`;
+  return `<div class="bank">${header}${rows}</div>`;
 }
 
 /**
@@ -307,12 +286,7 @@ a.packlink { display: inline; min-height: 0; color: var(--bbc-text); text-decora
 .sub { display: block; font-size: 0.8em; color: var(--bbc-text-secondary); }
 .context { font-size: 0.85em; }
 .rows { display: flex; flex-direction: column; gap: 10px; }
-.chargecmp { display: flex; flex-direction: column; gap: 8px; container-type: inline-size; }
-.cmp { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.cmp a.nav { min-height: 0; border-radius: 8px; }
-.cmp a.nav:hover .tile { border-color: var(--bbc-selection); }
-@container (max-width: 900px) { .cmp { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 480px) { .cmp { grid-template-columns: repeat(2, minmax(0, 1fr)); } }`;
+`;
   }
 
   normalizeConfig(config) {

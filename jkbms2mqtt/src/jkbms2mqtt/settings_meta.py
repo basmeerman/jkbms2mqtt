@@ -249,14 +249,6 @@ BLE_SETTINGS_META: Final[tuple[BleSettingMeta, ...]] = (
     _b("gps_locked_discharging_switch", _AX, "GPS locked discharging", read_only=_GPS_RO),
 )
 
-# OWNER_DECISIONS_V3 D3: the charge setpoints shown first class (as read back),
-# RS485-shared voltages first, then the BLE-only durations.
-PRIORITY_SETPOINTS: Final[tuple[str, ...]] = (
-    "cell_request_charge_voltage", "cell_request_float_voltage", "cell_soc100_voltage",
-    "cell_request_charge_voltage_time", "cell_request_float_voltage_time",
-)
-
-
 def ble_setting_meta(key: str) -> BleSettingMeta:
     """The metadata of one BLE-only setting; ``KeyError`` for an unknown key."""
     for meta in BLE_SETTINGS_META:

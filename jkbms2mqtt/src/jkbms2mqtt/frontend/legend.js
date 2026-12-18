@@ -78,21 +78,11 @@ export const PACK_STATUS_LEGEND = [
   ["Wire resistance", "Balance-lead wire resistance, not internal cell resistance."],
 ];
 
-/**
- * Bluetooth (OWNER_DECISIONS_V3 D3): the charge card on a pack tab. Shown only
- * where the card is (`charge: true` from the generator).
- */
-export const CHARGE_LEGEND = [
+/** Bluetooth: the charge strip in the pack card and in every pack row on the Bank tab. */
+export const CHARGE_STRIP_LEGEND = [
   ["Charge status", "Charging phase the BMS reports now: Bulk, Absorption or Float."],
-  ["Time in charge status", "Time the BMS has measured in the current charge status; not a configured duration."],
-  ["Balancer status", "What the balancer is doing now (Idle, Charge balancing, Discharge balancing); separate from the Balance switch."],
-  ["Setpoints", "Configured values as read back from the BMS, with the age of that read; change them under BMS settings and details."],
-  ["RCV / RFV time", "Configured duration of the charge (absorption) and float voltage request; not the measured time in charge status."],
-];
-
-/** Bluetooth: the charge-status comparison on the Bank tab. */
-export const BANK_CHARGE_LEGEND = [
-  ["Charge status", "Charging phase each pack's BMS reports now, with the time it has measured in that phase."],
+  ["RCV time", "Time the BMS has measured in Absorption / configured charge voltage request (RCV) time. The BMS has one timer for its current charge status, so the elapsed part shows only while the pack is in Absorption."],
+  ["RFV time", "Time the BMS has measured in Float / configured float voltage request (RFV) time; the elapsed part shows only while the pack is in Float."],
 ];
 
 /** Bluetooth: the O12 charge timeline on the Capacity tab. */
@@ -239,11 +229,11 @@ export function renderLegend(variant, { fields, charge = false, timeline = false
   const parts = [];
   if (variant === "bank") {
     parts.push(`<h3>State of charge</h3><p class="note">${esc(BANK_SOC_TEXT)}</p>`);
-    if (charge) parts.push(`<h3>Charge status</h3>${dl(BANK_CHARGE_LEGEND)}`);
+    if (charge) parts.push(`<h3>Charge status</h3>${dl(CHARGE_STRIP_LEGEND)}`);
   }
   if (variant === "pack") {
     parts.push(`<h3>Status labels</h3>${dl(PACK_STATUS_LEGEND)}`);
-    if (charge) parts.push(`<h3>Charging</h3>${dl(CHARGE_LEGEND)}`);
+    if (charge) parts.push(`<h3>Charge status</h3>${dl(CHARGE_STRIP_LEGEND)}`);
     const wanted = fields ?? PACK_FIELDS;
     parts.push(`<h3>Capacity fields</h3>${dl(FIELD_LEGEND.filter(([t]) => wanted.includes(t)))}`);
   }

@@ -30,38 +30,30 @@ const SAFETY = "binary_sensor.jkbms2mqtt_safety_writes";
 const squash = (n) => n.textContent.replace(/\s+/g, " ").trim();
 const cards = (view) => view.cards[0].cards;
 
-const chargeCfg = cards(ble.views[3]).find((c) => c.type === "custom:bbc-charge-card");
-const P = chargeCfg.pack.entities;
-const SP = Object.fromEntries(chargeCfg.setpoints.map((s) => [s.key, s]));
+const packCfg = cards(ble.views[3]).find((c) => c.type === "custom:bbc-pack-card");
+const P = packCfg.pack.entities;
 
 /** Healthy bluetooth states of one pack (BMS 0): absorption for 5 min 20 s. */
 function chargeStates(overrides = {}) {
   return {
-    ...packStates(chargeCfg.pack),
+    ...packStates(packCfg.pack),
     [MODE]: S("bluetooth"),
     [P.charge_status]: S("Absorption"),
     [P.charge_elapsed]: S("320", { unit_of_measurement: "s", device_class: "duration" }),
-    [P.balancer_status]: S("Charge balancing"),
-    [P.balance_current]: S("0.120", { unit_of_measurement: "A" }),
-    [SP.cell_request_charge_voltage.entity]: S("3.450", { unit_of_measurement: "V" }),
-    [SP.cell_request_float_voltage.entity]: S("3.350", { unit_of_measurement: "V" }),
-    [SP.cell_soc100_voltage.entity]: S("3.449", { unit_of_measurement: "V" }),
-    [SP.cell_request_charge_voltage_time.entity]: S("1.0", { unit_of_measurement: "h" }),
-    [SP.cell_request_float_voltage_time.entity]: S("6.0", { unit_of_measurement: "h" }),
-    [SP.cell_request_charge_voltage.read_entity]: S(new Date(NOW - 12_000).toISOString()),
-    [SP.cell_request_charge_voltage_time.read_entity]: S(new Date(NOW - 45_000).toISOString()),
+    [P.rcv_time]: S("1.0", { unit_of_measurement: "h" }),
+    [P.rfv_time]: S("6.0", { unit_of_measurement: "h" }),
     ...overrides,
   };
 }
 
 // ---- generator shape --------------------------------------------------------------------------
 
-test("bluetooth sample: pack tab order, setpoints, charge legend; serial sample has none of it", () => {
+test("bluetooth sample: pack tab has no charging section; serial sample has no charge entities", () => {
   const types = cards(ble.views[3]).map((c) => c.type);
-  assert.deepEqual(types, ["custom:bbc-pack-card", "custom:bbc-charge-card", "custom:bbc-history-card", "custom:bbc-capacity-card", "entities", "custom:bbc-legend-card"]);
-  assert.deepEqual(chargeCfg.setpoints.map((s) => s.key), ["cell_request_charge_voltage", "cell_request_float_voltage", "cell_soc100_voltage", "cell_request_charge_voltage_time", "cell_request_float_voltage_time"]);
+  assert.deepEqual(types, ["custom:bbc-pack-card", "custom:bbc-history-card", "custom:bbc-capacity-card", "entities", "custom:bbc-legend-card"]);
+  assert.ok(!JSON.stringify(ble).includes("bbc-charge-card"));
   const all = JSON.stringify(serial);
-  for (const marker of ["bbc-charge-card", "charge_status", "support_entity", "Charge timeline"]) assert.ok(!all.includes(marker), marker);
+  for (const marker of ["rcv_time", "charge_status", "support_entity", "Charge timeline"]) assert.ok(!all.includes(marker), marker);
   for (const view of serial.views) {
     const leg = cards(view).at(-1);
     assert.ok(!leg.charge && !leg.timeline, view.path);
@@ -81,65 +73,46 @@ test("bluetooth sample: Capacity ends with the O12 timeline (one column, 7 graph
   assert.equal(cap.at(-1).timeline, true);
 });
 
-// ---- charge card ------------------------------------------------------------------------------
+// ---- pack card: charge strip ------------------------------------------------------------------
 
-test("charge card: actual state, measured elapsed time and read-back setpoints are three separate kinds", () => {
-  const el = mount("bbc-charge-card", chargeCfg, fakeHass(chargeStates()));
-  const kinds = [...el.shadowRoot.querySelectorAll("[data-kind]")].map((k) => k.getAttribute("data-kind"));
-  assert.deepEqual(kinds, ["actual", "setpoints"]);
-  const tile = (k) => squash(el.shadowRoot.querySelector(`[data-key="${k}"]`));
-  assert.equal(tile("charge_status"), "Charge statusAbsorption");
-  assert.equal(tile("charge_elapsed"), "Time in charge status5m 20sMeasured by the BMS");
-  assert.equal(tile("balancer_status"), "Balancer statusCharge balancing");
-  assert.equal(tile("balance_current"), "Balancing current0.12 A");
-  assert.ok(el.shadowRoot.querySelector('[data-key="balance_current"] .v.purple'));
-  const sp = (k) => squash(el.shadowRoot.querySelector(`[data-setpoint="${k}"]`));
-  assert.equal(sp("cell_request_charge_voltage"), "Charge voltage requestBMS: Vol. Cell RCV3.450 Vread 12s ago");
-  assert.equal(sp("cell_soc100_voltage"), "Cell voltage at 100% SoCBMS: SOC-100% Volt.3.449 Vread 12s ago");
-  assert.equal(sp("cell_request_charge_voltage_time"), "Charge voltage request time (absorption)BMS label not verified1.0 hread 45s ago");
-  // The configured RCV time sits under Setpoints, the measured timer under Actual state.
-  const setpoints = el.shadowRoot.querySelector('[data-kind="setpoints"]');
-  assert.ok(!setpoints.textContent.includes("5m 20s"));
-  assert.ok(!el.shadowRoot.querySelector('[data-kind="actual"]').textContent.includes("1.0 h"));
-  // Ages tick without new data; no fake zeros.
-  assert.ok(el.shadowRoot.querySelector('[data-setpoint] .age[data-ts]'));
-  assert.doesNotMatch(text(el), /\b0(\.0+)? V\b/);
-  assert.match(squash(el.shadowRoot.querySelector('[data-kind="actual"] .badges')), /Balance ON/);
+const strip = (root) => [...root.querySelectorAll("[data-charge-strip] .tile .val")].map(squash);
+
+test("pack card: charge status and RCV / RFV as elapsed / set, under the status badges", () => {
+  const el = mount("bbc-pack-card", packCfg, fakeHass(chargeStates()));
+  assert.deepEqual(strip(el.shadowRoot), ["Absorption", "5m 20s / 1h 00m", "— / 6h 00m"]);
+  // Right after the Charge / Discharge / Balance badges, before the cell voltages.
+  assert.ok(el.shadowRoot.querySelector(".badges + [data-charge-strip]"));
+  // In Float the timer belongs to RFV.
+  const fl = mount("bbc-pack-card", packCfg, fakeHass(chargeStates({ [P.charge_status]: S("Float") })));
+  assert.deepEqual(strip(fl.shadowRoot), ["Float", "— / 1h 00m", "5m 20s / 6h 00m"]);
+  // No balancer status, setpoint list or "Charging" heading anywhere.
+  assert.doesNotMatch(text(el), /Balancer status|Setpoints|Charging\b/);
 });
 
-test("charge card: missing values are '—' with a reason; a pack that is not current is greyed", () => {
+test("pack card: missing values are '—' with a reason, never 0; a serial pack card has no strip", () => {
   const st = chargeStates();
   delete st[P.charge_status];
+  delete st[P.rfv_time];
   st[P.charge_elapsed] = S("unknown");
-  delete st[SP.cell_request_float_voltage_time.read_entity];
-  const el = mount("bbc-charge-card", chargeCfg, fakeHass(st));
-  const tile = (k) => squash(el.shadowRoot.querySelector(`[data-key="${k}"]`));
-  assert.equal(tile("charge_status"), "Charge status—Not received");
-  assert.equal(tile("charge_elapsed"), "Time in charge status—UnknownMeasured by the BMS");
-  assert.match(squash(el.shadowRoot.querySelector('[data-setpoint="cell_request_float_voltage_time"]')), /Not read yet$/);
-  assert.ok(!el.shadowRoot.querySelector(".charge").classList.contains("stale"));
-  const stale = mount("bbc-charge-card", chargeCfg, fakeHass(chargeStates({ [P.voltage]: S("unavailable"), [P.charge_status]: S("unavailable") })));
-  assert.ok(stale.shadowRoot.querySelector(".charge").classList.contains("stale"));
-  assert.equal(squash(stale.shadowRoot.querySelector('[data-key="charge_status"]')), "Charge status—Unavailable");
+  const el = mount("bbc-pack-card", packCfg, fakeHass(st));
+  assert.deepEqual(strip(el.shadowRoot), ["—Not received", "— / 1h 00m", "—Not received"]);
+  const serialCfg = cards(serial.views[3]).find((c) => c.type === "custom:bbc-pack-card");
+  const plain = mount("bbc-pack-card", serialCfg, fakeHass({}));
+  assert.equal(plain.shadowRoot.querySelector("[data-charge-strip]"), null);
+  assert.equal(charge.chargeStripHtml(fakeHass({}), { entities: {} }), "");
 });
 
-test("charge card: an update patches text in place (no rebuild, no scroll jump)", () => {
+test("pack card: a timer update patches text in place (no rebuild, no scroll jump)", () => {
   let hass = fakeHass(chargeStates());
-  const el = mount("bbc-charge-card", chargeCfg, hass);
-  const section = el.shadowRoot.querySelector(".charge");
-  const style = el.shadowRoot.querySelector("style");
-  const value = el.shadowRoot.querySelector('[data-key="charge_elapsed"] .v');
+  const el = mount("bbc-pack-card", packCfg, hass);
+  const card = el.shadowRoot.querySelector(".pack");
+  const value = el.shadowRoot.querySelector('[data-key="rcv_time"] .v');
   const n = el.renderCount;
-  hass = hass.set({ [P.charge_elapsed]: S("325", { unit_of_measurement: "s" }) });
-  el.hass = hass;
+  el.hass = hass.set({ [P.charge_elapsed]: S("325", { unit_of_measurement: "s" }) });
   assert.equal(el.renderCount, n + 1);
-  assert.equal(el.shadowRoot.querySelector(".charge"), section);
-  assert.equal(el.shadowRoot.querySelector("style"), style);
-  assert.equal(el.shadowRoot.querySelector('[data-key="charge_elapsed"] .v'), value);
-  assert.equal(value.textContent, "5m 25s");
-  // An entity the card does not show: no render at all.
-  el.hass = hass.set({ "sensor.other": S("1") });
-  assert.equal(el.renderCount, n + 1);
+  assert.equal(el.shadowRoot.querySelector(".pack"), card);
+  assert.equal(el.shadowRoot.querySelector('[data-key="rcv_time"] .v'), value);
+  assert.equal(value.textContent, "5m 25s / 1h 00m");
 });
 
 test("elapsedText: seconds, minutes, hours and the entity's own unit", () => {
@@ -150,37 +123,40 @@ test("elapsedText: seconds, minutes, hours and the entity's own unit", () => {
   assert.equal(charge.elapsedText(S("unknown")), null);
   assert.equal(charge.elapsedText(S("-3")), null);
   assert.equal(charge.elapsedText(undefined), null);
-  assert.throws(() => mount("bbc-charge-card", { type: "custom:bbc-charge-card" }, fakeHass({})), /pack is required/);
-  const bare = mount("bbc-charge-card", { pack: chargeCfg.pack }, fakeHass({}));
-  assert.match(squash(bare.shadowRoot.querySelector('[data-kind="setpoints"]')), /—$/);
 });
 
-// ---- bank comparison --------------------------------------------------------------------------
+// ---- bank: charge strip per pack row ---------------------------------------------------------
 
-test("bank: compact charge-status comparison, one linked tile per pack; serial bank has none", () => {
+test("bank: every pack row shows charge status and RCV / RFV as elapsed / set; serial rows have none", () => {
   const bankCfg = cards(ble.views[0])[0];
   const st = { [MODE]: S("bluetooth") };
   bankCfg.packs.forEach((p, i) => {
     Object.assign(st, packStates(p), {
       [p.entities.charge_status]: S(["Bulk", "Absorption", "Float"][i % 3]),
-      [p.entities.charge_elapsed]: S(String(60 * (i + 1)), { unit_of_measurement: "s" }),
+      [p.entities.charge_elapsed]: S(String(750 * (i + 1)), { unit_of_measurement: "s" }),
+      [p.entities.rcv_time]: S("1.0", { unit_of_measurement: "h" }),
+      [p.entities.rfv_time]: S("6.0", { unit_of_measurement: "h" }),
     });
   });
   delete st[bankCfg.packs[5].entities.charge_status];
-  st[bankCfg.packs[4].entities.voltage] = S("unavailable");
+  delete st[bankCfg.packs[5].entities.rcv_time];
+  delete st[bankCfg.packs[5].entities.rfv_time];
   const el = mount("bbc-bank-card", bankCfg, fakeHass(st));
-  const tiles = [...el.shadowRoot.querySelectorAll(".chargecmp .tile")];
-  assert.equal(tiles.length, 6);
-  assert.equal(squash(tiles[0]), "BMS 0Bulkfor 1m 00s");
-  assert.equal(squash(tiles[1]), "BMS 2Absorptionfor 2m 00s");
-  assert.equal(squash(tiles[5]), "BMS 6—Not received");
-  assert.ok(tiles[4].classList.contains("stale"));
-  assert.equal(tiles[1].closest("a.nav").getAttribute("href"), bankCfg.packs[1].route);
-  // The strip sits between the header and the pack rows.
-  const order = [...el.shadowRoot.querySelector(".bank").children].map((c) => c.className.split(" ").at(-1));
-  assert.deepEqual(order, ["bankhead", "chargecmp", "rows"]);
+  const rows = [...el.shadowRoot.querySelectorAll(".rows .row")];
+  assert.equal(rows.length, 6);
+  const strip = (r) => [...r.querySelectorAll("[data-charge-strip] .tile .val")].map(squash);
+  // Bulk: no phase timer runs, only the settings.
+  assert.deepEqual(strip(rows[0]), ["Bulk", "— / 1h 00m", "— / 6h 00m"]);
+  // Absorption: the BMS timer (1500 s) against RCV time.
+  assert.deepEqual(strip(rows[1]), ["Absorption", "25m 00s / 1h 00m", "— / 6h 00m"]);
+  // Float: the timer (2250 s) against RFV time.
+  assert.deepEqual(strip(rows[2]), ["Float", "— / 1h 00m", "37m 30s / 6h 00m"]);
+  // Nothing known: a reason, never a made-up value.
+  assert.deepEqual(strip(rows[5]), ["—Not received", "—Not received", "—Not received"]);
+  // No separate comparison block any more.
+  assert.equal(el.shadowRoot.querySelector(".chargecmp"), null);
   const plain = mount("bbc-bank-card", cards(serial.views[0])[0], fakeHass({}));
-  assert.equal(plain.shadowRoot.querySelector(".chargecmp"), null);
+  assert.equal(plain.shadowRoot.querySelector("[data-charge-strip]"), null);
 });
 
 test("bank card: an update of an entity it does not show causes no render (ids listed twice count once)", () => {
@@ -208,7 +184,7 @@ test("setting rows: writable over Bluetooth, per row 'Not supported by this BMS'
   const port = rowOf("multiplexed_port_rs485");
   const support = rcv.support_entity;
   const base = {
-    ...packStates(chargeCfg.pack),
+    ...packStates(packCfg.pack),
     [MODE]: S("bluetooth"), [BASIC]: S("on"), [SAFETY]: S("on"),
     [rcvTime.readonly_entity]: S("1.0", { unit_of_measurement: "h" }),
     [rcvTime.control_entity]: S("1.0", { unit_of_measurement: "h", min: 0, max: 18.2, step: 0.1 }),
@@ -272,7 +248,7 @@ test("timeline: one column, provenance note, native graphs share the window", as
   assert.deepEqual(new Set(created.map((c) => c.config.hours_to_show)).size, 1);
   assert.equal(created[0].config.entities.length, 6);
   // The pack history card stays two-column, without a note.
-  const packHist = mount("bbc-history-card", cards(ble.views[3])[2], fakeHass({}));
+  const packHist = mount("bbc-history-card", cards(ble.views[3])[1], fakeHass({}));
   await packHist.settled();
   assert.equal(packHist.shadowRoot.querySelector(".graphs.one"), null);
   assert.equal(packHist.shadowRoot.querySelector("[data-note]"), null);
@@ -290,13 +266,13 @@ test("legends: charge / timeline definitions only on the bluetooth tabs that sho
   assert.deepEqual(dts(cards(ble.views[0]).at(-1)), ["State of charge", "Charge status", "Color legend"]);
   assert.deepEqual(dts(cards(ble.views[1]).at(-1)), ["Color legend"]);
   assert.deepEqual(dts(cards(ble.views[2]).at(-1)), ["Field legend", "Charge timeline", "Color legend"]);
-  assert.deepEqual(dts(cards(ble.views[3]).at(-1)), ["Status labels", "Charging", "Capacity fields", "Color legend"]);
+  assert.deepEqual(dts(cards(ble.views[3]).at(-1)), ["Status labels", "Charge status", "Capacity fields", "Color legend"]);
   for (const [i, want] of [[0, ["State of charge", "Color legend"]], [2, ["Field legend", "Color legend"]], [3, ["Status labels", "Capacity fields", "Color legend"]]]) {
     assert.deepEqual(dts(cards(serial.views[i]).at(-1)), want);
   }
   const el = mount("bbc-legend-card", { variant: "pack", charge: true }, fakeHass({}));
   const terms = [...el.shadowRoot.querySelectorAll("dt")].map((d) => d.textContent);
-  for (const [t] of legend.CHARGE_LEGEND) assert.ok(terms.includes(t), t);
+  for (const [t] of legend.CHARGE_STRIP_LEGEND) assert.ok(terms.includes(t), t);
 });
 
 /** Every bbc element config inside a generated view (cards and entities-card rows). */

@@ -2,6 +2,7 @@
 // building blocks for the Overview card, the card on top of a pack detail
 // page and the compact rows on Bank (VIS-01). No DC power anywhere (UI-01).
 
+import { chargeStripHtml } from "./charge.js";
 import { CELLS_CSS, renderCellGrid } from "./cells.js";
 import {
   DASH,
@@ -360,6 +361,7 @@ export function renderPackCard(hass, rawPack, { navigate = true, now } = {}) {
     ${statusBadge("Discharge", st(hass, e.discharge), { stale })}
     ${statusBadge("Balance", st(hass, e.balance), { stale })}
   </div>
+  ${chargeStripHtml(hass, pack)}
   <section><h4 class="sub-h">Cell voltages</h4>${renderCellGrid(hass, e.cells)}</section>
   ${temps ? `<section><h4 class="sub-h">Temperatures</h4><div class="tiles temps">${temps}</div></section>` : ""}
   ${wire}
@@ -432,6 +434,7 @@ export function renderPackRow(hass, pack, { now } = {}) {
     ${cellExtremeTile(hass, pack, "min")}
     ${cellExtremeTile(hass, pack, "max")}
   </div>
+  ${chargeStripHtml(hass, pack)}
   <div class="badges">
     ${statusBadge("Charge", st(hass, e.charge), { stale })}
     ${statusBadge("Discharge", st(hass, e.discharge), { stale })}
@@ -505,6 +508,9 @@ h4 { color: var(--bbc-text); }
 .ident { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .ident .avail { font-size: 0.8em; }
 .rowtiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* Bluetooth: the charge strip sits right under the six tiles, in their column. */
+.chargestrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.row .chargestrip { grid-column: 3; grid-row: 2; }
 .row .badges { justify-content: flex-end; }
 @container row (max-width: 1240px) {
   .rowin { grid-template-columns: 150px 52px minmax(0, 1fr); }
@@ -513,6 +519,11 @@ h4 { color: var(--bbc-text); }
 @container row (max-width: 820px) {
   .rowin { grid-template-columns: minmax(0, 1fr) 52px; }
   .rowtiles { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .row .chargestrip { grid-column: 1 / -1; grid-row: auto; }
+}
+@container row (max-width: 520px) {
+  .chargestrip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chargestrip .tile:first-child { grid-column: 1 / -1; }
 }
 @container row (max-width: 420px) {
   .rowtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

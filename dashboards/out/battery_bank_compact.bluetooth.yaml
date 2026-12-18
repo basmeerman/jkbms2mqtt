@@ -103,6 +103,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       - pack_id: p002
         name: BMS 2
         role: slave
@@ -185,6 +187,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       - pack_id: p003
         name: BMS 3
         role: slave
@@ -267,6 +271,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       - pack_id: p004
         name: BMS 4
         role: slave
@@ -349,6 +355,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       - pack_id: p005
         name: BMS 5
         role: slave
@@ -431,6 +439,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       - pack_id: p006
         name: BMS 6
         role: slave
@@ -513,7 +523,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
-      charge_status: true
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
     - type: custom:bbc-legend-card
       variant: bank
       charge: true
@@ -607,6 +618,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       - pack_id: p002
         name: BMS 2
         role: slave
@@ -689,6 +702,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       - pack_id: p003
         name: BMS 3
         role: slave
@@ -771,6 +786,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       - pack_id: p004
         name: BMS 4
         role: slave
@@ -853,6 +870,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       - pack_id: p005
         name: BMS 5
         role: slave
@@ -935,6 +954,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       - pack_id: p006
         name: BMS 6
         role: slave
@@ -1017,6 +1038,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
     - type: custom:bbc-legend-card
       variant: overview
 - title: Capacity
@@ -1116,6 +1139,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1201,6 +1226,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1286,6 +1313,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1371,6 +1400,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1456,6 +1487,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       navigate: true
     - type: custom:bbc-capacity-card
       pack:
@@ -1541,6 +1574,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       navigate: true
     - type: custom:bbc-history-card
       title: Charge timeline (all packs)
@@ -1739,121 +1774,9 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       navigate: false
-    - type: custom:bbc-charge-card
-      title: Charging
-      pack:
-        pack_id: p001
-        name: BMS 0
-        role: master
-        bus_address: 0
-        bms_name: BMS_0
-        expected: true
-        route: /battery-bank-compact/pack-p001
-        cell_count: 16
-        stale_after_s: 15
-        not_seen_after_s: 300
-        entities:
-          availability: null
-          soc: sensor.bms_0_state_of_charge
-          voltage: sensor.bms_0_total_voltage
-          current: sensor.bms_0_total_current
-          balance_current: sensor.bms_0_balance_current
-          cell_delta: sensor.bms_0_cell_voltage_delta
-          cell_min: sensor.bms_0_minimum_cell_voltage
-          cell_max: sensor.bms_0_maximum_cell_voltage
-          cell_min_no: sensor.bms_0_lowest_cell_number
-          cell_max_no: sensor.bms_0_highest_cell_number
-          cycles: sensor.bms_0_cycle_count
-          remaining_ah: sensor.bms_0_remaining_capacity
-          nominal_ah: sensor.bms_0_nominal_capacity
-          runtime: sensor.bms_0_runtime
-          last_seen: sensor.bms_0_last_seen
-          charge: binary_sensor.bms_0_charge_mosfet_state
-          discharge: binary_sensor.bms_0_discharge_mosfet_state
-          balance: binary_sensor.bms_0_balancing
-          balancing: binary_sensor.bms_0_balancing_state
-          alarm: null
-          alarm_bits: sensor.bms_0_alarm_bits
-          alarms_text: sensor.bms_0_alarms
-          mos_temp: sensor.bms_0_mosfet_temperature
-          probes:
-          - sensor.bms_0_probe_1_temperature
-          - sensor.bms_0_probe_2_temperature
-          - sensor.bms_0_probe_3_temperature
-          - sensor.bms_0_probe_4_temperature
-          - sensor.bms_0_probe_5_temperature
-          cells:
-          - sensor.bms_0_cell_1_voltage
-          - sensor.bms_0_cell_2_voltage
-          - sensor.bms_0_cell_3_voltage
-          - sensor.bms_0_cell_4_voltage
-          - sensor.bms_0_cell_5_voltage
-          - sensor.bms_0_cell_6_voltage
-          - sensor.bms_0_cell_7_voltage
-          - sensor.bms_0_cell_8_voltage
-          - sensor.bms_0_cell_9_voltage
-          - sensor.bms_0_cell_10_voltage
-          - sensor.bms_0_cell_11_voltage
-          - sensor.bms_0_cell_12_voltage
-          - sensor.bms_0_cell_13_voltage
-          - sensor.bms_0_cell_14_voltage
-          - sensor.bms_0_cell_15_voltage
-          - sensor.bms_0_cell_16_voltage
-          wire_resistance:
-          - sensor.bms_0_cell_1_resistance
-          - sensor.bms_0_cell_2_resistance
-          - sensor.bms_0_cell_3_resistance
-          - sensor.bms_0_cell_4_resistance
-          - sensor.bms_0_cell_5_resistance
-          - sensor.bms_0_cell_6_resistance
-          - sensor.bms_0_cell_7_resistance
-          - sensor.bms_0_cell_8_resistance
-          - sensor.bms_0_cell_9_resistance
-          - sensor.bms_0_cell_10_resistance
-          - sensor.bms_0_cell_11_resistance
-          - sensor.bms_0_cell_12_resistance
-          - sensor.bms_0_cell_13_resistance
-          - sensor.bms_0_cell_14_resistance
-          - sensor.bms_0_cell_15_resistance
-          - sensor.bms_0_cell_16_resistance
-          capacity_estimate: sensor.jkbms2mqtt_p001_capacity_estimate
-          usage_24h: sensor.jkbms2mqtt_p001_usage_24h
-          charged_energy: sensor.jkbms2mqtt_p001_charged_energy
-          discharged_energy: sensor.jkbms2mqtt_p001_discharged_energy
-          soh: sensor.bms_0_state_of_health
-          charge_status: sensor.bms_0_charge_status_text
-          charge_elapsed: sensor.bms_0_charge_status_time_elapsed
-          balancer_status: sensor.bms_0_balancer_status_text
-      setpoints:
-      - key: cell_request_charge_voltage
-        label: Charge voltage request
-        bms_label: Vol. Cell RCV
-        entity: sensor.bms_0_charge_voltage_request
-        unit: V
-        read_entity: sensor.bms_0_settings_last_read
-      - key: cell_request_float_voltage
-        label: Float voltage request
-        bms_label: Vol. Cell RFV
-        entity: sensor.bms_0_float_voltage_request
-        unit: V
-        read_entity: sensor.bms_0_settings_last_read
-      - key: cell_soc100_voltage
-        label: Cell voltage at 100% SoC
-        bms_label: SOC-100% Volt.
-        entity: sensor.bms_0_cell_voltage_at_100_soc
-        unit: V
-        read_entity: sensor.bms_0_settings_last_read
-      - key: cell_request_charge_voltage_time
-        label: Charge voltage request time (absorption)
-        entity: sensor.bms_0_rcv_time
-        unit: h
-        read_entity: sensor.bms_0_device_info_last_read
-      - key: cell_request_float_voltage_time
-        label: Float voltage request time
-        entity: sensor.bms_0_rfv_time
-        unit: h
-        read_entity: sensor.bms_0_device_info_last_read
     - type: custom:bbc-history-card
       title: History
       groups:
@@ -1983,6 +1906,8 @@ views:
           charge_status: sensor.bms_0_charge_status_text
           charge_elapsed: sensor.bms_0_charge_status_time_elapsed
           balancer_status: sensor.bms_0_balancer_status_text
+          rcv_time: sensor.bms_0_rcv_time
+          rfv_time: sensor.bms_0_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -2863,6 +2788,8 @@ views:
         text: Heating current · Not verified
       - entity: sensor.bms_0_wire_resistance_warning_bitmask
         name: Wire resistance warning bitmask
+      - entity: sensor.bms_0_balancer_status_text
+        name: Balancer status
       - entity: binary_sensor.bms_0_precharging
         name: Precharging
       - entity: binary_sensor.bms_0_charger_plugged
@@ -2875,6 +2802,8 @@ views:
         name: PCL module active
       - entity: sensor.bms_0_battery_type_text
         name: Battery type
+      - entity: sensor.bms_0_charge_status_time_elapsed
+        name: Charge status time elapsed
       - entity: binary_sensor.bms_0_lcd_buzzer_alarm
         name: LCD buzzer alarm
       - entity: binary_sensor.bms_0_dry_contact_1
@@ -3128,121 +3057,9 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       navigate: false
-    - type: custom:bbc-charge-card
-      title: Charging
-      pack:
-        pack_id: p002
-        name: BMS 2
-        role: slave
-        bus_address: 2
-        bms_name: BMS_2
-        expected: true
-        route: /battery-bank-compact/pack-p002
-        cell_count: 16
-        stale_after_s: 15
-        not_seen_after_s: 300
-        entities:
-          availability: null
-          soc: sensor.bms_2_state_of_charge
-          voltage: sensor.bms_2_total_voltage
-          current: sensor.bms_2_total_current
-          balance_current: sensor.bms_2_balance_current
-          cell_delta: sensor.bms_2_cell_voltage_delta
-          cell_min: sensor.bms_2_minimum_cell_voltage
-          cell_max: sensor.bms_2_maximum_cell_voltage
-          cell_min_no: sensor.bms_2_lowest_cell_number
-          cell_max_no: sensor.bms_2_highest_cell_number
-          cycles: sensor.bms_2_cycle_count
-          remaining_ah: sensor.bms_2_remaining_capacity
-          nominal_ah: sensor.bms_2_nominal_capacity
-          runtime: sensor.bms_2_runtime
-          last_seen: sensor.bms_2_last_seen
-          charge: binary_sensor.bms_2_charge_mosfet_state
-          discharge: binary_sensor.bms_2_discharge_mosfet_state
-          balance: binary_sensor.bms_2_balancing
-          balancing: binary_sensor.bms_2_balancing_state
-          alarm: null
-          alarm_bits: sensor.bms_2_alarm_bits
-          alarms_text: sensor.bms_2_alarms
-          mos_temp: sensor.bms_2_mosfet_temperature
-          probes:
-          - sensor.bms_2_probe_1_temperature
-          - sensor.bms_2_probe_2_temperature
-          - sensor.bms_2_probe_3_temperature
-          - sensor.bms_2_probe_4_temperature
-          - sensor.bms_2_probe_5_temperature
-          cells:
-          - sensor.bms_2_cell_1_voltage
-          - sensor.bms_2_cell_2_voltage
-          - sensor.bms_2_cell_3_voltage
-          - sensor.bms_2_cell_4_voltage
-          - sensor.bms_2_cell_5_voltage
-          - sensor.bms_2_cell_6_voltage
-          - sensor.bms_2_cell_7_voltage
-          - sensor.bms_2_cell_8_voltage
-          - sensor.bms_2_cell_9_voltage
-          - sensor.bms_2_cell_10_voltage
-          - sensor.bms_2_cell_11_voltage
-          - sensor.bms_2_cell_12_voltage
-          - sensor.bms_2_cell_13_voltage
-          - sensor.bms_2_cell_14_voltage
-          - sensor.bms_2_cell_15_voltage
-          - sensor.bms_2_cell_16_voltage
-          wire_resistance:
-          - sensor.bms_2_cell_1_resistance
-          - sensor.bms_2_cell_2_resistance
-          - sensor.bms_2_cell_3_resistance
-          - sensor.bms_2_cell_4_resistance
-          - sensor.bms_2_cell_5_resistance
-          - sensor.bms_2_cell_6_resistance
-          - sensor.bms_2_cell_7_resistance
-          - sensor.bms_2_cell_8_resistance
-          - sensor.bms_2_cell_9_resistance
-          - sensor.bms_2_cell_10_resistance
-          - sensor.bms_2_cell_11_resistance
-          - sensor.bms_2_cell_12_resistance
-          - sensor.bms_2_cell_13_resistance
-          - sensor.bms_2_cell_14_resistance
-          - sensor.bms_2_cell_15_resistance
-          - sensor.bms_2_cell_16_resistance
-          capacity_estimate: sensor.jkbms2mqtt_p002_capacity_estimate
-          usage_24h: sensor.jkbms2mqtt_p002_usage_24h
-          charged_energy: sensor.jkbms2mqtt_p002_charged_energy
-          discharged_energy: sensor.jkbms2mqtt_p002_discharged_energy
-          soh: sensor.bms_2_state_of_health
-          charge_status: sensor.bms_2_charge_status_text
-          charge_elapsed: sensor.bms_2_charge_status_time_elapsed
-          balancer_status: sensor.bms_2_balancer_status_text
-      setpoints:
-      - key: cell_request_charge_voltage
-        label: Charge voltage request
-        bms_label: Vol. Cell RCV
-        entity: sensor.bms_2_charge_voltage_request
-        unit: V
-        read_entity: sensor.bms_2_settings_last_read
-      - key: cell_request_float_voltage
-        label: Float voltage request
-        bms_label: Vol. Cell RFV
-        entity: sensor.bms_2_float_voltage_request
-        unit: V
-        read_entity: sensor.bms_2_settings_last_read
-      - key: cell_soc100_voltage
-        label: Cell voltage at 100% SoC
-        bms_label: SOC-100% Volt.
-        entity: sensor.bms_2_cell_voltage_at_100_soc
-        unit: V
-        read_entity: sensor.bms_2_settings_last_read
-      - key: cell_request_charge_voltage_time
-        label: Charge voltage request time (absorption)
-        entity: sensor.bms_2_rcv_time
-        unit: h
-        read_entity: sensor.bms_2_device_info_last_read
-      - key: cell_request_float_voltage_time
-        label: Float voltage request time
-        entity: sensor.bms_2_rfv_time
-        unit: h
-        read_entity: sensor.bms_2_device_info_last_read
     - type: custom:bbc-history-card
       title: History
       groups:
@@ -3372,6 +3189,8 @@ views:
           charge_status: sensor.bms_2_charge_status_text
           charge_elapsed: sensor.bms_2_charge_status_time_elapsed
           balancer_status: sensor.bms_2_balancer_status_text
+          rcv_time: sensor.bms_2_rcv_time
+          rfv_time: sensor.bms_2_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -4252,6 +4071,8 @@ views:
         text: Heating current · Not verified
       - entity: sensor.bms_2_wire_resistance_warning_bitmask
         name: Wire resistance warning bitmask
+      - entity: sensor.bms_2_balancer_status_text
+        name: Balancer status
       - entity: binary_sensor.bms_2_precharging
         name: Precharging
       - entity: binary_sensor.bms_2_charger_plugged
@@ -4264,6 +4085,8 @@ views:
         name: PCL module active
       - entity: sensor.bms_2_battery_type_text
         name: Battery type
+      - entity: sensor.bms_2_charge_status_time_elapsed
+        name: Charge status time elapsed
       - entity: binary_sensor.bms_2_lcd_buzzer_alarm
         name: LCD buzzer alarm
       - entity: binary_sensor.bms_2_dry_contact_1
@@ -4517,121 +4340,9 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       navigate: false
-    - type: custom:bbc-charge-card
-      title: Charging
-      pack:
-        pack_id: p003
-        name: BMS 3
-        role: slave
-        bus_address: 3
-        bms_name: BMS_3
-        expected: true
-        route: /battery-bank-compact/pack-p003
-        cell_count: 16
-        stale_after_s: 15
-        not_seen_after_s: 300
-        entities:
-          availability: null
-          soc: sensor.bms_3_state_of_charge
-          voltage: sensor.bms_3_total_voltage
-          current: sensor.bms_3_total_current
-          balance_current: sensor.bms_3_balance_current
-          cell_delta: sensor.bms_3_cell_voltage_delta
-          cell_min: sensor.bms_3_minimum_cell_voltage
-          cell_max: sensor.bms_3_maximum_cell_voltage
-          cell_min_no: sensor.bms_3_lowest_cell_number
-          cell_max_no: sensor.bms_3_highest_cell_number
-          cycles: sensor.bms_3_cycle_count
-          remaining_ah: sensor.bms_3_remaining_capacity
-          nominal_ah: sensor.bms_3_nominal_capacity
-          runtime: sensor.bms_3_runtime
-          last_seen: sensor.bms_3_last_seen
-          charge: binary_sensor.bms_3_charge_mosfet_state
-          discharge: binary_sensor.bms_3_discharge_mosfet_state
-          balance: binary_sensor.bms_3_balancing
-          balancing: binary_sensor.bms_3_balancing_state
-          alarm: null
-          alarm_bits: sensor.bms_3_alarm_bits
-          alarms_text: sensor.bms_3_alarms
-          mos_temp: sensor.bms_3_mosfet_temperature
-          probes:
-          - sensor.bms_3_probe_1_temperature
-          - sensor.bms_3_probe_2_temperature
-          - sensor.bms_3_probe_3_temperature
-          - sensor.bms_3_probe_4_temperature
-          - sensor.bms_3_probe_5_temperature
-          cells:
-          - sensor.bms_3_cell_1_voltage
-          - sensor.bms_3_cell_2_voltage
-          - sensor.bms_3_cell_3_voltage
-          - sensor.bms_3_cell_4_voltage
-          - sensor.bms_3_cell_5_voltage
-          - sensor.bms_3_cell_6_voltage
-          - sensor.bms_3_cell_7_voltage
-          - sensor.bms_3_cell_8_voltage
-          - sensor.bms_3_cell_9_voltage
-          - sensor.bms_3_cell_10_voltage
-          - sensor.bms_3_cell_11_voltage
-          - sensor.bms_3_cell_12_voltage
-          - sensor.bms_3_cell_13_voltage
-          - sensor.bms_3_cell_14_voltage
-          - sensor.bms_3_cell_15_voltage
-          - sensor.bms_3_cell_16_voltage
-          wire_resistance:
-          - sensor.bms_3_cell_1_resistance
-          - sensor.bms_3_cell_2_resistance
-          - sensor.bms_3_cell_3_resistance
-          - sensor.bms_3_cell_4_resistance
-          - sensor.bms_3_cell_5_resistance
-          - sensor.bms_3_cell_6_resistance
-          - sensor.bms_3_cell_7_resistance
-          - sensor.bms_3_cell_8_resistance
-          - sensor.bms_3_cell_9_resistance
-          - sensor.bms_3_cell_10_resistance
-          - sensor.bms_3_cell_11_resistance
-          - sensor.bms_3_cell_12_resistance
-          - sensor.bms_3_cell_13_resistance
-          - sensor.bms_3_cell_14_resistance
-          - sensor.bms_3_cell_15_resistance
-          - sensor.bms_3_cell_16_resistance
-          capacity_estimate: sensor.jkbms2mqtt_p003_capacity_estimate
-          usage_24h: sensor.jkbms2mqtt_p003_usage_24h
-          charged_energy: sensor.jkbms2mqtt_p003_charged_energy
-          discharged_energy: sensor.jkbms2mqtt_p003_discharged_energy
-          soh: sensor.bms_3_state_of_health
-          charge_status: sensor.bms_3_charge_status_text
-          charge_elapsed: sensor.bms_3_charge_status_time_elapsed
-          balancer_status: sensor.bms_3_balancer_status_text
-      setpoints:
-      - key: cell_request_charge_voltage
-        label: Charge voltage request
-        bms_label: Vol. Cell RCV
-        entity: sensor.bms_3_charge_voltage_request
-        unit: V
-        read_entity: sensor.bms_3_settings_last_read
-      - key: cell_request_float_voltage
-        label: Float voltage request
-        bms_label: Vol. Cell RFV
-        entity: sensor.bms_3_float_voltage_request
-        unit: V
-        read_entity: sensor.bms_3_settings_last_read
-      - key: cell_soc100_voltage
-        label: Cell voltage at 100% SoC
-        bms_label: SOC-100% Volt.
-        entity: sensor.bms_3_cell_voltage_at_100_soc
-        unit: V
-        read_entity: sensor.bms_3_settings_last_read
-      - key: cell_request_charge_voltage_time
-        label: Charge voltage request time (absorption)
-        entity: sensor.bms_3_rcv_time
-        unit: h
-        read_entity: sensor.bms_3_device_info_last_read
-      - key: cell_request_float_voltage_time
-        label: Float voltage request time
-        entity: sensor.bms_3_rfv_time
-        unit: h
-        read_entity: sensor.bms_3_device_info_last_read
     - type: custom:bbc-history-card
       title: History
       groups:
@@ -4761,6 +4472,8 @@ views:
           charge_status: sensor.bms_3_charge_status_text
           charge_elapsed: sensor.bms_3_charge_status_time_elapsed
           balancer_status: sensor.bms_3_balancer_status_text
+          rcv_time: sensor.bms_3_rcv_time
+          rfv_time: sensor.bms_3_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -5641,6 +5354,8 @@ views:
         text: Heating current · Not verified
       - entity: sensor.bms_3_wire_resistance_warning_bitmask
         name: Wire resistance warning bitmask
+      - entity: sensor.bms_3_balancer_status_text
+        name: Balancer status
       - entity: binary_sensor.bms_3_precharging
         name: Precharging
       - entity: binary_sensor.bms_3_charger_plugged
@@ -5653,6 +5368,8 @@ views:
         name: PCL module active
       - entity: sensor.bms_3_battery_type_text
         name: Battery type
+      - entity: sensor.bms_3_charge_status_time_elapsed
+        name: Charge status time elapsed
       - entity: binary_sensor.bms_3_lcd_buzzer_alarm
         name: LCD buzzer alarm
       - entity: binary_sensor.bms_3_dry_contact_1
@@ -5906,121 +5623,9 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       navigate: false
-    - type: custom:bbc-charge-card
-      title: Charging
-      pack:
-        pack_id: p004
-        name: BMS 4
-        role: slave
-        bus_address: 4
-        bms_name: BMS_4
-        expected: true
-        route: /battery-bank-compact/pack-p004
-        cell_count: 16
-        stale_after_s: 15
-        not_seen_after_s: 300
-        entities:
-          availability: null
-          soc: sensor.bms_4_state_of_charge
-          voltage: sensor.bms_4_total_voltage
-          current: sensor.bms_4_total_current
-          balance_current: sensor.bms_4_balance_current
-          cell_delta: sensor.bms_4_cell_voltage_delta
-          cell_min: sensor.bms_4_minimum_cell_voltage
-          cell_max: sensor.bms_4_maximum_cell_voltage
-          cell_min_no: sensor.bms_4_lowest_cell_number
-          cell_max_no: sensor.bms_4_highest_cell_number
-          cycles: sensor.bms_4_cycle_count
-          remaining_ah: sensor.bms_4_remaining_capacity
-          nominal_ah: sensor.bms_4_nominal_capacity
-          runtime: sensor.bms_4_runtime
-          last_seen: sensor.bms_4_last_seen
-          charge: binary_sensor.bms_4_charge_mosfet_state
-          discharge: binary_sensor.bms_4_discharge_mosfet_state
-          balance: binary_sensor.bms_4_balancing
-          balancing: binary_sensor.bms_4_balancing_state
-          alarm: null
-          alarm_bits: sensor.bms_4_alarm_bits
-          alarms_text: sensor.bms_4_alarms
-          mos_temp: sensor.bms_4_mosfet_temperature
-          probes:
-          - sensor.bms_4_probe_1_temperature
-          - sensor.bms_4_probe_2_temperature
-          - sensor.bms_4_probe_3_temperature
-          - sensor.bms_4_probe_4_temperature
-          - sensor.bms_4_probe_5_temperature
-          cells:
-          - sensor.bms_4_cell_1_voltage
-          - sensor.bms_4_cell_2_voltage
-          - sensor.bms_4_cell_3_voltage
-          - sensor.bms_4_cell_4_voltage
-          - sensor.bms_4_cell_5_voltage
-          - sensor.bms_4_cell_6_voltage
-          - sensor.bms_4_cell_7_voltage
-          - sensor.bms_4_cell_8_voltage
-          - sensor.bms_4_cell_9_voltage
-          - sensor.bms_4_cell_10_voltage
-          - sensor.bms_4_cell_11_voltage
-          - sensor.bms_4_cell_12_voltage
-          - sensor.bms_4_cell_13_voltage
-          - sensor.bms_4_cell_14_voltage
-          - sensor.bms_4_cell_15_voltage
-          - sensor.bms_4_cell_16_voltage
-          wire_resistance:
-          - sensor.bms_4_cell_1_resistance
-          - sensor.bms_4_cell_2_resistance
-          - sensor.bms_4_cell_3_resistance
-          - sensor.bms_4_cell_4_resistance
-          - sensor.bms_4_cell_5_resistance
-          - sensor.bms_4_cell_6_resistance
-          - sensor.bms_4_cell_7_resistance
-          - sensor.bms_4_cell_8_resistance
-          - sensor.bms_4_cell_9_resistance
-          - sensor.bms_4_cell_10_resistance
-          - sensor.bms_4_cell_11_resistance
-          - sensor.bms_4_cell_12_resistance
-          - sensor.bms_4_cell_13_resistance
-          - sensor.bms_4_cell_14_resistance
-          - sensor.bms_4_cell_15_resistance
-          - sensor.bms_4_cell_16_resistance
-          capacity_estimate: sensor.jkbms2mqtt_p004_capacity_estimate
-          usage_24h: sensor.jkbms2mqtt_p004_usage_24h
-          charged_energy: sensor.jkbms2mqtt_p004_charged_energy
-          discharged_energy: sensor.jkbms2mqtt_p004_discharged_energy
-          soh: sensor.bms_4_state_of_health
-          charge_status: sensor.bms_4_charge_status_text
-          charge_elapsed: sensor.bms_4_charge_status_time_elapsed
-          balancer_status: sensor.bms_4_balancer_status_text
-      setpoints:
-      - key: cell_request_charge_voltage
-        label: Charge voltage request
-        bms_label: Vol. Cell RCV
-        entity: sensor.bms_4_charge_voltage_request
-        unit: V
-        read_entity: sensor.bms_4_settings_last_read
-      - key: cell_request_float_voltage
-        label: Float voltage request
-        bms_label: Vol. Cell RFV
-        entity: sensor.bms_4_float_voltage_request
-        unit: V
-        read_entity: sensor.bms_4_settings_last_read
-      - key: cell_soc100_voltage
-        label: Cell voltage at 100% SoC
-        bms_label: SOC-100% Volt.
-        entity: sensor.bms_4_cell_voltage_at_100_soc
-        unit: V
-        read_entity: sensor.bms_4_settings_last_read
-      - key: cell_request_charge_voltage_time
-        label: Charge voltage request time (absorption)
-        entity: sensor.bms_4_rcv_time
-        unit: h
-        read_entity: sensor.bms_4_device_info_last_read
-      - key: cell_request_float_voltage_time
-        label: Float voltage request time
-        entity: sensor.bms_4_rfv_time
-        unit: h
-        read_entity: sensor.bms_4_device_info_last_read
     - type: custom:bbc-history-card
       title: History
       groups:
@@ -6150,6 +5755,8 @@ views:
           charge_status: sensor.bms_4_charge_status_text
           charge_elapsed: sensor.bms_4_charge_status_time_elapsed
           balancer_status: sensor.bms_4_balancer_status_text
+          rcv_time: sensor.bms_4_rcv_time
+          rfv_time: sensor.bms_4_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -7030,6 +6637,8 @@ views:
         text: Heating current · Not verified
       - entity: sensor.bms_4_wire_resistance_warning_bitmask
         name: Wire resistance warning bitmask
+      - entity: sensor.bms_4_balancer_status_text
+        name: Balancer status
       - entity: binary_sensor.bms_4_precharging
         name: Precharging
       - entity: binary_sensor.bms_4_charger_plugged
@@ -7042,6 +6651,8 @@ views:
         name: PCL module active
       - entity: sensor.bms_4_battery_type_text
         name: Battery type
+      - entity: sensor.bms_4_charge_status_time_elapsed
+        name: Charge status time elapsed
       - entity: binary_sensor.bms_4_lcd_buzzer_alarm
         name: LCD buzzer alarm
       - entity: binary_sensor.bms_4_dry_contact_1
@@ -7295,121 +6906,9 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       navigate: false
-    - type: custom:bbc-charge-card
-      title: Charging
-      pack:
-        pack_id: p005
-        name: BMS 5
-        role: slave
-        bus_address: 5
-        bms_name: BMS_5
-        expected: true
-        route: /battery-bank-compact/pack-p005
-        cell_count: 16
-        stale_after_s: 15
-        not_seen_after_s: 300
-        entities:
-          availability: null
-          soc: sensor.bms_5_state_of_charge
-          voltage: sensor.bms_5_total_voltage
-          current: sensor.bms_5_total_current
-          balance_current: sensor.bms_5_balance_current
-          cell_delta: sensor.bms_5_cell_voltage_delta
-          cell_min: sensor.bms_5_minimum_cell_voltage
-          cell_max: sensor.bms_5_maximum_cell_voltage
-          cell_min_no: sensor.bms_5_lowest_cell_number
-          cell_max_no: sensor.bms_5_highest_cell_number
-          cycles: sensor.bms_5_cycle_count
-          remaining_ah: sensor.bms_5_remaining_capacity
-          nominal_ah: sensor.bms_5_nominal_capacity
-          runtime: sensor.bms_5_runtime
-          last_seen: sensor.bms_5_last_seen
-          charge: binary_sensor.bms_5_charge_mosfet_state
-          discharge: binary_sensor.bms_5_discharge_mosfet_state
-          balance: binary_sensor.bms_5_balancing
-          balancing: binary_sensor.bms_5_balancing_state
-          alarm: null
-          alarm_bits: sensor.bms_5_alarm_bits
-          alarms_text: sensor.bms_5_alarms
-          mos_temp: sensor.bms_5_mosfet_temperature
-          probes:
-          - sensor.bms_5_probe_1_temperature
-          - sensor.bms_5_probe_2_temperature
-          - sensor.bms_5_probe_3_temperature
-          - sensor.bms_5_probe_4_temperature
-          - sensor.bms_5_probe_5_temperature
-          cells:
-          - sensor.bms_5_cell_1_voltage
-          - sensor.bms_5_cell_2_voltage
-          - sensor.bms_5_cell_3_voltage
-          - sensor.bms_5_cell_4_voltage
-          - sensor.bms_5_cell_5_voltage
-          - sensor.bms_5_cell_6_voltage
-          - sensor.bms_5_cell_7_voltage
-          - sensor.bms_5_cell_8_voltage
-          - sensor.bms_5_cell_9_voltage
-          - sensor.bms_5_cell_10_voltage
-          - sensor.bms_5_cell_11_voltage
-          - sensor.bms_5_cell_12_voltage
-          - sensor.bms_5_cell_13_voltage
-          - sensor.bms_5_cell_14_voltage
-          - sensor.bms_5_cell_15_voltage
-          - sensor.bms_5_cell_16_voltage
-          wire_resistance:
-          - sensor.bms_5_cell_1_resistance
-          - sensor.bms_5_cell_2_resistance
-          - sensor.bms_5_cell_3_resistance
-          - sensor.bms_5_cell_4_resistance
-          - sensor.bms_5_cell_5_resistance
-          - sensor.bms_5_cell_6_resistance
-          - sensor.bms_5_cell_7_resistance
-          - sensor.bms_5_cell_8_resistance
-          - sensor.bms_5_cell_9_resistance
-          - sensor.bms_5_cell_10_resistance
-          - sensor.bms_5_cell_11_resistance
-          - sensor.bms_5_cell_12_resistance
-          - sensor.bms_5_cell_13_resistance
-          - sensor.bms_5_cell_14_resistance
-          - sensor.bms_5_cell_15_resistance
-          - sensor.bms_5_cell_16_resistance
-          capacity_estimate: sensor.jkbms2mqtt_p005_capacity_estimate
-          usage_24h: sensor.jkbms2mqtt_p005_usage_24h
-          charged_energy: sensor.jkbms2mqtt_p005_charged_energy
-          discharged_energy: sensor.jkbms2mqtt_p005_discharged_energy
-          soh: sensor.bms_5_state_of_health
-          charge_status: sensor.bms_5_charge_status_text
-          charge_elapsed: sensor.bms_5_charge_status_time_elapsed
-          balancer_status: sensor.bms_5_balancer_status_text
-      setpoints:
-      - key: cell_request_charge_voltage
-        label: Charge voltage request
-        bms_label: Vol. Cell RCV
-        entity: sensor.bms_5_charge_voltage_request
-        unit: V
-        read_entity: sensor.bms_5_settings_last_read
-      - key: cell_request_float_voltage
-        label: Float voltage request
-        bms_label: Vol. Cell RFV
-        entity: sensor.bms_5_float_voltage_request
-        unit: V
-        read_entity: sensor.bms_5_settings_last_read
-      - key: cell_soc100_voltage
-        label: Cell voltage at 100% SoC
-        bms_label: SOC-100% Volt.
-        entity: sensor.bms_5_cell_voltage_at_100_soc
-        unit: V
-        read_entity: sensor.bms_5_settings_last_read
-      - key: cell_request_charge_voltage_time
-        label: Charge voltage request time (absorption)
-        entity: sensor.bms_5_rcv_time
-        unit: h
-        read_entity: sensor.bms_5_device_info_last_read
-      - key: cell_request_float_voltage_time
-        label: Float voltage request time
-        entity: sensor.bms_5_rfv_time
-        unit: h
-        read_entity: sensor.bms_5_device_info_last_read
     - type: custom:bbc-history-card
       title: History
       groups:
@@ -7539,6 +7038,8 @@ views:
           charge_status: sensor.bms_5_charge_status_text
           charge_elapsed: sensor.bms_5_charge_status_time_elapsed
           balancer_status: sensor.bms_5_balancer_status_text
+          rcv_time: sensor.bms_5_rcv_time
+          rfv_time: sensor.bms_5_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -8419,6 +7920,8 @@ views:
         text: Heating current · Not verified
       - entity: sensor.bms_5_wire_resistance_warning_bitmask
         name: Wire resistance warning bitmask
+      - entity: sensor.bms_5_balancer_status_text
+        name: Balancer status
       - entity: binary_sensor.bms_5_precharging
         name: Precharging
       - entity: binary_sensor.bms_5_charger_plugged
@@ -8431,6 +7934,8 @@ views:
         name: PCL module active
       - entity: sensor.bms_5_battery_type_text
         name: Battery type
+      - entity: sensor.bms_5_charge_status_time_elapsed
+        name: Charge status time elapsed
       - entity: binary_sensor.bms_5_lcd_buzzer_alarm
         name: LCD buzzer alarm
       - entity: binary_sensor.bms_5_dry_contact_1
@@ -8684,121 +8189,9 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       navigate: false
-    - type: custom:bbc-charge-card
-      title: Charging
-      pack:
-        pack_id: p006
-        name: BMS 6
-        role: slave
-        bus_address: 6
-        bms_name: BMS_6
-        expected: true
-        route: /battery-bank-compact/pack-p006
-        cell_count: 16
-        stale_after_s: 15
-        not_seen_after_s: 300
-        entities:
-          availability: null
-          soc: sensor.bms_6_state_of_charge
-          voltage: sensor.bms_6_total_voltage
-          current: sensor.bms_6_total_current
-          balance_current: sensor.bms_6_balance_current
-          cell_delta: sensor.bms_6_cell_voltage_delta
-          cell_min: sensor.bms_6_minimum_cell_voltage
-          cell_max: sensor.bms_6_maximum_cell_voltage
-          cell_min_no: sensor.bms_6_lowest_cell_number
-          cell_max_no: sensor.bms_6_highest_cell_number
-          cycles: sensor.bms_6_cycle_count
-          remaining_ah: sensor.bms_6_remaining_capacity
-          nominal_ah: sensor.bms_6_nominal_capacity
-          runtime: sensor.bms_6_runtime
-          last_seen: sensor.bms_6_last_seen
-          charge: binary_sensor.bms_6_charge_mosfet_state
-          discharge: binary_sensor.bms_6_discharge_mosfet_state
-          balance: binary_sensor.bms_6_balancing
-          balancing: binary_sensor.bms_6_balancing_state
-          alarm: null
-          alarm_bits: sensor.bms_6_alarm_bits
-          alarms_text: sensor.bms_6_alarms
-          mos_temp: sensor.bms_6_mosfet_temperature
-          probes:
-          - sensor.bms_6_probe_1_temperature
-          - sensor.bms_6_probe_2_temperature
-          - sensor.bms_6_probe_3_temperature
-          - sensor.bms_6_probe_4_temperature
-          - sensor.bms_6_probe_5_temperature
-          cells:
-          - sensor.bms_6_cell_1_voltage
-          - sensor.bms_6_cell_2_voltage
-          - sensor.bms_6_cell_3_voltage
-          - sensor.bms_6_cell_4_voltage
-          - sensor.bms_6_cell_5_voltage
-          - sensor.bms_6_cell_6_voltage
-          - sensor.bms_6_cell_7_voltage
-          - sensor.bms_6_cell_8_voltage
-          - sensor.bms_6_cell_9_voltage
-          - sensor.bms_6_cell_10_voltage
-          - sensor.bms_6_cell_11_voltage
-          - sensor.bms_6_cell_12_voltage
-          - sensor.bms_6_cell_13_voltage
-          - sensor.bms_6_cell_14_voltage
-          - sensor.bms_6_cell_15_voltage
-          - sensor.bms_6_cell_16_voltage
-          wire_resistance:
-          - sensor.bms_6_cell_1_resistance
-          - sensor.bms_6_cell_2_resistance
-          - sensor.bms_6_cell_3_resistance
-          - sensor.bms_6_cell_4_resistance
-          - sensor.bms_6_cell_5_resistance
-          - sensor.bms_6_cell_6_resistance
-          - sensor.bms_6_cell_7_resistance
-          - sensor.bms_6_cell_8_resistance
-          - sensor.bms_6_cell_9_resistance
-          - sensor.bms_6_cell_10_resistance
-          - sensor.bms_6_cell_11_resistance
-          - sensor.bms_6_cell_12_resistance
-          - sensor.bms_6_cell_13_resistance
-          - sensor.bms_6_cell_14_resistance
-          - sensor.bms_6_cell_15_resistance
-          - sensor.bms_6_cell_16_resistance
-          capacity_estimate: sensor.jkbms2mqtt_p006_capacity_estimate
-          usage_24h: sensor.jkbms2mqtt_p006_usage_24h
-          charged_energy: sensor.jkbms2mqtt_p006_charged_energy
-          discharged_energy: sensor.jkbms2mqtt_p006_discharged_energy
-          soh: sensor.bms_6_state_of_health
-          charge_status: sensor.bms_6_charge_status_text
-          charge_elapsed: sensor.bms_6_charge_status_time_elapsed
-          balancer_status: sensor.bms_6_balancer_status_text
-      setpoints:
-      - key: cell_request_charge_voltage
-        label: Charge voltage request
-        bms_label: Vol. Cell RCV
-        entity: sensor.bms_6_charge_voltage_request
-        unit: V
-        read_entity: sensor.bms_6_settings_last_read
-      - key: cell_request_float_voltage
-        label: Float voltage request
-        bms_label: Vol. Cell RFV
-        entity: sensor.bms_6_float_voltage_request
-        unit: V
-        read_entity: sensor.bms_6_settings_last_read
-      - key: cell_soc100_voltage
-        label: Cell voltage at 100% SoC
-        bms_label: SOC-100% Volt.
-        entity: sensor.bms_6_cell_voltage_at_100_soc
-        unit: V
-        read_entity: sensor.bms_6_settings_last_read
-      - key: cell_request_charge_voltage_time
-        label: Charge voltage request time (absorption)
-        entity: sensor.bms_6_rcv_time
-        unit: h
-        read_entity: sensor.bms_6_device_info_last_read
-      - key: cell_request_float_voltage_time
-        label: Float voltage request time
-        entity: sensor.bms_6_rfv_time
-        unit: h
-        read_entity: sensor.bms_6_device_info_last_read
     - type: custom:bbc-history-card
       title: History
       groups:
@@ -8928,6 +8321,8 @@ views:
           charge_status: sensor.bms_6_charge_status_text
           charge_elapsed: sensor.bms_6_charge_status_time_elapsed
           balancer_status: sensor.bms_6_balancer_status_text
+          rcv_time: sensor.bms_6_rcv_time
+          rfv_time: sensor.bms_6_rfv_time
       navigate: false
       detail: true
     - type: entities
@@ -9808,6 +9203,8 @@ views:
         text: Heating current · Not verified
       - entity: sensor.bms_6_wire_resistance_warning_bitmask
         name: Wire resistance warning bitmask
+      - entity: sensor.bms_6_balancer_status_text
+        name: Balancer status
       - entity: binary_sensor.bms_6_precharging
         name: Precharging
       - entity: binary_sensor.bms_6_charger_plugged
@@ -9820,6 +9217,8 @@ views:
         name: PCL module active
       - entity: sensor.bms_6_battery_type_text
         name: Battery type
+      - entity: sensor.bms_6_charge_status_time_elapsed
+        name: Charge status time elapsed
       - entity: binary_sensor.bms_6_lcd_buzzer_alarm
         name: LCD buzzer alarm
       - entity: binary_sensor.bms_6_dry_contact_1
