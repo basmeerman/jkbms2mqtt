@@ -634,7 +634,7 @@ _BLE_DIAGNOSTIC_GROUP: Final[dict[str, str]] = {
     "Communication": "Communication",
 }
 BLE_LINK_GROUP: Final = "Bluetooth link"
-_BLE_LINK_ROWS: Final = ("ble_link", "ble_rssi", "ble_reconnects", "settings_last_read",
+_BLE_LINK_ROWS: Final = ("ble_link", "ble_gateway", "ble_rssi", "ble_reconnects", "settings_last_read",
                          "device_info_last_read", "unsupported_settings")
 
 

@@ -3023,6 +3023,8 @@ views:
         label: Bluetooth link
       - entity: sensor.bms_0_ble_link
         name: BLE link
+      - entity: sensor.bms_0_ble_gateway
+        name: BLE gateway
       - entity: sensor.bms_0_ble_rssi
         name: BLE RSSI
       - entity: sensor.bms_0_ble_reconnects
@@ -4410,6 +4412,8 @@ views:
         label: Bluetooth link
       - entity: sensor.bms_2_ble_link
         name: BLE link
+      - entity: sensor.bms_2_ble_gateway
+        name: BLE gateway
       - entity: sensor.bms_2_ble_rssi
         name: BLE RSSI
       - entity: sensor.bms_2_ble_reconnects
@@ -5797,6 +5801,8 @@ views:
         label: Bluetooth link
       - entity: sensor.bms_3_ble_link
         name: BLE link
+      - entity: sensor.bms_3_ble_gateway
+        name: BLE gateway
       - entity: sensor.bms_3_ble_rssi
         name: BLE RSSI
       - entity: sensor.bms_3_ble_reconnects
@@ -7184,6 +7190,8 @@ views:
         label: Bluetooth link
       - entity: sensor.bms_4_ble_link
         name: BLE link
+      - entity: sensor.bms_4_ble_gateway
+        name: BLE gateway
       - entity: sensor.bms_4_ble_rssi
         name: BLE RSSI
       - entity: sensor.bms_4_ble_reconnects
@@ -8571,6 +8579,8 @@ views:
         label: Bluetooth link
       - entity: sensor.bms_5_ble_link
         name: BLE link
+      - entity: sensor.bms_5_ble_gateway
+        name: BLE gateway
       - entity: sensor.bms_5_ble_rssi
         name: BLE RSSI
       - entity: sensor.bms_5_ble_reconnects
@@ -9958,6 +9968,8 @@ views:
         label: Bluetooth link
       - entity: sensor.bms_6_ble_link
         name: BLE link
+      - entity: sensor.bms_6_ble_gateway
+        name: BLE gateway
       - entity: sensor.bms_6_ble_rssi
         name: BLE RSSI
       - entity: sensor.bms_6_ble_reconnects

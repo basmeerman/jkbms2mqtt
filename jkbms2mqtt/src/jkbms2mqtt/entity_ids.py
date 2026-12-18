@@ -150,6 +150,7 @@ BLE_LINK_NAMES: Final[dict[str, str]] = {
     "ble_link": "BLE link",
     "ble_rssi": "BLE RSSI",
     "ble_reconnects": "BLE reconnects",
+    "ble_gateway": "BLE gateway",
     "settings_last_read": "Settings last read",
     "device_info_last_read": "Device info last read",
     "unsupported_settings": "Unsupported settings",

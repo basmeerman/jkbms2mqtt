@@ -42,7 +42,8 @@ class TestParseGateways:
         ("gw/+", "node name"),
         (";", "node name"),
         (f"{A}: 0,2,3; {A}: 4,5,6", "listed twice"),
-        (f"{A}; {B}: 4,5,6", "each one lists its packs"),
+        (f"{A}; {B}: 4,5,6", "either only node names"),
+        (f"{A}: 0,2,3; {B}", "either only node names"),
         (f"{A}: 0,2,x; {B}: 4,5,6", "comma-separated bus addresses"),
         (f"{A}: ; {B}: 4,5,6", "comma-separated bus addresses"),
         (f"{A}: 0,2,3,4; {B}: 4,5,6", "pack 4 is listed on jk-ble-a and jk-ble-b"),
@@ -92,7 +93,7 @@ class Two:
     """A bridge on two gateways: 0,2,3 on A, 4,5,6 on B."""
 
     def __init__(self, **options: Any) -> None:
-        self.h = Harness(ble_gateway_id=TWO, bms_ids=IDS, **options)
+        self.h = Harness(**{"ble_gateway_id": TWO, "bms_ids": IDS, **options})
         self.seq = {A: 0, B: 0}
 
     async def frame(self, gateway: str, address: int, frame: bytes, *, seq: int | None = None,
@@ -184,3 +185,101 @@ async def test_a_write_goes_to_the_packs_gateway() -> None:
     await w.m.submit("BMS_2", "cell_request_charge_voltage", "3.455")
     topic = next(p[0] for p in w.h.published if p[0].endswith("/command"))
     assert topic == "jkbms2mqtt/ble/v2/jk-gw/2/command"
+
+
+# -- learnt: node names only; the gateways' own link settings decide -------------------
+
+LEARNT = f"{A}; {B}"
+LINK = b'{"state":"%s","rssi":-70,"mac_suffix":"AB:CD","since_ms":1,"reconnects":0}'
+
+
+def link(state: str) -> bytes:
+    return LINK % state.encode()
+
+
+def test_node_names_only_let_every_gateway_serve_every_pack() -> None:
+    assert parse_gateways(LEARNT, IDS) == {A: tuple(IDS), B: tuple(IDS)}
+
+
+async def test_the_first_gateway_with_frames_serves_the_pack() -> None:
+    t = Two(ble_gateway_id=LEARNT)
+    await t.h.bridge.start()
+    assert t.h.bridge.gateway_of(4) is None
+    assert not t.h.bridge.link_up(4)
+    assert t.h.state("BMS_4/ble_gateway") == "None"
+    await t.online(4, B)
+    assert t.h.bridge.gateway_of(4) == B
+    assert t.h.state("BMS_4/ble_gateway") == B
+    assert t.h.state("BMS_4/availability") == "online"
+    await t.frame(A, 4, CELL_INFO)
+    assert t.h.bridge.rejected["pack is served by another gateway"] == 1
+    assert len(t.h.samples) == 1
+
+
+async def test_a_retained_link_claims_nothing() -> None:
+    """A gateway keeps the retained link of an address it no longer serves."""
+    t = Two(ble_gateway_id=LEARNT)
+    await t.h.bridge.start()
+    await t.h.bridge.handle(f"{prefix(A)}/4/link", link("connected"), retained=True)
+    assert t.h.bridge.gateway_of(4) is None
+    assert t.h.state("BMS_4/ble_link") is None
+    await t.h.bridge.handle(f"{prefix(B)}/4/link", link("connecting"), retained=True)
+    await t.online(4, B)  # B's stored link (connecting) is published on the claim ...
+    assert t.h.state("BMS_4/ble_link") == "connecting"
+    await t.h.bridge.handle(f"{prefix(B)}/4/link", link("connected"), retained=True)
+    await t.frame(B, 4, CELL_INFO)  # ... and its later link messages as they come
+    assert t.h.state("BMS_4/ble_link") == "connected"
+    assert t.h.state("BMS_4/availability") == "online"
+    await t.frame(A, 4, CELL_INFO)
+    assert t.h.bridge.rejected["pack is served by another gateway"] == 1
+
+
+@pytest.mark.parametrize("gone", ["link", "status", "stale"])
+async def test_another_gateway_takes_over_once_the_owner_is_gone(
+    gone: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    t = Two(ble_gateway_id=LEARNT, ble_frame_stale_s=10)
+    await t.h.bridge.start()
+    await t.online(4, B)
+    if gone == "link":
+        await t.h.bridge.handle(f"{prefix(B)}/4/link", link("disconnected"), retained=True)
+        assert t.h.state("BMS_4/availability") == "offline"
+    elif gone == "status":
+        await t.h.bridge.handle(f"{prefix(B)}/status", b"offline", retained=True)
+        assert t.h.state("BMS_4/availability") == "offline"
+    else:
+        t.h.clock.t += 11
+    await t.online(4, A)
+    assert t.h.bridge.gateway_of(4) == A
+    assert t.h.state("BMS_4/ble_gateway") == A
+    assert t.h.state("BMS_4/availability") == "online"
+    assert "BMS_4 moved from gateway jk-ble-b to jk-ble-a" in caplog.text
+    assert len(t.h.samples) == 2
+
+
+async def test_only_the_owner_answers_for_the_pack() -> None:
+    t = Two(ble_gateway_id=LEARNT)
+    await t.h.bridge.start()
+    await t.online(4, B)
+    ack = b'{"command_id":"a","status":"dispatched","reason":""}'
+    await t.h.bridge.handle(f"{prefix(A)}/4/ack", ack, retained=False)
+    assert t.h.bridge.rejected["ack from a gateway that does not serve this pack"] == 1
+    await t.h.bridge.handle(f"{prefix(B)}/4/ack", ack, retained=False)
+    assert t.h.acks == [(4, t.h.acks[0][1])]
+    await t.h.bridge.handle(f"{prefix(A)}/status", b"offline", retained=True)
+    assert t.h.state("BMS_4/availability") == "online"  # A serves nothing
+
+
+async def test_a_learnt_write_goes_to_the_serving_gateway() -> None:
+    w = W(ble_gateway_id="jk-gw-a; jk-gw")
+    await w.ready()  # Harness frames come from "jk-gw"
+    await w.m.submit("BMS_2", "cell_request_charge_voltage", "3.455")
+    topic = next(p[0] for p in w.h.published if p[0].endswith("/command"))
+    assert topic == "jkbms2mqtt/ble/v2/jk-gw/2/command"
+
+
+async def test_one_gateway_shows_itself_from_the_start() -> None:
+    h = Harness()
+    await h.bridge.start()
+    assert h.state("BMS_2/ble_gateway") == "jk-gw"
+    assert h.bridge.gateway_of(2) == "jk-gw"

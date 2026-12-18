@@ -251,7 +251,9 @@ class BleWriteManager:
         await self._audit(bms_name, {"event": "SENT", "operation_id": operation_id,
                                      "param": f.key, "requested": value, "before": before,
                                      "command": f"0x{f.write.command:02X}"})
-        await self.publish(command_topic(self.bridge.gateway_of(address), address), message, 1, False)
+        gateway = self.bridge.gateway_of(address)
+        assert gateway is not None  # _gate: the link is up, so a gateway serves the pack
+        await self.publish(command_topic(gateway, address), message, 1, False)
 
     def _gate(self, address: int, f: BleField) -> str | None:
         assert f.write is not None

@@ -48,6 +48,7 @@ def test_read_time_and_unsupported_entities() -> None:
     assert link_unknown_messages("BMS_3") == [
         ("BMS_3/settings_last_read", "None"), ("BMS_3/device_info_last_read", "None"),
         ("BMS_3/unsupported_settings", "None"), ("BMS_3/unsupported_settings/attributes", "{}"),
+        ("BMS_3/ble_gateway", "None"),
     ]
 
 

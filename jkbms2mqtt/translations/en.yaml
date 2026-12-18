@@ -80,10 +80,10 @@ configuration:
       gateway_id:
         name: Gateway id
         description: >-
-          The ESPHome node name of the gateway (its MQTT topics use it), serving
-          every pack in bms_ids. With more gateways, each with its packs, separated by ';', e.g.
-          "jk-ble-a: 0,2,3; jk-ble-b: 4,5,6". Every pack in bms_ids is on exactly
-          one gateway.
+          The gateway id set on the ESP32 gateway's setup page (its MQTT topics use
+          it). More gateways: their ids separated by ';', e.g. "jk-ble-a; jk-ble-b";
+          which packs each serves is learnt from the gateways themselves. To pin
+          it: "jk-ble-a: 0,2,3; jk-ble-b: 4,5,6".
       command_key:
         name: Command key
         description: >-

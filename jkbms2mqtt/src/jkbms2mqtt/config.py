@@ -99,19 +99,24 @@ class LogLevel(str, Enum):
 
 
 def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
-    """The BLE gateways of ``bluetooth.gateway_id`` and the packs each one serves.
+    """The BLE gateways of ``bluetooth.gateway_id`` and the packs each one may serve.
 
-    One gateway: its node name, serving every pack of ``bms_ids`` (``jk-ble``).
-    More: ``<node>:<addresses>`` separated by ``;``, e.g.
-    ``jk-ble-a: 0,2,3; jk-ble-b: 4,5,6``. Every pack of ``bms_ids`` belongs to
-    exactly one gateway: a pack is never fed by two, so two gateways can never
-    give it two samples. Raises ``ValueError`` with the reason.
+    - **Node names**, separated by ``;`` (``jk-ble`` or ``jk-ble-a; jk-ble-b``):
+      every gateway may serve every pack of ``bms_ids``. Which one does is set
+      on the gateways themselves (the MAC per bus address on their setup page)
+      and learnt by the bridge from the frames (``ble_source``), so the add-on
+      needs no change when a pack moves to another gateway.
+    - **Fixed**: ``<node>: <addresses>`` per gateway, e.g.
+      ``jk-ble-a: 0,2,3; jk-ble-b: 4,5,6``. Every pack of ``bms_ids`` on exactly
+      one gateway; frames of a pack from any other gateway are refused.
+
+    Either way a pack is fed by one gateway at a time, never two. The two forms
+    are not mixed. Raises ``ValueError`` with the reason.
     """
     entries = [e.strip() for e in text.split(";")]
     if entries[-1] == "" and len(entries) > 1:
         entries.pop()  # one trailing ";" is harmless
-    gateways: dict[str, tuple[int, ...]] = {}
-    owner: dict[int, str] = {}
+    parsed: list[tuple[str, str | None]] = []
     for entry in entries:
         name, sep, rest = (s.strip() for s in entry.partition(":"))
         if not GATEWAY_ID_RE.fullmatch(name):
@@ -119,21 +124,27 @@ def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
                 "bluetooth.gateway_id: each gateway is its ESPHome node name (letters, "
                 f"digits, '-' and '_'), got {name!r}"
             )
-        if name in gateways:
+        if any(name == n for n, _ in parsed):
             raise ValueError(f"bluetooth.gateway_id: gateway {name} is listed twice")
-        if not sep:
-            if len(entries) > 1:
-                raise ValueError(
-                    f"bluetooth.gateway_id: with more than one gateway each one lists its "
-                    f"packs, e.g. {name}: 0,2,3"
-                )
-            gateways[name] = tuple(sorted(bms_ids))
-            continue
-        if not re.fullmatch(r"\d+(\s*,\s*\d+)*", rest):
+        parsed.append((name, rest if sep else None))
+    fixed = [rest is not None for _, rest in parsed]
+    if not any(fixed):
+        return {name: tuple(sorted(bms_ids)) for name, _ in parsed}
+    if not all(fixed):
+        raise ValueError(
+            "bluetooth.gateway_id: either only node names (the gateways' own link settings "
+            "decide which packs each serves) or every gateway with its packs, "
+            "e.g. jk-ble-a: 0,2,3; jk-ble-b: 4,5,6"
+        )
+    gateways: dict[str, tuple[int, ...]] = {}
+    owner: dict[int, str] = {}
+    for name, spec in parsed:
+        assert spec is not None
+        if not re.fullmatch(r"\d+(\s*,\s*\d+)*", spec):
             raise ValueError(
-                f"bluetooth.gateway_id: {name}: expected comma-separated bus addresses, got {rest!r}"
+                f"bluetooth.gateway_id: {name}: expected comma-separated bus addresses, got {spec!r}"
             )
-        addresses = [int(a) for a in rest.split(",")]
+        addresses = [int(a) for a in spec.split(",")]
         for address in addresses:
             if address in owner:
                 raise ValueError(
@@ -142,7 +153,7 @@ def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
                 )
             owner[address] = name
         gateways[name] = tuple(sorted(addresses))
-    if owner and set(owner) != set(bms_ids):
+    if set(owner) != set(bms_ids):
         extra, missing = sorted(set(owner) - set(bms_ids)), sorted(set(bms_ids) - set(owner))
         raise ValueError(
             "bluetooth.gateway_id and bms_ids must name the same packs"
@@ -265,7 +276,7 @@ class Settings(BaseModel):
 
     @property
     def ble_gateways(self) -> dict[str, tuple[int, ...]]:
-        """Gateway node name -> the packs it serves (``parse_gateways``); empty
+        """Gateway node name -> the packs it may serve (``parse_gateways``); empty
         unless bluetooth. Parsed on every call: callers keep the result."""
         return parse_gateways(self.ble_gateway_id, self.bms_ids) if self.bluetooth else {}
 

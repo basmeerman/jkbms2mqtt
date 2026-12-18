@@ -147,10 +147,14 @@ UNSUPPORTED_KEY: Final = "unsupported_settings"
 NOT_SUPPORTED_REASON: Final = "Not supported by this BMS"
 LAYOUT_READ_ONLY_REASON: Final = "Read-only: writes are not supported for the JK02_24S frame layout"
 
+# The gateway that serves the pack now (its node name).
+GATEWAY_KEY: Final = "ble_gateway"
+
 _LINK_ENTITIES: Final = (
     ("ble_link", None, None, None),
     ("ble_rssi", "signal_strength", "dBm", "measurement"),
     ("ble_reconnects", None, None, "total_increasing"),
+    (GATEWAY_KEY, None, None, None),
     (READ_TIME_KEYS[FRAME_SETTINGS], "timestamp", None, None),
     (READ_TIME_KEYS[FRAME_DEVICE_INFO], "timestamp", None, None),
     (UNSUPPORTED_KEY, None, None, None),
@@ -220,7 +224,13 @@ def link_unknown_messages(bms_name: str) -> list[tuple[str, str]]:
         *((f"{bms_name}/{key}", "None") for key in READ_TIME_KEYS.values()),
         (f"{bms_name}/{UNSUPPORTED_KEY}", "None"),
         (unsupported_attributes_topic(bms_name), "{}"),
+        (f"{bms_name}/{GATEWAY_KEY}", "None"),
     ]
+
+
+def gateway_message(bms_name: str, gateway_id: str) -> tuple[str, str]:
+    """``(topic, payload)``: the gateway that serves the pack."""
+    return f"{bms_name}/{GATEWAY_KEY}", gateway_id
 
 
 _GATEWAY_SENSORS: Final = (

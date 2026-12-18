@@ -21,11 +21,21 @@ cell-info frame for ``frame_stale_s`` goes unavailable, as does every pack when
 its gateway is offline or its link is down.
 
 **Gateways.** One ESP holds a limited number of BLE links, so a bank may be
-served by several (``Settings.ble_gateways``). Each pack belongs to exactly one
-gateway: its messages are taken from that gateway only, ordering and freshness
-are checked per gateway (each ESP has its own ``boot_id`` / ``seq`` and clock),
-and a gateway going offline takes only its own packs offline. With one gateway
-its diagnostics keep the single-gateway topics and ids.
+served by several (``Settings.ble_gateways``). At any time a pack is served by
+one gateway, its *owner*: only the owner's frames, link state and acks are used,
+so two gateways can never give a pack two samples. A pack's owner is the
+gateway that delivers its frames; another gateway (one allowed for that pack)
+takes over only once the owner can no longer be serving it: the owner is
+offline, its link to the pack is not connected, or it sent no frame of the pack
+for ``frame_stale_s``. A retained link message alone claims nothing (a gateway
+keeps the retained link of an address it no longer serves). With the fixed
+form of ``gateway_id`` each pack is allowed on one gateway only.
+
+Ordering and freshness are checked per gateway (each ESP has its own
+``boot_id`` / ``seq`` and clock); a gateway going offline takes only the packs
+it serves offline. Which gateway serves a pack is its diagnostic
+``<bms_name>/ble_gateway``; nothing else of the pack depends on it. With one
+gateway its own diagnostics keep the single-gateway topics and ids.
 """
 
 from __future__ import annotations
@@ -42,6 +52,7 @@ from jkbms2mqtt.ble_entities import (
     gateway_discovery_messages,
     gateway_health_payload,
     gateway_health_topic,
+    gateway_message,
     gateway_status_topic,
     link_state_messages,
     link_unknown_messages,
@@ -92,7 +103,7 @@ from jkbms2mqtt.protocol.jk_settings import (
 )
 
 if TYPE_CHECKING:
-    from jkbms2mqtt.ble_ingest import AckMessage
+    from jkbms2mqtt.ble_ingest import AckMessage, LinkMessage
     from jkbms2mqtt.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -114,7 +125,10 @@ class _Pack:
     cell_count: int = MAX_CELLS
     last_cell_info: float | None = None
     online: bool | None = None
-    link_connected: bool = True
+    # The gateway that serves the pack now (``BleBridge._claim``) and when it last
+    # delivered a frame of it; None until one has (fixed: from the start).
+    gateway: str | None = None
+    gateway_frame_at: float | None = None
     retained: dict[str, str] = field(default_factory=dict)
     frames: dict[int, dict[str, Value]] = field(default_factory=dict)
     frame_time: dict[int, float] = field(default_factory=dict)
@@ -227,7 +241,8 @@ class BleBridge:
 
     rejected: Counter[str] = field(default_factory=Counter, init=False)
     _gateways: dict[str, tuple[int, ...]] = field(init=False)
-    _gateway_of: dict[int, str] = field(default_factory=dict, init=False)
+    _candidates: dict[int, list[str]] = field(default_factory=dict, init=False)
+    _links: dict[tuple[str, int], LinkMessage] = field(default_factory=dict, init=False)
     _gateway_online: dict[str, bool | None] = field(init=False)
     _packs: dict[int, _Pack] = field(default_factory=dict, init=False)
     _streams: dict[str, GatewayStream] = field(init=False)
@@ -243,8 +258,12 @@ class BleBridge:
         self._gateway_online = dict.fromkeys(self._gateways)
         for gateway, addresses in self._gateways.items():
             for address in addresses:
-                self._gateway_of[address] = gateway
-                self._packs[address] = _Pack(address, f"{self.settings.bms_name_prefix}_{address}")
+                self._candidates.setdefault(address, []).append(gateway)
+        for address in sorted(self._candidates):
+            pack = _Pack(address, f"{self.settings.bms_name_prefix}_{address}")
+            if len(self._candidates[address]) == 1:
+                pack.gateway = self._candidates[address][0]
+            self._packs[address] = pack
 
     # -- queries ----------------------------------------------------------------------
 
@@ -257,9 +276,10 @@ class BleBridge:
         """The gateways' node names, as configured."""
         return list(self._gateways)
 
-    def gateway_of(self, address: int) -> str:
-        """The node name of the gateway that serves the pack at ``address``."""
-        return self._gateway_of[address]
+    def gateway_of(self, address: int) -> str | None:
+        """The node name of the gateway that serves the pack at ``address``; None
+        while no gateway has delivered a frame of it."""
+        return self._packs[address].gateway
 
     def gateway_online(self, gateway_id: str) -> bool | None:
         """The gateway's last status; None before its first."""
@@ -287,8 +307,13 @@ class BleBridge:
         return self._packs[address].frame_time.get(frame_type)
 
     def link_up(self, address: int) -> bool:
-        gateway = self._gateway_of[address]
-        return self._gateway_online[gateway] is not False and self._packs[address].link_connected
+        """The pack's gateway is known, not offline, and its link to the pack is
+        not reported down."""
+        gateway = self._packs[address].gateway
+        if gateway is None or self._gateway_online[gateway] is False:
+            return False
+        link = self._links.get((gateway, address))
+        return link is None or link.state == "connected"
 
     def _entity_key(self, gateway_id: str) -> str | None:
         """How a gateway's diagnostics are keyed: None (the single-gateway ids) for one."""
@@ -306,6 +331,7 @@ class BleBridge:
 
     async def start(self) -> None:
         """Announce every configured pack, unavailable until its first fresh frame.
+        A pack with one allowed gateway shows it at once.
 
         Retained values another protocol left behind (device info, packed bits,
         BLE-only fields of an earlier run) are reset to unknown until a frame
@@ -322,6 +348,8 @@ class BleBridge:
                 await self.publish(topic, none, 1, True)
             for topic, none in link_unknown_messages(pack.bms_name):
                 await self.publish(topic, none, 1, True)
+            if pack.gateway is not None:
+                await self._retain(pack, *gateway_message(pack.bms_name, pack.gateway))
             if self.start_offline:
                 await self._set_online(pack, False)
 
@@ -374,14 +402,17 @@ class BleBridge:
         assert topic.address is not None
         pack = self._packs[topic.address]
         if topic.kind == "link":
-            await self._on_link(pack, payload)
+            await self._on_link(pack, gateway, parse_link(payload))
         elif topic.kind == "ack":
             ack = parse_ack(payload, retained=retained)
+            if gateway != pack.gateway:
+                raise BleIngestError("ack from a gateway that does not serve this pack")
             if self.on_ack is not None:
                 await self.on_ack(pack.address, ack)
         else:
             message = parse_frame(payload, retained=retained)
             self._streams[gateway].accept_frame(message)
+            await self._claim(pack, gateway)
             await self._on_frame(pack, message.frame_type, message.frame)
 
     async def _on_status(self, gateway: str, online: bool) -> None:
@@ -389,18 +420,52 @@ class BleBridge:
                            "online" if online else "offline", 1, True)
         if self._gateway_online[gateway] is not False and not online:
             logger.warning("ble: gateway %s is offline", gateway)
-            for address in self._gateways[gateway]:
-                await self._set_online(self._packs[address], False)
+            for pack in self._packs.values():
+                if pack.gateway == gateway:
+                    await self._set_online(pack, False)
         self._gateway_online[gateway] = online
 
-    async def _on_link(self, pack: _Pack, payload: bytes) -> None:
-        link = parse_link(payload)
-        pack.link_connected = link.state == "connected"
+    async def _on_link(self, pack: _Pack, gateway: str, link: LinkMessage) -> None:
+        """Every gateway's link state is kept; only the owner's is published."""
+        self._links[(gateway, pack.address)] = link
+        if gateway == pack.gateway:
+            await self._publish_link(pack, link)
+
+    async def _publish_link(self, pack: _Pack, link: LinkMessage) -> None:
         for topic, value in link_state_messages(pack.bms_name, link.state, link.rssi,
                                                 link.reconnects):
             await self._retain(pack, topic, value)
-        if not pack.link_connected:
+        if link.state != "connected":
             await self._set_online(pack, False)
+
+    def _owner_gone(self, pack: _Pack) -> bool:
+        """The pack's owner can no longer be serving it: another gateway may take over."""
+        owner = pack.gateway
+        if owner is None or self._gateway_online[owner] is False:
+            return True
+        link = self._links.get((owner, pack.address))
+        if link is not None and link.state != "connected":
+            return True
+        since = pack.gateway_frame_at
+        return since is None or self.monotonic() - since > self.settings.ble_frame_stale_s
+
+    async def _claim(self, pack: _Pack, gateway: str) -> None:
+        """A frame of ``pack`` from ``gateway``: its owner, or the new owner when
+        the old one is gone; otherwise refused."""
+        if gateway != pack.gateway:
+            if not self._owner_gone(pack):
+                raise BleIngestError("pack is served by another gateway")
+            if pack.gateway is not None:
+                logger.warning("ble: %s moved from gateway %s to %s",
+                               pack.bms_name, pack.gateway, gateway)
+            else:
+                logger.info("ble: %s is served by gateway %s", pack.bms_name, gateway)
+            pack.gateway = gateway
+            link = self._links.get((gateway, pack.address))
+            if link is not None:
+                await self._publish_link(pack, link)
+        pack.gateway_frame_at = self.monotonic()
+        await self._retain(pack, *gateway_message(pack.bms_name, gateway))
 
     async def _on_frame(self, pack: _Pack, frame_type: int, frame: bytes) -> None:
         now = self.monotonic()

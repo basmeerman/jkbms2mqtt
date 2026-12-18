@@ -110,7 +110,7 @@ topics, the Home Assistant entities and the pack history do not change.
 
 | Option | Default | Notes |
 |---|---|---|
-| `gateway_id` | empty | ESPHome node name of the BLE gateway; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. More gateways: `<node>: <addresses>` each, separated by `;`, e.g. `jk-ble-a: 0,2,3; jk-ble-b: 4,5,6` — see [More than one gateway](#more-than-one-gateway). |
+| `gateway_id` | empty | ESPHome node name of the BLE gateway; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. More gateways: their ids separated by `;` (`jk-ble-a; jk-ble-b`), or each with its packs (`jk-ble-a: 0,2,3; jk-ble-b: 4,5,6`) — see [More than one gateway](#more-than-one-gateway). |
 | `command_key` | empty | 32-byte key shared with the gateway(s), as 64 hex characters, used to sign setting writes (HMAC-SHA256). Empty: no setting is ever written over Bluetooth and the write tiers show *off*. Never logged or published. |
 | `frame_stale_s` | `30` | A frame older than this by the gateway's own clock is not used; a pack without a fresh frame for this long becomes *unavailable*. |
 
@@ -390,29 +390,41 @@ What you get:
 
 On the tested board the ESP32's radio kept at most five BLE links stable
 (the sixth was refused; firmware 1.1.9 notes in `esphome/`), so a bank of six
-packs may need two gateways. List each gateway with the packs its links are configured for:
+packs may need two gateways. Give each gateway its own gateway id on its setup
+page, pick there which packs it connects to, and list the gateways in the
+add-on:
 
 ```yaml
 bluetooth:
-  gateway_id: "jk-ble-a: 0,2,3; jk-ble-b: 4,5,6"
+  gateway_id: "jk-ble-a; jk-ble-b"
 bus:
   bms_ids: 0,2,3,4,5,6
 ```
 
-- Every pack in `bms_ids` is on exactly one gateway, and the add-on refuses to
-  start otherwise. A pack's frames are taken from its own gateway only: if
-  another gateway also has a link to it, those frames are refused (logged once),
-  never merged, so a pack is never counted twice.
+The add-on learns which gateway serves which pack from the frames it receives,
+so moving a pack to the other gateway needs no change here. For the packs,
+Home Assistant and the Battery Bank dashboard nothing depends on the split:
+same devices, entities, history and bank totals. Each pack's *BLE gateway*
+diagnostic shows which gateway serves it now.
+
+- At any time one gateway serves a pack, and only its frames are used: a pack is
+  never counted twice. Another gateway takes over only once the current one can
+  no longer be serving it (offline, its link to the pack not connected, or no
+  frame of the pack for `frame_stale_s`); the log says
+  `BMS_4 moved from gateway … to …`. A JK BMS accepts one Bluetooth connection at
+  a time, so normally only one gateway can reach it anyway.
+- To pin the split instead, give each gateway its packs:
+  `jk-ble-a: 0,2,3; jk-ble-b: 4,5,6` (every pack of `bms_ids` on exactly one
+  gateway; checked at startup). Frames of a pack from the other gateway are then
+  refused. The two forms are not mixed.
 - Ordering and freshness are checked per gateway (each ESP has its own boot id,
-  sequence and clock); a gateway going offline makes only its own packs
-  *unavailable*. Writes are sent to the pack's own gateway. All gateways share
-  the one `command_key`.
+  sequence and clock); a gateway going offline makes only the packs it serves
+  *unavailable*. Writes are sent to the pack's gateway. All gateways share the
+  one `command_key`.
 - Each gateway's status and health appear on the `jkbms2mqtt` bridge device as
-  *BLE gateway &lt;node name&gt; …*. With a single gateway (a plain node name, as
-  before) they keep their names and ids (*BLE gateway …*); going from one
-  gateway to several gives them new ones, and the old diagnostics stay
-  unavailable until removed in Home Assistant. The packs' own entities never
-  change.
+  *BLE gateway &lt;gateway id&gt; …*. With a single gateway they keep their names and
+  ids (*BLE gateway …*); going from one gateway to several gives them new ones,
+  and the old diagnostics stay unavailable until removed in Home Assistant.
 
 **Writes over Bluetooth** use the same two tiers and the same `…_control`
 entities as active polling, and additionally need `bluetooth.command_key`
