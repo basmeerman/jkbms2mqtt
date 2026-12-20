@@ -44,6 +44,9 @@ static constexpr uint32_t WRITE_WAIT_MS = 1500;
 // Re-request cell info if the stream stopped (syssi update() re-sends 0x96 until a status frame arrives, cpp:753-766)
 static constexpr uint32_t CELL_KICK_MS = 10000;
 static constexpr uint32_t RSSI_INTERVAL_MS = 30000;
+// Settings and device info are re-published from the cache at least this often (CONTRACT_V2 §3), without a BLE
+// command: a bridge that (re)started gets the variant and the settings within a minute, and the BMS does not beep.
+static constexpr uint32_t REPUBLISH_MS = 60000;
 static constexpr int RSSI_REPUBLISH_DB = 5;
 // Preferred connection parameters, set per link right before it may connect. Bluedroid's default is 12.5-50 ms
 // (btm_ble_api.h:161-169); six links at that interval plus scanning made the S3 controller refuse the sixth
@@ -577,10 +580,20 @@ void JkBleGateway::supervise_link_(JkBleLink *link, uint64_t now) {
     link->pending_reads_ |= READ_CELL_INFO;
   }
 
-  // Periodic refresh: 0x96 yields a fresh settings frame, 0x97 a fresh device-info frame
-  if (now - link->last_info_request_ms_ >= this->info_interval_ms_) {
+  // Periodic settings refresh: 0x96 yields a fresh settings frame. The BMS acknowledges every received
+  // command with a buzzer beep (syssi/esphome-jk-bms discussions #119 and #440, issue #664), so the gateway
+  // asks as little as it can: the cell-info stream needs no request once it runs, device info (0x97) is
+  // static and asked only on connect, and info_interval 0 turns the periodic refresh off.
+  if (this->info_interval_ms_ != 0 && now - link->last_info_request_ms_ >= this->info_interval_ms_) {
     link->last_info_request_ms_ = now;
-    link->pending_reads_ |= READ_DEVICE_INFO | READ_CELL_INFO;
+    link->pending_reads_ |= READ_CELL_INFO;
+  }
+
+  // Cached settings (slot 0) and device info (slot 2): re-publish unchanged, with the time they were received
+  for (size_t i : {static_cast<size_t>(0), static_cast<size_t>(2)}) {
+    FrameSlot &slot = link->store_->slots[i];
+    if (this->mqtt_connected_() && slot.valid && slot.published_once && now - slot.last_published_ms >= REPUBLISH_MS)
+      this->publish_frame_(link, slot, now);
   }
 
   if (link->last_rssi_req_ms_ == 0 || now - link->last_rssi_req_ms_ >= RSSI_INTERVAL_MS) {
@@ -666,11 +679,10 @@ void JkBleGateway::on_frame(JkBleLink *link, const uint8_t *frame, uint64_t t_ms
   if (type == jkgw::FRAME_TYPE_CELL_INFO) {
     publish = !slot.published_once || t_ms - slot.last_published_ms >= this->frame_interval_ms_;
   } else {
-    // Settings/device info: on change, forced after a write, and at least every info interval (the refresh
-    // requests are sent every info interval; a 5 s margin absorbs the request/response latency)
-    const uint32_t refresh = this->info_interval_ms_ > 10000 ? this->info_interval_ms_ - 5000 : this->info_interval_ms_;
+    // Settings/device info: on change, forced after a write, and at least every REPUBLISH_MS (also from the cache,
+    // see supervise_link_)
     publish = !slot.published_once || slot.force_publish || jkgw::frames_differ(slot.data, slot.last_published) ||
-              t_ms - slot.last_published_ms >= refresh;
+              t_ms - slot.last_published_ms >= REPUBLISH_MS;
   }
   if (publish)
     this->publish_frame_(link, slot, t_ms);

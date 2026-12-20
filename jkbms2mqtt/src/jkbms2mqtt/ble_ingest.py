@@ -12,8 +12,10 @@ reason and is never used. What is checked:
 - a frame's hex, length, header, checksum and type (``protocol.jk_ble``);
 - ordering: per gateway, ``seq`` rises strictly within one ``boot_id``; a boot
   id seen before but no longer current is refused (replay of an old boot);
-- freshness: a frame older than ``frame_stale_s`` by the gateway's own clock
-  (``t_ms``, estimated against the latest gateway uptime seen) is refused.
+- freshness: a cell-info frame older than ``frame_stale_s`` by the gateway's own
+  clock (``t_ms``, estimated against the latest gateway uptime seen) is refused.
+  Settings and device info are re-published from the gateway's cache with the
+  time they were read (CONTRACT_V2 §3), so their age is returned, not refused.
 
 Outbound: the signed command message of CONTRACT_V2 §4, byte-exact with the
 gateway's verifier (canonical string ``v|command_id|address|counter|expires|frame``,
@@ -33,6 +35,7 @@ from typing import Any, Final, Literal
 
 from jkbms2mqtt.protocol.jk_ble import (
     DENIED_COMMANDS,
+    FRAME_CELL_INFO,
     FrameError,
     check_command_frame,
     check_frame,
@@ -304,16 +307,19 @@ class GatewayStream:
             return None
         return self.monotonic() + self.offset_s - t_ms / 1000.0
 
-    def accept_frame(self, msg: FrameMessage) -> None:
-        """Raise unless ``msg`` is in order and fresh; then remember it."""
+    def accept_frame(self, msg: FrameMessage) -> float | None:
+        """Raise unless ``msg`` is in order (and, for cell info, fresh); then
+        remember it. Returns the frame's age in seconds, None before any clock
+        reference."""
         self._boot(msg.boot_id)
         if self.last_seq is not None and msg.seq <= self.last_seq:
             raise BleIngestError("seq not increasing (replay or reorder)")
         age = self.age_s(msg.t_ms)
-        if age is not None and age > self.frame_stale_s:
+        if age is not None and age > self.frame_stale_s and msg.frame_type == FRAME_CELL_INFO:
             raise BleIngestError(f"stale frame ({age:.0f} s old)")
         self.last_seq = msg.seq
         self._observe(msg.t_ms)
+        return None if age is None else max(age, 0.0)
 
     def accept_health(self, msg: HealthMessage) -> None:
         self._boot(msg.boot_id)

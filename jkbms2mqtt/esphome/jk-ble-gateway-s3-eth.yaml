@@ -23,7 +23,7 @@ esphome:
   min_version: 2026.11.0
   project:
     name: basmeerman.jk-ble-gateway
-    version: 1.1.0
+    version: 1.2.1
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -148,7 +148,7 @@ jk_ble_gateway:
   # Defaults for the first boot; all of these are changed in the web app
   gateway_id: ${node_name}
   frame_interval: 5s
-  info_interval: 60s
+  info_interval: 1h
   health_interval: 30s
   reconnect_min: 5s
   reconnect_max: 300s

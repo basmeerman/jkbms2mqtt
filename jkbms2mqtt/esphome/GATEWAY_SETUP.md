@@ -79,6 +79,13 @@ only be recovered this way (or by erasing the flash over USB: `esptool.py erase_
 
 A reflash reconnects all links, so every BMS beeps once.
 
+**Toolchain:** build with ESPHome **2026.11.x** (ESP-IDF 5.5). ESPHome 2026.12 moves to ESP-IDF 6.1, which no
+longer ships `mbedtls/pkcs5.h` (used for the admin password hash in `hmac_mbedtls.cpp`); porting is open.
+
+**Beeps:** the BMS beeps once for every command it receives. Since firmware 1.2.1 the gateway sends commands
+only on connect, after a write, when the cell-info stream stops, and every `info_interval` (default 1 h) for
+a fresh settings frame; see CONTRACT_V2 §3.
+
 ## 5. The web page
 
 `http://<gateway_id>.local/` (read-only, no controls; needs the admin login only if you ticked that option):

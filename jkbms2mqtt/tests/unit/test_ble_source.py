@@ -89,8 +89,16 @@ class Harness:
         await self.bridge.handle(f"{PREFIX}/{address}/frame", json.dumps(msg).encode(),
                                  retained=retained)
 
+    async def health(self) -> None:
+        """A health message: the bridge learns the gateway clock from its uptime."""
+        uptime = int(self.clock.t * 1000)
+        await self.bridge.handle(f"{PREFIX}/health",
+                                 f'{{"boot_id":"boot1","uptime_ms":{uptime},"links":1}}'.encode(),
+                                 retained=False)
+
     async def ready(self, address: int = 2) -> None:
         await self.bridge.start()
+        await self.health()
         await self.frame(DEVICE_INFO, address)
 
 
@@ -392,3 +400,26 @@ def test_control_without_unit() -> None:
                         setting=True, write=jk_ble.field_by_key("smart_sleep_delay").write)
     message = _control(f, "BMS_2", "homeassistant")
     assert message.payload is not None and "unit_of_measurement" not in message.payload
+
+
+async def test_cached_settings_keep_their_read_time() -> None:
+    """Settings re-published from the gateway cache (old ``t_ms``) are accepted and
+    decoded, but the read time stays when the BMS was read; a frame of unknown age
+    (before the gateway clock is known) does not count as a read."""
+    h = Harness()
+    seen: list[float] = []
+
+    async def readback(address: int, frame_type: int, values: Any, now: float) -> None:
+        seen.append(now)
+
+    h.bridge.on_readback = readback
+    await h.bridge.start()
+    await h.frame(DEVICE_INFO)  # first frame: no clock reference yet
+    assert seen == [] and h.bridge.frame_time(2, jk_ble.FRAME_DEVICE_INFO) is None
+    await h.frame(SETTINGS)
+    read_at = h.clock.t
+    assert seen == [read_at]
+    h.clock.t += 600  # ten minutes later the cached frame comes again
+    await h.frame(SETTINGS, t_ms=int(read_at * 1000))
+    assert h.bridge.frame_time(2, jk_ble.FRAME_SETTINGS) == pytest.approx(read_at)
+    assert seen == [read_at, pytest.approx(read_at)]

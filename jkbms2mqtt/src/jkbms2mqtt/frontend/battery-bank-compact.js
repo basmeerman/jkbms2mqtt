@@ -14,7 +14,7 @@ import { BbcOverviewCard, BbcPackCard } from "./pack-card.js";
 import { BbcCapacityPeriod } from "./period.js";
 import { BbcNoteRow, BbcSettingRow } from "./setting-row.js";
 
-export const VERSION = "3.4.0";
+export const VERSION = "3.4.1";
 
 export const ELEMENTS = {
   "bbc-bank-card": BbcBankCard,

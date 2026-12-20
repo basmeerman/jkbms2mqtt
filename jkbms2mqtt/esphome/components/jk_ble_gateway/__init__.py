@@ -121,9 +121,10 @@ CONFIG_SCHEMA = cv.All(
                 cv.positive_time_period_seconds,
                 cv.Range(min=cv.TimePeriod(seconds=1), max=cv.TimePeriod(seconds=3600)),
             ),
-            cv.Optional(CONF_INFO_INTERVAL, default="60s"): cv.All(
-                cv.positive_time_period_milliseconds,
-                cv.Range(min=cv.TimePeriod(seconds=15)),
+            # Each request makes the BMS beep: refresh the settings rarely; 0s = only on connect
+            cv.Optional(CONF_INFO_INTERVAL, default="1h"): cv.Any(
+                cv.All(cv.positive_time_period_milliseconds, cv.Range(max=cv.TimePeriod(seconds=0))),
+                cv.All(cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=15))),
             ),
             cv.Optional(CONF_HEALTH_INTERVAL, default="30s"): cv.positive_time_period_milliseconds,
             cv.Optional(CONF_RECONNECT_MIN, default="5s"): cv.All(

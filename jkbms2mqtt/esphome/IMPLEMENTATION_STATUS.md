@@ -7,6 +7,21 @@
 Legend: **[V]** verified fact (command output or code read in this assessment) ·
 **[A]** assumption · **[HW]** needs hardware evidence that does not exist yet.
 
+## Update 2026-12-21 — fewer BMS beeps: firmware 1.2.1, add-on 3.4.1
+
+- **[V]** Owner reported frequent (double) beeps from the packs. Cause: the BMS beeps on every received
+  command (syssi/esphome-jk-bms #119, #440, #664) and firmware 1.2.0 sent `0x97` + `0x96` to every pack
+  every 60 s (`info_interval`), i.e. two beeps per pack per minute.
+- **Firmware 1.2.1:** `0x97` only on connect (and for a write's readback); periodic `0x96` every
+  `info_interval`, now default and YAML `1h` (`0s` = only on connect). Settings and device info are
+  re-published from the cache every 60 s without a BLE command, with their original `t_ms`.
+- **Add-on 3.4.1:** freshness is enforced for cell-info frames only; settings / device info carry their read
+  time (`now - age`), so a cached frame never verifies a write, lifts a write block, or moves
+  `*_last_read`; a frame of unknown age (before the gateway clock is known) does not count as a read.
+- **Known limit [A]:** a BLE write needs a settings read younger than 120 s (`READBACK_MAX_AGE_S`); with a 1 h
+  refresh writes are refused most of the time. Writes are off today; revisit before enabling them.
+- Built with ESPHome 2026.11.3 (2026.12 / ESP-IDF 6.1 lacks `mbedtls/pkcs5.h`).
+
 ## Update 2026-12-18 — two gateways on hardware, released as 3.3.0
 
 - Both gateways run firmware `jk_ble_gateway/1.2.0` [V `/diag.json`]. S3 `jk-ble-gateway`: packs 0, 2, 3

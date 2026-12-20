@@ -44,7 +44,7 @@ import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from jkbms2mqtt.ble_entities import (
@@ -411,9 +411,9 @@ class BleBridge:
                 await self.on_ack(pack.address, ack)
         else:
             message = parse_frame(payload, retained=retained)
-            self._streams[gateway].accept_frame(message)
+            age = self._streams[gateway].accept_frame(message)
             await self._claim(pack, gateway)
-            await self._on_frame(pack, message.frame_type, message.frame)
+            await self._on_frame(pack, message.frame_type, message.frame, age)
 
     async def _on_status(self, gateway: str, online: bool) -> None:
         await self.publish(gateway_status_topic(self._entity_key(gateway)),
@@ -467,22 +467,29 @@ class BleBridge:
         pack.gateway_frame_at = self.monotonic()
         await self._retain(pack, *gateway_message(pack.bms_name, gateway))
 
-    async def _on_frame(self, pack: _Pack, frame_type: int, frame: bytes) -> None:
+    async def _on_frame(self, pack: _Pack, frame_type: int, frame: bytes,
+                        age: float | None = 0.0) -> None:
+        """``age``: seconds since the gateway read the frame (None: unknown, before the
+        gateway's clock is learnt). Settings and device info may be re-published from
+        the gateway's cache: their read time, not the arrival, decides freshness, so a
+        cached frame never verifies a write nor lifts a write block."""
         now = self.monotonic()
+        read_at = None if age is None else now - age
         if frame_type == FRAME_DEVICE_INFO:
-            await self._on_device_info(pack, frame, now)
+            await self._on_device_info(pack, frame, now, read_at)
             return
         if pack.variant is None:
             raise BleIngestError("frame before device info (variant unknown)")
         values = jk_ble.decode(frame, pack.variant)
         pack.frames[frame_type] = values
-        pack.frame_time[frame_type] = now
         if frame_type == FRAME_CELL_INFO:
+            pack.frame_time[frame_type] = now
             await self._on_cell_info(pack, values, now)
         else:
-            await self._on_settings(pack, values, now)
+            await self._on_settings(pack, values, now, read_at)
 
-    async def _on_device_info(self, pack: _Pack, frame: bytes, now: float) -> None:
+    async def _on_device_info(self, pack: _Pack, frame: bytes, now: float,
+                              read_at: float | None) -> None:
         probe = jk_ble.decode(frame, Variant.JK02_24S)
         variant = jk_ble.variant_for_software(str(probe.get("sw_version", "")))
         if variant is None:
@@ -492,7 +499,6 @@ class BleBridge:
         pack.variant = variant
         values = jk_ble.decode(frame, variant)
         pack.frames[FRAME_DEVICE_INFO] = values
-        pack.frame_time[FRAME_DEVICE_INFO] = now
         supported = values.get("supported_commands")
         pack.supported_commands = str(supported) if supported is not None else None
         self.catalog.seen(pack.address, now, self.clock())
@@ -504,9 +510,7 @@ class BleBridge:
             await self._retain(pack, topic, payload)
         for topic, payload in unsupported_messages(pack.bms_name, variant, pack.supported_commands):
             await self._retain(pack, topic, payload)
-        await self._retain(pack, *read_time_message(pack.bms_name, FRAME_DEVICE_INFO, self.clock()))
-        if self.on_readback is not None:
-            await self.on_readback(pack.address, FRAME_DEVICE_INFO, values, now)
+        await self._read_at(pack, FRAME_DEVICE_INFO, values, read_at)
 
     async def _on_cell_info(self, pack: _Pack, values: Mapping[str, Value], now: float) -> None:
         utc = self.clock()
@@ -535,7 +539,8 @@ class BleBridge:
         await self.publish(topic, payload, 1, True)
         await self._set_online(pack, self.link_up(pack.address))
 
-    async def _on_settings(self, pack: _Pack, values: Mapping[str, Value], now: float) -> None:
+    async def _on_settings(self, pack: _Pack, values: Mapping[str, Value], now: float,
+                           read_at: float | None) -> None:
         self.catalog.seen(pack.address, now, self.clock())
         registers, bits = settings_from_values(values)
         if self.on_settings is not None:
@@ -547,9 +552,20 @@ class BleBridge:
             await self._retain(pack, topic, payload)
         for topic, payload, _ in state_messages(values, pack.bms_name, FRAME_SETTINGS):
             await self._retain(pack, topic, payload)
-        await self._retain(pack, *read_time_message(pack.bms_name, FRAME_SETTINGS, self.clock()))
+        await self._read_at(pack, FRAME_SETTINGS, values, read_at)
+
+    async def _read_at(self, pack: _Pack, frame_type: int, values: Mapping[str, Value],
+                       read_at: float | None) -> None:
+        """Record when the BMS was last read for this frame type and hand the readback on.
+        Unknown age (first frames after a bridge start): neither, so a cached frame is
+        never taken for a fresh read."""
+        if read_at is None or read_at < pack.frame_time.get(frame_type, float("-inf")):
+            return
+        pack.frame_time[frame_type] = read_at
+        utc = self.clock() - timedelta(seconds=self.monotonic() - read_at)
+        await self._retain(pack, *read_time_message(pack.bms_name, frame_type, utc))
         if self.on_readback is not None:
-            await self.on_readback(pack.address, FRAME_SETTINGS, values, now)
+            await self.on_readback(pack.address, frame_type, values, read_at)
 
     async def _retain(self, pack: _Pack, topic: str, payload: str) -> None:
         if pack.retained.get(topic) != payload:

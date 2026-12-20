@@ -116,6 +116,22 @@ async def test_frame_before_the_ack_does_not_verify() -> None:
     assert w.m.pending(2) == "op0"
 
 
+async def test_cached_settings_frame_does_not_verify() -> None:
+    """A settings frame the gateway re-publishes from its cache carries the time it
+    was read: read before the dispatch, it never verifies the write."""
+    w = W()
+    await w.ready()
+    read_ms = int(w.h.clock.t * 1000)
+    await w.m.submit("BMS_2", "cell_request_charge_voltage", "3.455")
+    await w.ack("op0")
+    w.h.clock.t += 60
+    await w.h.frame(with_value(SETTINGS, 38, "<I", 3455), t_ms=read_ms)
+    assert w.m.pending(2) == "op0"
+    w.h.clock.t += 1
+    await w.h.frame(with_value(SETTINGS, 38, "<I", 3455))
+    assert w.last("/write_result")["outcome"] == "VERIFIED"
+
+
 async def test_device_info_setting_verifies_by_device_info() -> None:
     w = W()
     await w.ready()

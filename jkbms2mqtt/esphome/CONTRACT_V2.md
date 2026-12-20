@@ -45,7 +45,14 @@ Full MAC addresses are never published (only the last two bytes for identificati
 - `seq` = per-gateway monotonically increasing counter; `boot_id` = random per boot.
 - Only checksum-valid frames are published. Rate limit per address and type: cell info at most every
   `frame_interval_s` (default 5 s); settings and device info on change (byte-compare) and at least every
-  60 s.
+  60 s, re-published from the gateway's cache when no new frame came (`t_ms` stays the time the frame was
+  read, so a re-published frame is recognisably old; the bridge refuses only stale *cell-info* frames).
+- Requests to the BMS (firmware 1.2.1): the BMS acknowledges every received command with a buzzer beep
+  (syssi/esphome-jk-bms discussions #119 and #440, issue #664), so the gateway asks as little as it can:
+  device info `0x97` and cell info `0x96` once on connect (and after a write, for the readback), `0x96` again
+  only if the cell-info stream stops (at most every 10 s) and every `info_interval` (default 1 h; `0s` =
+  never) for a fresh settings frame. Firmware 1.2.0 sent `0x97` + `0x96` every 60 s: two beeps per pack per
+  minute.
 - Device-info frames contain the JK passwords in plaintext (see research): the **ESP zeroes those byte
   ranges before publishing and before showing them on the web page**; the bridge additionally drops them.
 
