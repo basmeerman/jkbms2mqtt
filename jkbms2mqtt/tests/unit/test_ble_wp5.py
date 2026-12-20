@@ -80,6 +80,7 @@ async def test_read_times_and_unsupported_are_published() -> None:
     await h.bridge.start()
     assert h.state("BMS_2/settings_last_read") == "None"
     assert h.state("BMS_2/unsupported_settings") == "None"
+    await h.health()  # the gateway clock: a frame's read time needs it
     await h.frame(DEVICE_INFO)
     assert h.state("BMS_2/device_info_last_read") == "2026-12-16T00:00:00+00:00"
     assert h.state("BMS_2/settings_last_read") == "None"

@@ -26,7 +26,7 @@ namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.2.0";
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.2.1";
 
 class JkBleGateway;
 
@@ -254,7 +254,7 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   bool key_set_{false};
 
   uint32_t frame_interval_ms_{5000};
-  uint32_t info_interval_ms_{60000};
+  uint32_t info_interval_ms_{3600000};  // 0 = settings only on connect
   uint32_t health_interval_ms_{30000};
   uint32_t reconnect_min_ms_{5000};
   uint32_t reconnect_max_ms_{300000};

@@ -215,6 +215,19 @@ class TestStream:
         with pytest.raises(BleIngestError, match="stale"):
             stream.accept_frame(self._msg(2, 70_000))  # 35 s old
 
+    def test_old_settings_and_device_info_are_accepted_with_their_age(self) -> None:
+        clock = Clock()
+        stream = GatewayStream(frame_stale_s=30, monotonic=clock)
+        first = bi.FrameMessage(boot_id="b1", seq=1, t_ms=1000, frame_type=1, frame=b"")
+        assert stream.accept_frame(first) is None  # no clock reference yet
+        stream.accept_health(bi.HealthMessage(boot_id="b1", values={"uptime_ms": 100_000}))
+        for seq, frame_type in ((2, 1), (3, 3)):
+            old = bi.FrameMessage(boot_id="b1", seq=seq, t_ms=1000, frame_type=frame_type,
+                                  frame=b"")
+            assert stream.accept_frame(old) == pytest.approx(99)
+        with pytest.raises(BleIngestError, match="stale"):
+            stream.accept_frame(self._msg(4, 1000))  # cell info: refused
+
     def test_offset_keeps_the_latest_reference(self) -> None:
         clock = Clock()
         stream = GatewayStream(frame_stale_s=30, monotonic=clock)

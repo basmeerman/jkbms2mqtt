@@ -28,7 +28,7 @@ esphome:
   min_version: 2026.11.0
   project:
     name: basmeerman.jk-ble-gateway-d32
-    version: 1.2.0
+    version: 1.2.1
 
 esp32:
   board: lolin_d32
@@ -113,7 +113,7 @@ jk_ble_gateway:
   time_id: sntp_time
   gateway_id: ${node_name}
   frame_interval: 5s
-  info_interval: 60s
+  info_interval: 1h
   health_interval: 30s
   reconnect_min: 5s
   reconnect_max: 300s
