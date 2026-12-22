@@ -40,7 +40,7 @@ storage.
 
 ```
 .venv/bin/python -m scripts.hw_testbench \
-    --gateway 192.168.8.153 --port 502 --slave-id 1
+    --gateway 192.168.1.100 --port 502 --slave-id 1
 ```
 
 Writes a safety snapshot to `scripts/captures/hw_snapshots/` and prints every
@@ -51,7 +51,7 @@ further.
 
 ```
 .venv/bin/python -m scripts.hw_testbench \
-    --gateway 192.168.8.153 --port 502 --slave-ids 1,2,3,4,5,6
+    --gateway 192.168.1.100 --port 502 --slave-ids 1,2,3,4,5,6
 ```
 
 Six snapshot files, one per pack. **Keep these.** They are the restore source
@@ -63,7 +63,7 @@ Start with a single harmless parameter before the full sweep:
 
 ```
 .venv/bin/python -m scripts.hw_testbench \
-    --gateway 192.168.8.153 --port 502 --slave-id 1 \
+    --gateway 192.168.1.100 --port 502 --slave-id 1 \
     --only cell_request_charge_voltage \
     --write --confirm-writes
 ```
@@ -72,7 +72,7 @@ Then the full sweep on that one pack:
 
 ```
 .venv/bin/python -m scripts.hw_testbench \
-    --gateway 192.168.8.153 --port 502 --slave-id 1 \
+    --gateway 192.168.1.100 --port 502 --slave-id 1 \
     --write --confirm-writes \
     --report scripts/captures/hw_snapshots/BMS_1_report.json
 ```
@@ -83,7 +83,7 @@ Only after step 3 is clean:
 
 ```
 .venv/bin/python -m scripts.hw_testbench \
-    --gateway 192.168.8.153 --port 502 --slave-ids 1,2,3,4,5,6 \
+    --gateway 192.168.1.100 --port 502 --slave-ids 1,2,3,4,5,6 \
     --write --confirm-writes \
     --report scripts/captures/hw_snapshots/bank_report.json
 ```
@@ -143,7 +143,7 @@ BMS 1 at 35/35 parameters written, verified, and restored.
 
 ```
 .venv/bin/python -m scripts.hw_testbench \
-    --gateway 192.168.8.153 --port 502 \
+    --gateway 192.168.1.100 --port 502 \
     --restore-from scripts/captures/hw_snapshots/BMS_1_settings_<stamp>.json \
     --confirm-writes
 ```

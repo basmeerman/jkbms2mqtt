@@ -50,21 +50,21 @@ USAGE
 -----
 Always start read-only, one pack::
 
-    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.8.153 --slave-id 1
+    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.1.100 --slave-id 1
 
 Then writes on one pack::
 
-    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.8.153 --slave-id 1 \
+    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.1.100 --slave-id 1 \
         --write --confirm-writes
 
 Then the whole bank::
 
-    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.8.153 \
+    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.1.100 \
         --slave-ids 1,2,3,4,5,6 --write --confirm-writes
 
 Emergency restore from a snapshot file::
 
-    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.8.153 \
+    .venv/bin/python -m scripts.hw_testbench --gateway 192.168.1.100 \
         --restore-from scripts/captures/hw_snapshots/<file>.json --confirm-writes
 """
 

@@ -191,6 +191,11 @@ async def to_code(config):
         cg.add_build_flag(f"-Wl,--wrap={fn}")
         cg.add_build_flag(f"-Wl,--undefined=__wrap_{fn}")
 
+    # The mdns component announces the compile-time node name, which every board shares: replace it at the call
+    # (mdns_wrap.cpp)
+    for fn in ("mdns_hostname_set", "mdns_instance_name_set"):
+        cg.add_build_flag(f"-Wl,--wrap={fn}")
+
     # Settings store: loads NVS and configures MQTT before MQTT/BLE start (own component, priority BUS)
     store = cg.new_Pvariable(config[CONF_CONFIG_ID])
     await cg.register_component(store, {})

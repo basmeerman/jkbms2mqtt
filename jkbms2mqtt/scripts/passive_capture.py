@@ -34,7 +34,7 @@ USAGE
 -----
 TCP gateway (Waveshare in transparent TCP-server mode)::
 
-    .venv/bin/python scripts/passive_capture.py --tcp 192.168.8.153:502 --duration 300
+    .venv/bin/python scripts/passive_capture.py --tcp 192.168.1.100:502 --duration 300
 
 USB RS485 adapter directly on the bus::
 

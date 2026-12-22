@@ -358,13 +358,16 @@ Bank dashboard and in the bank totals as not reporting until you archive it
 
 ## Bluetooth (ESP32 gateway)
 
-**Status: implemented in the add-on, not yet verified on hardware.** With
-`protocol: bluetooth` the add-on reads nothing from RS485. An ESP32 gateway
+**Status: reading is in use on hardware; writing settings over Bluetooth is
+implemented but not yet verified on hardware.** With `protocol: bluetooth` the add-on reads nothing from RS485. An ESP32 gateway
 holds one permanent BLE link per pack and forwards each complete, checksum-valid
 JK BLE frame unchanged over MQTT (`esphome/CONTRACT_V2.md`); the add-on decodes
 every frame itself and publishes the packs exactly like serial / tcp: the same
 `BMS_<address>/…` topics, the same Home Assistant devices and entity ids, the
 same pack catalog and history.
+
+Gateway hardware, flashing and setup:
+[esphome/README.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/README.md).
 
 Setup: set `protocol: bluetooth`, `bluetooth.gateway_id` to the gateway's
 ESPHome node name and `bms_ids` to the bus addresses its links are configured
@@ -428,7 +431,7 @@ diagnostic shows which gateway serves it now.
 
 **Writes over Bluetooth** use the same two tiers and the same `…_control`
 entities as active polling, and additionally need `bluetooth.command_key`
-(the same key as in the gateway's `secrets.yaml`). Each write is signed,
+(the same key as on the gateway's `/admin` page). Each write is signed,
 sent once (never retried), and checked against the next settings readback:
 `<bms_name>/write_result` reports `VERIFIED`, `FAILED` or `UNKNOWN_OUTCOME`
 (no acknowledgement, or no readback in time). After `UNKNOWN_OUTCOME`, a

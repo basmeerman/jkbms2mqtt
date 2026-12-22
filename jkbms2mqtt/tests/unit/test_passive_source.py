@@ -52,12 +52,12 @@ class TestTcp:
         reader, writer = FakeReader([b"ab", b"cd", b""]), FakeWriter()
 
         async def opener(host: str, port: int) -> tuple[FakeReader, FakeWriter]:
-            assert (host, port) == ("192.168.8.153", 502)
+            assert (host, port) == ("192.168.1.100", 502)
             return reader, writer
 
         got: list[bytes] = []
         with pytest.raises(ConnectionError, match="closed"):
-            async for data in tcp_chunks("192.168.8.153", 502, opener=opener):
+            async for data in tcp_chunks("192.168.1.100", 502, opener=opener):
                 got.append(data)
         assert got == [b"ab", b"cd"]
         assert writer.closed

@@ -952,7 +952,7 @@ void JkBleGateway::serve_frames_(AsyncWebServerRequest *request) {
       if (!valid)
         continue;
       snprintf(line, line_size, "%s\"%d\":{\"age_ms\":%" PRIu64 ",\"hex\":\"", first_frame ? "" : ",", i + 1,
-               now - t_ms);
+               jkgw::age_ms(now, t_ms));
       c.put(line);
       first_frame = false;
       for (size_t off = 0; off < jkgw::FRAME_SIZE; off += 64) {
@@ -1054,7 +1054,7 @@ void JkBleGateway::serve_scan_(AsyncWebServerRequest *request) {
     }
     snprintf(line, line_size,
              "%s{\"name\":\"%s\",\"mac\":\"%s\",\"rssi\":%d,\"age_ms\":%" PRIu64 ",\"configured_address\":%d}",
-             first ? "" : ",", e.name, e.mac, e.rssi, now - e.last_seen_ms, configured);
+             first ? "" : ",", e.name, e.mac, e.rssi, jkgw::age_ms(now, e.last_seen_ms), configured);
     c.put(line);
     first = false;
   }

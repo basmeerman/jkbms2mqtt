@@ -38,6 +38,10 @@ JK-BMS ─ RS485 ─ TCP gateway ─ TCP ─┐
                        └───────────────────────┘
 ```
 
+With `protocol: bluetooth` the Modbus part is replaced: ESP32-S3 gateways send raw BLE frames over MQTT
+([gateway docs](esphome/README.md)), `ble_ingest.py` validates them, `protocol/jk_ble.py` decodes them, and
+`ble_source.py` publishes the same topics and entities. `ble_writes.py` signs setting writes.
+
 `pymodbus` handles framing, CRC, timeout, transaction serialisation, and the
 RTU-over-TCP pass-through pattern — so the add-on itself has no `BusArbiter`,
 no `FrameScanner`, no hand-rolled CRC. The MQTT topic-naming convention and the
@@ -87,7 +91,7 @@ protocol-verification docs — is in [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ```bash
 docker run --rm \
-  -e JKBMS2MQTT_TRANSPORT=tcp_gateway \
+  -e JKBMS2MQTT_PROTOCOL=tcp \
   -e JKBMS2MQTT_GATEWAY_HOST=192.168.1.100 \
   -e JKBMS2MQTT_GATEWAY_PORT=502 \
   -e JKBMS2MQTT_BMS_IDS=1,2,3,4,5,6 \

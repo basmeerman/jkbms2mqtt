@@ -62,6 +62,10 @@ static constexpr ByteRange DEVICE_INFO_UPTIME = {38, 4};
 // ---------------------------------------------------------------------------------------------------------------
 
 // sum8 as in crc() (cpp:448-454)
+// Age of an event at `then_ms`. `now_ms` can be slightly older: a frame may arrive between taking `now` and reading
+// the slot, and an unsigned difference would then wrap to about 1.8e19.
+inline uint64_t age_ms(uint64_t now_ms, uint64_t then_ms) { return now_ms > then_ms ? now_ms - then_ms : 0; }
+
 inline uint8_t sum8(const uint8_t *data, size_t len) {
   uint8_t s = 0;
   for (size_t i = 0; i < len; i++)

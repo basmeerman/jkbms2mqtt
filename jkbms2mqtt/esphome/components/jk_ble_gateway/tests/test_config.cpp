@@ -409,6 +409,28 @@ static void test_json_cookie_origin() {
   CHECK(!same_origin("http://x", 8, nullptr, 0, "", 0));
 }
 
+static void test_mdns_name() {
+  Config c;
+  set_defaults(c, nullptr, nullptr, 0);
+  char out[MDNS_NAME_MAX + 1];
+  mdns_name(c, "jk-ble-gateway", out, sizeof(out));
+  CHECK(strcmp(out, "jk-ble-gateway-setup") == 0);  // new board: never the shared default name
+  copy_str(c.gateway_id, sizeof(c.gateway_id), "garage-gw");
+  mdns_name(c, "jk-ble-gateway", out, sizeof(out));
+  CHECK(strcmp(out, "jk-ble-gateway-setup") == 0);
+  copy_str(c.mqtt_host, sizeof(c.mqtt_host), "broker.lan");
+  mdns_name(c, "jk-ble-gateway", out, sizeof(out));
+  CHECK(strcmp(out, "garage-gw") == 0);
+  c.mqtt_host[0] = '\0';
+  const std::string longest(80, 'a');
+  mdns_name(c, longest.c_str(), out, sizeof(out));
+  CHECK(strlen(out) == MDNS_NAME_MAX);
+
+  const char *h = "jk-ble-gateway-setup.local";
+  CHECK(host_allowed(h, strlen(h), "garage-gw", "jk-ble-gateway", "jk-ble-gateway-setup"));
+  CHECK(!host_allowed(h, strlen(h), "garage-gw", "jk-ble-gateway"));
+}
+
 static void test_host_allowed() {
   auto ok = [](const char *h) { return host_allowed(h, strlen(h), "garage-gw", "jk-ble-gateway"); };
   CHECK(ok("192.168.1.50"));
@@ -515,6 +537,7 @@ int main() {
   test_form();
   test_json_cookie_origin();
   test_host_allowed();
+  test_mdns_name();
   test_limiter();
   test_sessions();
   printf("test_config: %d checks, %d failures\n", g_checks, g_failures);

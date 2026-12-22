@@ -1,14 +1,15 @@
 # ESP BLE gateway — design proposal (owner input 2026-12-15)
 
-**Status:** proposal for owner review. Builds on [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) and
+**Status:** first proposal, kept as background. Option B (MQTT with signed messages) was chosen and the ESP forwards raw
+frames: [CONTRACT_V2.md](CONTRACT_V2.md) is what was built. Builds on [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) and
 [RESEARCH_RCVTIME_AND_BLE_PASSWORD.md](RESEARCH_RCVTIME_AND_BLE_PASSWORD.md). Where this document and
-earlier specs conflict on the items below, this document reflects the newer owner input.
+earlier decisions conflict on the items below, this document reflects the newer owner input.
 
 ## 1. Owner input (2026-12-15)
 
 | # | Input |
 |---|---|
-| O1 | The ESP needs no JK password. It sits in the same VLAN as `fancontrol.internal`. |
+| O1 | The ESP needs no JK password. |
 | O2 | The ESP serves a **read-only web page**: one table, **a column per BMS, a row per field**, all BMS values and settings, refreshed automatically when new data is read, **without scrolling** when values change. Purpose: browse the ESP and check the last-read settings. |
 | O3 | **Only the existing bridge tiers `basic` and `safety`** — no separate `critical` tier. |
 | O4 | **No broker ACLs** (too much configuration work). Security must be solved another way. |
@@ -22,7 +23,7 @@ BLE range is out of scope here; protection is: the ESP only obeys the bridge.
 
 | Option | How | Pros | Cons |
 |---|---|---|---|
-| **A (recommended): ESPHome native API with encryption key** between bridge and ESP, for **both telemetry and commands**; no MQTT on the ESP | Bridge connects as API client (`aioesphomeapi`, the library HA itself uses) with the ESP's Noise PSK (`api: encryption: key`). Telemetry = entity state stream. Commands = one user-defined API action (`set_setting(address, field, value, command_id, expected_value, expires_at)`) that validates and calls the internal `jk_bms_ble` number/switch/select | Authenticated + encrypted channel without any broker config; nobody without the key can send commands or forge telemetry; dropping the ESP's MQTT client saves RAM; standard, maintained library | New Python dependency; ESP API allows a limited number of clients; HA may *discover* the ESP via mDNS (must be ignored — without the key HA cannot connect); MQTT ingress v2 contract in SPEC/MANAGEMENT_SPEC becomes unnecessary |
+| **A (recommended): ESPHome native API with encryption key** between bridge and ESP, for **both telemetry and commands**; no MQTT on the ESP | Bridge connects as API client (`aioesphomeapi`, the library HA itself uses) with the ESP's Noise PSK (`api: encryption: key`). Telemetry = entity state stream. Commands = one user-defined API action (`set_setting(address, field, value, command_id, expected_value, expires_at)`) that validates and calls the internal `jk_bms_ble` number/switch/select | Authenticated + encrypted channel without any broker config; nobody without the key can send commands or forge telemetry; dropping the ESP's MQTT client saves RAM; standard, maintained library | New Python dependency; ESP API allows a limited number of clients; HA may *discover* the ESP via mDNS (must be ignored — without the key HA cannot connect); an MQTT ingress contract becomes unnecessary |
 | B: MQTT with **HMAC-signed messages** | Shared key in ESP `secrets.yaml` and add-on option; every command (and telemetry) carries `HMAC-SHA256`, timestamp, monotonic counter; ESP/bridge reject bad MAC, expired or replayed messages | Keeps the MQTT ingress design | Custom crypto code in a lambda/C++ (mbedtls) on both sides; key rotation by hand; still plaintext on the network |
 | C: network isolation only (VLAN) | Rely on the IoT VLAN | Zero work | Anyone on that VLAN or broker can spoof — not sufficient for writes |
 
@@ -63,8 +64,8 @@ not read-only and not a matrix. Proposal: a small custom component on `web_serve
 
 1. **RAM is the main risk.** The pinned syssi V15 example declares ~183 entities per BMS
    (83 sensors, 42 numbers, 15 switches, 15 text sensors, 11 binary sensors, 6 buttons, 6 texts,
-   2 selects) → **~1,100 entities for six packs**, on a WROOM without PSRAM that also holds six BLE
-   connections and Wi-Fi. ESPHome recommends ≤ 5 BLE slots. Mitigation: only declare entities the
+   2 selects) → **~1,100 entities for six packs**, next to six BLE
+   connections. ESPHome recommends ≤ 5 BLE slots. Mitigation: only declare entities the
    bridge or page actually uses (buttons/texts/password entities dropped), Option A (no MQTT client),
    page served from flash with a compact JSON writer. Compile output (static RAM) and on-device
    `heap_free` / `largest_free_block` decide; if six links do not fit, that is reported as a blocker

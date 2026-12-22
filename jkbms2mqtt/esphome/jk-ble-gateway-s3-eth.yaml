@@ -3,7 +3,7 @@
 # read-only web page. Setup, flashing and rollback: GATEWAY_SETUP.md.
 #
 # GENERIC FIRMWARE: this file contains no MAC, broker, password or key, and needs no secrets.yaml. Flash it once over
-# USB, then open http://jk-ble-gateway.local/ : the setup page asks for an admin password first, then for the MQTT
+# USB, then open http://jk-ble-gateway-setup.local/ : the setup page asks for an admin password first, then for the MQTT
 # broker, gateway id, the BMS MAC per bus address (from the live scan list) and generates the command key. The
 # settings are stored in NVS (namespace "jkgw") and applied at boot; later changes, key rotation, reboot, factory
 # reset and firmware updates are on http://<gateway>/admin.
@@ -12,7 +12,7 @@
 # "recommended" of that ESPHome release). The local component is in ./components/jk_ble_gateway.
 
 substitutions:
-  # Node name = default mDNS name (jk-ble-gateway.local) and default gateway id until one is set in the web app
+  # Node name = default gateway id until one is set in the web app; mDNS until then: jk-ble-gateway-setup.local
   node_name: jk-ble-gateway
   ntp_server: pool.ntp.org
 
@@ -23,7 +23,7 @@ esphome:
   min_version: 2026.11.0
   project:
     name: basmeerman.jk-ble-gateway
-    version: 1.2.1
+    version: 1.2.2
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -67,8 +67,7 @@ ethernet:
   interrupt_pin: GPIO10
   reset_pin: GPIO9
 
-# Reachable as <gateway_id>.local (the component renames the mDNS host to the configured gateway id; until then
-# jk-ble-gateway.local)
+# Reachable as <gateway_id>.local once set up, before that as <node_name>-setup.local (mdns_wrap.cpp)
 mdns:
 
 # No native ESPHome OTA (port 3232): its password would have to be stored in plaintext. Firmware updates go through

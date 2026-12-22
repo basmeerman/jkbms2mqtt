@@ -26,7 +26,7 @@ namespace esphome::jk_ble_gateway {
 
 namespace espbt = esphome::esp32_ble_tracker;
 
-static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.2.1";
+static constexpr const char *GATEWAY_FW = "jk_ble_gateway/1.2.2";
 
 class JkBleGateway;
 
@@ -294,10 +294,6 @@ class JkBleGateway : public Component, public AsyncWebHandler, public espbt::ESP
   std::atomic<bool> erase_requested_{false};
   // Factory reset by holding the BOOT button (loop)
   uint64_t reset_pressed_since_ms_{0};
-  // mDNS host name = gateway id (loop)
-  bool mdns_done_{false};
-  uint32_t mdns_tries_{0};
-  uint64_t mdns_next_ms_{0};
 
   char boot_id_[17]{};
   uint32_t seq_{0};

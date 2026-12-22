@@ -2,14 +2,12 @@
 
 Date: 2026-12-16. Compile only: nothing was flashed and no network device was contacted (dummy secrets, broker `mqtt.invalid`).
 
-Evidence labels, the same as in the WROOM report:
+Evidence labels:
 - **[M]**: measured from a compile.
 - **[S]**: pinned source or sdkconfig, with file:line.
 - **[D]**: documentation, with URL.
 - **[R]**: user report.
 - **[E]**: my estimate, with the reasoning.
-
-Companion report for the WROOM-32E: `esp_memory_budget.md`.
 
 ## 0. Setup
 
@@ -119,11 +117,11 @@ PSRAM is effectively unlimited for this workload. **Internal SRAM is the only bu
 | Item | LOW / EXP / HIGH | Basis |
 |---|---|---|
 | IDF/FreeRTOS tasks (esp_timer 3.5, event 2.3, IPC, idle ×2, timer 2, tcpip 3, mDNS 4) | 18 / 20 / 22 | sdkconfig stack sizes [S]; sum [E] |
-| **W5500 SPI Ethernet** instead of Wi-Fi: RX task stack, SPI and DMA transaction buffers, in-flight frames. The W5500 itself has 32 KB of on-chip packet buffer. | 6 / 9 / 14 | ESPHome uses `ETH_MAC_DEFAULT_CONFIG()` and `ETH_W5500_DEFAULT_CONFIG()` (`ethernet/ethernet_component_esp32.cpp:256,277`) [S]. IDF: "If using the default config ETH_MAC_DEFAULT_CONFIG then the task stack size is 4 KB" [D: https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-guides/performance/ram-usage.html]. Rest [E]. **About 30 KB less than Wi-Fi** (WROOM report row 2). |
+| **W5500 SPI Ethernet** instead of Wi-Fi: RX task stack, SPI and DMA transaction buffers, in-flight frames. The W5500 itself has 32 KB of on-chip packet buffer. | 6 / 9 / 14 | ESPHome uses `ETH_MAC_DEFAULT_CONFIG()` and `ETH_W5500_DEFAULT_CONFIG()` (`ethernet/ethernet_component_esp32.cpp:256,277`) [S]. IDF: "If using the default config ETH_MAC_DEFAULT_CONFIG then the task stack size is 4 KB" [D: https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32/api-guides/performance/ram-usage.html]. Rest [E]. **About 30 KB less than Wi-Fi**. |
 | lwIP | 3 / 6 / 12 | [E]. `TCP_SND_BUF 5760` [S] |
 | BT controller + Bluedroid, all internal (T1–T4) | 45 / 55 / 70 | `BT_CTRL_BLE_MAX_ACT=10` × 828 B = 8.3 KB (`bt/controller/esp32c3/Kconfig.in:14-22`) [S]. BTU 8 KB + BTC 3 KB stacks [S]. Bluedroid env now on heap (`DYNAMIC_ENV_MEMORY=y`) [M]. Total [E]. |
 | Same with `BT_ALLOCATION_FROM_SPIRAM_FIRST` (T5/T6) | 25 / 33 / 45 | Bluedroid heap → PSRAM; controller and task stacks stay internal. ESPHome docs say about 40 kB moves on ESP32 [D: https://esphome.io/components/esp32_ble/]. [E] |
-| Per active GATT link ×6 | 2 / 3.5 / 6 each (1 / 2 / 3.5 with SPIRAM_FIRST) | [E]; see the WROOM report §3 row 5 and syssi #622 [R] |
+| Per active GATT link ×6 | 2 / 3.5 / 6 each (1 / 2 / 3.5 with SPIRAM_FIRST) | [E]; see syssi #622 [R] |
 | BLE event payload copies > 44 B (the pool itself is in PSRAM) | 0.5 / 1 / 2 | `esp32_ble/ble_event.h:71,272` [S] |
 | `jk_bms_ble` frame buffer ×6 | 0.35 / 0.6 / 0.7 each | `jk_bms_ble.cpp:994-995` [S] |
 | Text sensor strings (84) | 0.05 / 0.07 / 0.12 each | [E] |
@@ -150,7 +148,7 @@ PSRAM is effectively unlimited for this workload. **Internal SRAM is the only bu
 - The ESPHome Ethernet docs state no BLE limitation for SPI Ethernet [D].
 - W5500 options: `clock_speed` defaults to 26.67 MHz; polling mode is possible with IDF ≥ 5.1.4. Here `interrupt_pin` GPIO10 is used [D].
 - One 2024 report of a crash loop with W5500 PoE + BLE proxy on a classic ESP32 also running audio (https://github.com/esphome/issues/issues/6217) [R]. I did not find an S3 report.
-- With Wi-Fi off, BLE has the 2.4 GHz radio to itself. On the WROOM, Wi-Fi/BLE coexistence was a stability factor (syssi #437, #414) [R]. This is a major non-RAM gain.
+- With Wi-Fi off, BLE has the 2.4 GHz radio to itself. On boards that use Wi-Fi, Wi-Fi/BLE coexistence was a stability factor (syssi #437, #414) [R]. This is a major non-RAM gain.
 
 ## 5. Summary: free internal heap per variant
 
@@ -172,9 +170,8 @@ Columns run pessimistic / expected / optimistic. The cost columns are runtime LO
 **Largest free block [E]:**
 - The main internal heap region is contiguous, from `_heap_start` (0x3FCB78A0 in T2) to 0x3FCF0000 = **231 KB**, plus a separate 32 KB bank.
 - Most runtime allocations happen at boot. The expected largest block after steady state is **~60–90 KB** for T2/T3 and ~40–70 KB for T1/T4 while the stock web page is open.
-- For comparison, the WROOM's main region was only 20–40 KB after static in V4.
 
-**Margins (same as the WROOM report) [E]:**
+**Margins [E]:**
 
 | Metric | Threshold |
 |---|---|
@@ -188,7 +185,6 @@ Columns run pessimistic / expected / optimistic. The cost columns are runtime LO
 **S-TARGET (T2: 6 BMS, all 996 fields, MQTT on, custom one-table page, W5500, PSRAM): fits, expected about 106 KiB of internal heap free.**
 - Pessimistic is 45 KiB, still ≥ 40 KB.
 - Expected largest block is about 60–90 KB. PSRAM is about 8 MB free.
-- That is about 4× the expected headroom of the WROOM's best "all fields" case (26 KB, which could not take MQTT at all).
 
 With `CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST: "y"` (T5), expected free rises to about **137 KiB** (pessimistic 85).
 
@@ -223,8 +219,8 @@ ethernet: {type: W5500, clk_pin: GPIO13, mosi_pin: GPIO11, miso_pin: GPIO12, cs_
    - Keep `SPIRAM_MALLOC_RESERVE_INTERNAL` ≥ 32–48 KB for DMA.
    - PSRAM is slower and not DMA-capable for every peripheral, so validate on hardware.
 3. **Custom streaming page instead of stock `web_server`**: −7 to −22 KB at peak [E].
-4. **MQTT command subscriptions:** the 348 command topics exist only for writable entities. Declaring numbers, switches and selects `internal: true` does not remove the MQTT objects (WROOM report, measured [M]). Only removing them from YAML (or using the API action design) cuts the ~47 KB static and ~10 KB subscriptions [M/E].
-5. **Debug, log level and mDNS:** same as the WROOM report. mDNS off saves about 6–8 KB [E].
+4. **MQTT command subscriptions:** the 348 command topics exist only for writable entities. Declaring numbers, switches and selects `internal: true` does not remove the MQTT objects (measured [M]). Only removing them from YAML (or using the API action design) cuts the ~47 KB static and ~10 KB subscriptions [M/E].
+5. **Debug, log level and mDNS:** keep them minimal. mDNS off saves about 6–8 KB [E].
 
 ## 6. Hardware measurements to confirm (when the board arrives)
 
@@ -238,14 +234,6 @@ Then:
 5. Poll `/bms.json` at 1 Hz for 10 min; open the stock page in T1 for comparison.
 6. Run OTA, an MQTT broker restart and a forced 6-link drop and reconnect.
 7. Soak for 24–72 h. Pass = the §5 margins, a flat `min_free` trend, and no resets.
-
-## Artefacts
-
-- **YAMLs:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/esp-mem/cfg-s3/{s1,s2,s3,s1b,s4,s4b,t1..t6}.yaml`. `s1b` is S1 with `max_connections: 9`: same static as S1, but it is affected by the ACL fallback.
-- **Logs:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/esp-mem/{s*,t*}.log`.
-- **Builds:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/esp-mem/cfg-s3/.esphome/build/<name>/`.
-- **Custom page component:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/esp-mem/local_components/bms_page/` (`__init__.py`, `bms_page.h`).
-- **Scripts:** `/private/tmp/claude-501/-Users-basmeerman-Downloads-jkbms2mqtt/793ed914-5c4d-4ae1-adac-f239a2b310c3/scratchpad/tools/gen_s3.py`, `budget_s3.py`, `pstorage.py`, `sizeof_probe.py`.
 
 ## Addendum 2026-12-17: generic firmware with setup/admin web app (`jk-ble-gateway-s3-eth.yaml` 1.1.0)
 

@@ -821,11 +821,26 @@ inline bool same_origin(const char *origin, size_t origin_len, const char *refer
   return true;
 }
 
+// mDNS host name: the gateway id once the gateway is set up (MQTT broker saved), else "<node name>-setup". A new
+// board must never announce the shared default name: mDNS resolves the clash by renaming the gateway already in use
+// (name -> name-2), which can then collide with a second gateway's id.
+static constexpr const char *SETUP_NAME_SUFFIX = "-setup";
+static constexpr size_t MDNS_NAME_MAX = 63;  // one DNS label
+inline void mdns_name(const Config &c, const char *node_name, char *out, size_t cap) {
+  if (c.mqtt_host[0] != '\0') {
+    snprintf(out, cap, "%s", c.gateway_id);
+  } else {
+    snprintf(out, cap, "%.*s%s", static_cast<int>(MDNS_NAME_MAX - strlen(SETUP_NAME_SUFFIX)), node_name,
+             SETUP_NAME_SUFFIX);
+  }
+}
+
 // DNS-rebinding defence for the admin app: the Host header must be an IP literal or the gateway's own name
-// (`<name>` or `<name>.local`, name = gateway id or the firmware's node name). A page on attacker.example whose DNS
+// (`<name>` or `<name>.local`, name = gateway id, the mDNS name or the firmware's node name). A page on attacker.example whose DNS
 // record is switched to the gateway's address sends Host: attacker.example and is refused - that matters most in
 // setup mode, where no password protects the first request. Other DNS names (router-assigned) are refused too.
-inline bool host_allowed(const char *host, size_t n, const char *gateway_id, const char *node_name) {
+inline bool host_allowed(const char *host, size_t n, const char *gateway_id, const char *node_name,
+                         const char *mdns_name = nullptr) {
   if (n == 0)
     return false;
   if (host[0] == '[')
@@ -887,7 +902,8 @@ inline bool host_allowed(const char *host, size_t n, const char *gateway_id, con
     }
     return false;
   };
-  return is_name(gateway_id) || (node_name != nullptr && is_name(node_name));
+  return is_name(gateway_id) || (node_name != nullptr && is_name(node_name)) ||
+         (mdns_name != nullptr && is_name(mdns_name));
 }
 
 // Login rate limit: the first FREE_FAILURES wrong passwords cost nothing extra (PBKDF2 already takes a while);
