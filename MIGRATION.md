@@ -264,7 +264,7 @@ changed too, which silently broke anything referencing it.
 > **Upgrading from 2.4.0 with your BMS devices in an area:** the controls that
 > 2.4.0 created were brand-new entities, and Home Assistant prefixes a new
 > entity's id with its device's area — for example
-> `number.technische_ruimte_tuinhuis_bms_1_cell_count_control`. The generated
+> `number.<area>_bms_1_cell_count_control`. The generated
 > dashboard references the canonical ids, so run `scripts/rename_entities.py`
 > (dry run, then `--apply`) once after upgrading. From 2.5.0 the controls are
 > never re-created, so this cannot happen again.

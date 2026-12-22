@@ -71,7 +71,7 @@ is needed for the *advanced* options.
 | Setting | Value | Why |
 |---|---|---|
 | Work mode | TCP Server | Mac connects in |
-| Local port | `502` | Standard Modbus port, kept by choice. **Same endpoint the add-on was configured for (`192.168.8.153:502`)** — the add-on must stay stopped or be re-pointed before it starts again (see §0) |
+| Local port | `502` | Standard Modbus port, kept by choice. **Same endpoint the add-on was configured for (`192.168.1.100:502`)** — the add-on must stay stopped or be re-pointed before it starts again (see §0) |
 | Conversion protocol | **NONE** | "transparent" forwarding ([M] Table 4). Modbus TCP↔RTU mode only documents request/response and its *storage* feature re-polls the serial side by itself ([M] §7.2) |
 | Baud / data / parity / stop | 115200 / 8 / N / 1 | three independent sources agree (see Prior art); the capture confirms |
 | Data packet length | 1400 | max chunk |
@@ -100,7 +100,7 @@ Electrical:
 
 ```sh
 cd jkbms2mqtt
-.venv/bin/python scripts/passive_capture.py --tcp 192.168.8.153:502 \
+.venv/bin/python scripts/passive_capture.py --tcp 192.168.1.100:502 \
     --duration 600 --note "RS485-2 of master 0, all packs on, Cerbo running"
 ```
 

@@ -1,5 +1,5 @@
 # jkbms2mqtt full register sweep
-# gateway   = 192.168.4.156:502
+# gateway   = 192.168.1.100:502
 # slave_id  = 1
 # skip_alias = False
 

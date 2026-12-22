@@ -7,8 +7,8 @@ for known regions.
 
 Usage:
 
-    /Users/basmeerman/Downloads/jkbms2mqtt/.venv/bin/python -m scripts.dump_full_sweep \
-        --gateway 192.168.4.156 --port 502 --slave-id 1 \
+    ../.venv/bin/python -m scripts.dump_full_sweep \
+        --gateway 192.168.1.100 --port 502 --slave-id 1 \
         > scripts/captures/BMS_<id>_sweep.txt 2>&1
 
 Coverage:

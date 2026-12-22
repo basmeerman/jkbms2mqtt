@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-REPO = Path("/Users/basmeerman/Downloads/jkbms2mqtt")
+REPO = Path(__file__).resolve().parents[2]
 PHINIX = Path("/tmp/jk-research/phinix")
 
 OUR_SETTINGS = REPO / "jkbms2mqtt" / "src" / "jkbms2mqtt" / "protocol" / "jk_settings.py"

@@ -26,7 +26,7 @@ De ontwikkeling begint met lokale ontvangst- en replayproeven. Pas wanneer het w
 - Het oorspronkelijke fysieke pack 1 vervult de masterrol en heeft nu busadres 0.
 - De andere packs hebben de adressen 2, 3, 4, 5 en 6.
 - De JK-master levert via CAN de accugegevens en limieten aan de Cerbo.
-- Het eerder gebruikte gatewayendpoint is `192.168.8.153:502`. Of deze gateway het native master/slaveverkeer ongevraagd en transparant doorgeeft, moet nog met een ontvangstproef worden vastgesteld.
+- Het eerder gebruikte gatewayendpoint is `192.168.1.100:502`. Of deze gateway het native master/slaveverkeer ongevraagd en transparant doorgeeft, moet nog met een ontvangstproef worden vastgesteld.
 - In de onderzochte projectdocumentatie is een JK_PB2A16S20P met hardware 15A en firmware 15.41 beschreven. Dat bewijst niet dat alle zes packs dezelfde versie hebben of dat iedere firmwarevariant hetzelfde protocol gebruikt.
 
 ### 1.2 Buiten de eerste implementatie
@@ -355,7 +355,7 @@ Instellingen uit andere projecten, zoals `bms_broadcasting`, `use_gateway` of `g
 ```yaml
 connection:
   transport: tcp_gateway
-  gateway_host: 192.168.8.153
+  gateway_host: 192.168.1.100
   gateway_port: 502
   serial_device: /dev/ttyUSB0
 

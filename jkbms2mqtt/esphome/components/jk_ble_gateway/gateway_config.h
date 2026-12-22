@@ -43,6 +43,8 @@ class JkGatewayConfig : public Component {
   const jkgw::cfg::Config &config() const { return cfg_; }
   size_t max_links() const { return default_count_; }
   Mutex &mutex() { return mutex_; }
+  // Host name announced over mDNS (cfg::mdns_name), fixed at setup()
+  const char *mdns_name() const { return mdns_name_; }
   bool loaded_from_nvs() const { return loaded_from_nvs_; }
 
   // Encodes and commits `c` to NVS; on success it becomes config(). Returns false on an NVS error.
@@ -64,6 +66,7 @@ class JkGatewayConfig : public Component {
   uint8_t default_variants_[jkgw::cfg::MAX_LINKS]{};
   size_t default_count_{0};
 
+  char mdns_name_[jkgw::cfg::MDNS_NAME_MAX + 1]{};
   jkgw::cfg::Config cfg_{};
   bool loaded_from_nvs_{false};
   const char *load_error_{nullptr};

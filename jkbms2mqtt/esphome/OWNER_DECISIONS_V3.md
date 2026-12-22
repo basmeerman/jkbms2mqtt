@@ -1,6 +1,6 @@
-# DECISIONS v3 — single selected bridge protocol, full field coverage, one six-link LOLIN D32
+# DECISIONS v3 — single selected bridge protocol, full field coverage, permanent BLE links
 
-**Date:** 2026-12-15. **Owner-approved requirements.** Applies to PR #44 / `feature/esphome-ble-ingest`. This document **supersedes any earlier references to BLE sidecars, source blending, rotating links as a selected deployment, or BLE-only diagnostic overlays** in `README.md`, `PLAN.md`, `SPEC.md`, `MANAGEMENT_SPEC.md` and `TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md`. These earlier documents remain useful for security, field mapping and benchmark details only where consistent with this decision. No code change to production settings or physical BMS is authorized by this specification.
+**Date:** 2026-12-15. **Owner-approved requirements.** Applies to PR #44 / `feature/esphome-ble-ingest`. No code change to production settings or physical BMS is authorized by this specification.
 
 ## D1 — exactly one protocol/source mode per running bridge instance
 
@@ -52,23 +52,17 @@ Display **setpoint**, **time elapsed**, and **actual charging phase** as differe
 - Serial/TCP writes continue through existing Modbus pipeline under basic/safety gates. Extend supported RS485 fields and settings only with verified read/write/register addressing and rollback.
 - BLE ESP32 is a **protocol translator**. Bridge owns `/set` authority, type/range/cross-field safety checks, per-pack serialization, operation ID, read-before-write, command/ack, read-after-write verification, audit, timeout and 'unknown outcome'. ESPHome publishes no HA commands/controls directly.
 - Dangerous operations (charger/discharger switching, MOSFET emergency, calibration, communication/CAN/RS485 protocols, BMS address, shutdown/restart/factory reset, passwords) **must not** be exposed as ordinary basic toggles. Either critical maintenance flow with independent explicit authorization and procedures or disabled entirely until tested.
-- Credential provisioning remains protected bridge→gateway, never retained or emitted as HA state; see `TRANSPORT_SECURITY_AND_BLE_TOPOLOGY.md` §3 as reference **without reintroducing sidecars**.
+- Credential provisioning remains protected bridge→gateway, never retained or emitted as HA state; see [CONTRACT_V2.md](CONTRACT_V2.md) §4.
 - BLE write changes must not interrupt CAN or native JK-master RS485 communication to Cerbo, verified with on-hardware tests. Never claim these guarantees from source code alone.
 
-## D5 — one LOLIN D32, six **permanent** BLE links: selected experiment
+## D5 — permanent BLE links
 
-**Owner selected:** attempt **all six simultaneously connected to one ESP32-WROOM-32E LOLIN D32**, not alternating between devices. The committed `jk-pb-v15-ble-six-experimental.yaml` is the candidate, using `esp32_ble.max_connections: 6`. BLE connections `0,2,3,4,5,6` must stay connected persistently and independently, with bounded backoff on *unexpected* loss. **Do not implement periodic planned disconnect/reconnect/round-robin in the target design.**
+Every pack keeps a **permanent** BLE link with bounded backoff on unexpected loss; no planned disconnects while the
+gateway has a free link. The target hardware is the Waveshare ESP32-S3-ETH.
 
-ESPHome documentation indicates `max_connections` supports **1–9 slots**, default three, and recommends no more than five due to memory/stack use; six on a no-PSRAM ESP32-WROOM is an **experimental load test** with no validated reliability guarantee. See https://esphome.io/components/esp32_ble/ and https://esphome.io/components/ble_client/ .
-
-**Validation plan:**
-1. Pin exact ESPHome + syssi component commits; compile firmware for LOLIN D32 and inspect flash/RAM; compare single and six-client build.
-2. Connect 1→3→6 BMS progressively on **same device**; verify identity, `JK02_32S` protocol, simultaneous BLE services, one independent source stream per BMS and fresh frame timing.
-3. Log `heap_free`, `minimum_free_heap`, `largest_free_block`, connection_count, per-BMS link-up, BLE reconnect count, Wi-Fi RSSI, MQTT missed events, watchdog/OOM resets, 24-hour then ≥7-day continuous run with Cerbo and master RS485 unchanged.
-4. Trigger no artificial repeated reconnection: natural loss/recovery only, bounded backoff. Show stability and *no progressive memory loss over real-world operation*, including recovery. A leak is a risk to test, not a confirmed behavior.
-5. For O12, log all six phase/timer streams with timestamps and compare transitions within seconds. If six cannot remain stable, **report blocker**, evidence and recommendations; do not silently switch to rotating topology or require extra gateway hardware without user decision.
-6. Write-load tests only after read-only persistent six-link validation; ensure setting reads/commands do not drop neighboring links or disrupt CAN/RS485.
-7. Rollback: disable BLE source, restart bridge on old serial/TCP mode with original MQTT entities and saved catalog; do not alter BMS settings.
+**Outcome (2026-12-18):** the ESP32-S3 radio keeps five streaming links stable and refuses the sixth
+([ESP_MEMORY_BUDGET_S3.md](ESP_MEMORY_BUDGET_S3.md)). A bank of six therefore uses two gateways with three packs each;
+one gateway with six packs configured rotates ([GATEWAY_SETUP.md](GATEWAY_SETUP.md) §6b).
 
 ## D6 — extra RS485 fields MUST be supported on serial and TCP, not just compared
 
@@ -97,7 +91,7 @@ ESPHome documentation indicates `max_connections` supports **1–9 slots**, defa
 
 **WP2: Expanded RS485:** implement and verify D6 list in serial/TCP decoder, relevant settings readbacks and extra live data, static info chunking, field availability and risk tier. Unit fixture tests + on-hardware V15.41 evidence.
 
-**WP3: BLE ingress:** one LOLIN D32 six persistent BLE connections, fresh-frame provenance, all BLE fields and settings, reconnection bounded, no duplicate bank counts. Firmware compile/hardware metrics.
+**WP3: BLE ingress:** persistent BLE connections on the ESP32-S3 gateway(s), fresh-frame provenance, all BLE fields and settings, reconnection bounded, no duplicate bank counts. Firmware compile/hardware metrics.
 
 **WP4: BLE management:** central safe tiered write pipeline and secure credential flow; all commands bridge-owned, no direct ESPHome HA controls, ack/readback/audit.
 
@@ -105,11 +99,11 @@ ESPHome documentation indicates `max_connections` supports **1–9 slots**, defa
 
 **WP6: Verification:** E2E automated tests, 24h/7d six-link soak, CAN/RS485 unaffected, security negative tests and rollback. PR remains draft until evidenced.
 
-**Acceptance:** one mutually exclusive bridge protocol at a time; all supported fields and permitted controls of that protocol; six permanent connections on one WROOM as test target; improved serial/TCP RS485 register coverage; stable HA entities/history; unchanged Victron native control.
+**Acceptance:** one mutually exclusive bridge protocol at a time; all supported fields and permitted controls of that protocol; a permanent connection to each of the six packs; improved serial/TCP RS485 register coverage; stable HA entities/history; unchanged Victron native control.
 
 ## Owner decisions 2026-12-17
 
-Appended; recorded on branch `ble/wp5-dashboard`. Implementation status: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) "Update 2026-12-17".
+Appended; recorded on branch `ble/wp5-dashboard`.
 
 1. **Tiers of the 16 BLE-only settings — approved as proposed.** basic: RCV time, RFV time, Re-Bulk SoC, charging float mode, display always on, smart sleep delay. safety: heating, heating start/stop temperature, disable temperature sensors, discharge precharge time, discharge UTP / UTPR, discharge OCP II / III, DRY contact alarm intermittent. Read-only (never written, command denied): communication protocols, multiplexed port mode, emergency, GPS locks.
 2. **Supported-commands bitmask stays a hard gate.** A write whose command the BMS does not list is refused; the setting shows read-only with the reason "Not supported by this BMS".

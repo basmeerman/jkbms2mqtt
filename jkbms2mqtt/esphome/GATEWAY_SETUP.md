@@ -24,12 +24,16 @@ it once over USB; everything else is set in the browser and stored in the gatewa
    (`esphome compile` alone produces `.esphome/build/jk-ble-gateway/build/firmware.factory.bin` for
    `esptool.py write_flash 0x0 firmware.factory.bin`, and `firmware.ota.bin` for later browser updates.)
 3. Plug in Ethernet (PoE or USB power). The gateway gets its address by DHCP and announces itself by mDNS as
-   `jk-ble-gateway.local` (after setup: `<gateway_id>.local`). If mDNS does not resolve on your network, use the
-   address from the router's lease list.
+   `jk-ble-gateway-setup.local` until it is set up, then as `<gateway_id>.local`. If mDNS does not resolve on your
+   network, use the address from the router's lease list.
+
+   Firmware before 1.2.2 starts as `jk-ble-gateway.local` on every board. A new board could then make a gateway
+   already in use rename itself to `jk-ble-gateway-2.local`. Use the IP addresses until every gateway runs 1.2.2, and
+   reboot a renamed gateway to give it its name back.
 
 ## 2. First boot: setup mode
 
-1. Open `http://jk-ble-gateway.local/` (or `http://<gateway-ip>/`). Without settings it redirects to `/setup`.
+1. Open `http://jk-ble-gateway-setup.local/` (or `http://<gateway-ip>/`). Without settings it redirects to `/setup`.
 2. **Step 1, set the admin password immediately** (at least 10 characters). Until it is set, anyone on the same
    network who opens the page first could set it (the "first-boot window"). The gateway stores only a salted
    PBKDF2-SHA256 hash.
@@ -60,7 +64,7 @@ a reboot. If you change the gateway id, change `bluetooth.gateway_id` in the add
 Wrong passwords are rate-limited (from the 3rd failure: 1 s, 2 s, 4 s ... up to 5 min lock). Sessions end after
 15 min without use (12 h at most) and on every reboot.
 
-The admin page only answers when opened by IP address or as `<gateway_id>.local` / `jk-ble-gateway.local` (also
+The admin page only answers when opened by IP address or as `<gateway_id>.local` / `jk-ble-gateway[-setup].local` (also
 without `.local`): other host names get "421", a defence against DNS rebinding.
 
 **Factory reset** (gateway settings only: admin password, MQTT, MACs, key; nothing on the BMS): on the admin page
@@ -138,31 +142,39 @@ is disconnected and the link that has waited longest gets the slot. With six BMS
 2.5 minutes once every 15 minutes. Each swap is one BLE connect, so one BMS beep. A parked link reports
 `disconnected`; a signed write to it is rejected (`link_not_connected`). `/diag.json` records each swap (event 18).
 
-## 6c. Two gateways: LOLIN D32 as the second one
+## 6c. Two or more gateways
 
-`jk-ble-gateway-d32.yaml` builds the same gateway for a LOLIN D32 (ESP32-WROOM-32, no PSRAM, Wi-Fi only) with up
-to **four** links; the S3 build takes one to six. Split the bank over both, e.g. 0, 2, 3 on the S3 and 4, 5, 6 on
-the D32, so neither runs more than four links and neither rotates.
+Use a second ESP32-S3-ETH when the bank has more than five packs or the packs are too far apart. Example: packs 0, 2, 3
+on `jk-ble-gateway` and packs 4, 5, 6 on `jk-ble-gateway-2`. Same firmware on every board.
 
-1. Flash over USB: `esphome run jk-ble-gateway-d32.yaml` (the D32's USB port is a CP2104 serial bridge).
-2. Wi-Fi, D32 still on USB: open https://web.esphome.io in Chrome or Edge, "Connect", pick the port, "Configure
-   Wi-Fi" (Improv serial). The credentials are kept in flash, also across reflashes.
-3. Open `http://jk-ble-gateway-2.local/` (or its IP from the router) and do the setup of section 2, with:
-   - **Gateway id**: different from the first gateway (e.g. `jk-ble-a` on the S3, `jk-ble-b` on the D32).
-   - **BMS links**: up to four rows. Give each BMS to one gateway only; take the D32's packs off the S3 (clear their
-     MAC on the S3's `/admin`, save, reboot), else both try to connect and only one gets the BMS.
-   - **Command key**: paste the S3's key (the add-on has one `bluetooth.command_key` for all gateways). The
-     fingerprints on both admin pages must match.
-4. Add-on: `bluetooth.gateway_id: "jk-ble-a; jk-ble-b"`, `bms_ids` all six. The add-on learns which gateway serves
-   which pack from the frames (DOCS.md, "More than one gateway"); each pack's *BLE gateway* diagnostic shows it.
-   Moving a pack later = change the MACs on the two gateways only.
+1. Flash the new board (section 1) and open `http://jk-ble-gateway-setup.local/` or its IP address.
+2. Do the setup of section 2, with:
+   - **Gateway id**: different from every other gateway (e.g. `jk-ble-gateway-2`). Two gateways with the same id
+     disconnect each other from the MQTT broker.
+   - **BMS links**: only this gateway's packs. Take them off the other gateway first (clear their MAC on its
+     `/admin`, save, reboot); a pack that another gateway holds is not in the scan list either.
+   - **Command key**: only if you write settings over Bluetooth. The add-on has one key for all gateways: paste the
+     existing one and compare the fingerprints.
+3. Add-on: `bluetooth.gateway_id: "jk-ble-gateway; jk-ble-gateway-2"` and all packs in `bms_ids`. The add-on learns
+   which gateway serves which pack from the frames ([DOCS.md](../DOCS.md#more-than-one-gateway)).
 
-The D32 has no run-time BOOT button: factory reset is on `/admin`, or erase the flash over USB. Not verified on
-hardware: four links next to Wi-Fi on the WROOM's internal RAM; watch `heap_internal_min` and
-`heap_internal_block` in its health (section 6) during the first days.
+Moving a pack later = change the MACs on the two gateways only; the add-on needs no change.
 
-Removing the D32 again: move its
-packs back to the S3 (MACs on `/admin`), and set `gateway_id` back to the S3's id alone.
+## 6d. Replacing a gateway
+
+Give the new board the **same gateway id**: the add-on sees a reboot, so its options, the entities and the history stay
+as they are.
+
+1. Note the old gateway's settings on its `/admin` page: gateway id, MQTT host, port and user, and the MAC per bus
+   address. The MQTT password and the command key cannot be read back; have them at hand.
+2. Flash the new board and set it up (section 2) with those settings. Type the MACs, because connected packs do not
+   advertise. Press "Save settings" but do **not** reboot; disconnect the board.
+3. Power off the old gateway. Its packs become *unavailable*.
+4. Put the new board in place and connect it. The packs connect one after the other, each with a few beeps.
+5. Check the status page: every pack *connected*, cell-info age a few seconds at most.
+
+Never run both boards at once: they share the MQTT client id and compete for the same packs. Going back = new board
+off, old board on.
 
 ## 7. Rollback
 
@@ -173,14 +185,13 @@ packs back to the S3 (MACs on `/admin`), and set `gateway_id` back to the S3's i
 - Free the BMS for the JK app: power the gateway off (or clear that link's MAC on `/admin` and reboot).
   A JK BMS accepts only one BLE central; while the gateway holds the link, the app cannot connect.
 
-## 8. Not verified on hardware yet
+## 8. What is verified on hardware
 
-See the list in the gateway PR / report: W5500 pins on the owner's board (the pin mapping itself is checked against
-the Waveshare pinout and schematic), six concurrent links on
-this S3, RSSI reporting, runtime heap figures, active scanning alongside six links, whether V15.41 firmware accepts
-writes without the settings password. Setup/admin app (compile- and host-tested only): BOOT button on GPIO0, mDNS
-rename to the gateway id, login duration (PBKDF2 10 000 iterations on the S3), httpd stack headroom while saving to
-NVS (shown as `httpd_stack_free` on `/admin`), browser upload of a ~1.1 MB image.
+Verified on two ESP32-S3-ETH boards with six JK-PB packs (HW V15A, FW V15.41): USB flash, W5500 Ethernet, browser setup,
+MQTT, reading all three frame types, RSSI, several gateways on one add-on, and up to five permanent links on one board.
+
+Not verified on hardware: writing settings (including whether FW V15.41 accepts writes without the settings password),
+the factory reset with the BOOT button, and the mDNS names of firmware 1.2.2.
 
 ## 9. Security notes
 

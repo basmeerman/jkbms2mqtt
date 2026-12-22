@@ -91,8 +91,6 @@ Not found or not verifiable:
 
 | Option | Evidence for | Evidence against | Assessment |
 |---|---|---|---|
-| **A. One LOLIN D32 (WROOM, no PSRAM), 6 persistent** | none | #4, #12, #14 fail at 2–4 on WROOM; syssi "crashes very likely" at 3; the owner's own compile-based RAM budget is tight | **Not recommended.** No precedent above 3; failures with numbers at 4 |
-| **B. One LOLIN D32, round-robin (1 link at a time)** | #17, #21 (rotation chosen *because* concurrent was unreliable); #28 (10 BMS sequential on a Pi) | Slow (6 × 60–90 s turns ≈ 6–9 min per BMS); many connects means many BMS beeps/handshakes; settings/device-info frames re-sent per connect | Works for monitoring-only, low refresh. Lowest RAM |
 | **C. ESP32 with PSRAM (WROVER / S3-R8), 6 persistent** | #4 WROVER heap 21 → 60 kB; #22 S3+PSRAM got imin ≈95 K after moving the BLE heap to PSRAM; ESPHome `esp32_ble: use_psram` (~40 kB freed per docs); #15 S3 3 BMS "working well"; #10 S3 4 BMS ran | No report of 5–6 persistent on any ESP. #13 S3 failed with 2 on Wi-Fi. #22 abandoned persistent for BMS-side reasons | Plausible, unproven. See §5 |
 | **D. Two ESP32-S3 (or two Ethernet boards), 3 BMS each** | #16 "2 x esp32 s3 working great for 6 batteries" (JK v19); #18 3-pack on Olimex Ethernet is a maintainer-merged example | Both CLAIMED only; 3 is already called "the limit" | **Best-evidenced way to get 6 persistent** |
 | **E. Pi / HA host + batmon-ha** | #25 3–4 JK fine at 60 s polling; #28 10 sequential; #27 8 links across adapters (JBD) | #23, #24, #26 onboard-BT failures after hours with 2–4 JK; needs a good USB adapter (and `bumble` on a dedicated adapter); stale-session issue | Feasible with polling + a dedicated USB adapter; persistent 6 on one adapter unproven |

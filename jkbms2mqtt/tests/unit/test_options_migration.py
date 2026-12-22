@@ -27,7 +27,7 @@ from jkbms2mqtt.options_migration import (
 # groups' defaults. (/data/options.json holds only the groups.)
 FIRST_START = {
     "transport": "tcp_gateway",
-    "gateway_host": "192.168.8.153",
+    "gateway_host": "192.168.1.100",
     "gateway_port": 502,
     "jkbms_path": "/dev/ttyUSB0",
     "bms_ids": "1,2,3,4,5,6",
@@ -50,7 +50,7 @@ class TestMigratedOptions:
     def test_flat_values_move_into_their_groups(self) -> None:
         out = migrated_options(FIRST_START)
         assert out is not None
-        assert out["connection"]["gateway_host"] == "192.168.8.153"
+        assert out["connection"]["gateway_host"] == "192.168.1.100"
         assert out["connection"]["serial_device"] == "/dev/ttyUSB0"
         assert out["bus"]["bms_ids"] == "1,2,3,4,5,6"
         assert out["mqtt"]["host"] == "core-mosquitto"
@@ -184,10 +184,10 @@ class TestMigrate:
         options = migrate("tok", supervisor)
         assert options is not None
         assert supervisor.saved == [{"options": options}]
-        assert options["connection"]["gateway_host"] == "192.168.8.153"
+        assert options["connection"]["gateway_host"] == "192.168.1.100"
         assert "moved" in caplog.text and "gateway_host" in caplog.text
         # And this start uses the user's values, not the defaults.
-        assert load_settings(options=options, env={}).gateway_host == "192.168.8.153"
+        assert load_settings(options=options, env={}).gateway_host == "192.168.1.100"
 
     def test_already_grouped_needs_nothing(self) -> None:
         supervisor = FakeSupervisor({"bus": {"bms_ids": "auto"}})

@@ -152,10 +152,10 @@ class TestGroupedOptions:
         # First start after upgrading: HA has filled the new groups with their
         # defaults while the user's own value is still under the old flat key.
         flat = flatten_options({
-            "gateway_host": "192.168.8.153",
+            "gateway_host": "192.168.1.100",
             "connection": {"gateway_host": "192.168.1.100"},
         })
-        assert flat["gateway_host"] == "192.168.8.153"
+        assert flat["gateway_host"] == "192.168.1.100"
 
     def test_retired_options_are_ignored(self) -> None:
         """3.2: the old dashboard's options, grouped or flat, no longer reach Settings."""

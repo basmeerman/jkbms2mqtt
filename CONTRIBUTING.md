@@ -9,6 +9,7 @@ The single entry point for working *on* jkbms2mqtt. Using it instead? See the
 .
 ├── README.md            # front door (users)
 ├── CONTRIBUTING.md      # this file
+├── SECURITY.md          # reporting, and what to redact from captures
 ├── MIGRATION.md         # MQTT topic naming + write-tier policy
 ├── repository.yaml      # Home Assistant add-on repository manifest
 ├── dashboards/          # Battery Bank sample output + CI entity-drift guard
@@ -22,6 +23,7 @@ The single entry point for working *on* jkbms2mqtt. Using it instead? See the
     ├── pyproject.toml   # Python package + tool config
     ├── src/jkbms2mqtt/  # source
     ├── tests/           # unit + property + integration; 100% branch coverage
+    ├── esphome/         # ESP32-S3 Bluetooth gateway firmware + its docs
     ├── scripts/         # dev/verification helpers + hardware captures
     └── docs/            # entity reference + protocol-verification docs
 ```
@@ -46,7 +48,12 @@ Quality gates (all run in CI — see `.github/workflows/ci.yml`):
 .venv/bin/mutmut run --paths-to-mutate src/jkbms2mqtt/protocol
 ```
 
+Bluetooth gateway: `esphome/components/jk_ble_gateway/tests/run_tests.sh` (C++ and
+Node host tests; no hardware). Build the firmware with ESPHome 2026.11.x, see
+[`GATEWAY_SETUP.md`](jkbms2mqtt/esphome/GATEWAY_SETUP.md).
+
 CI jobs: **lint** (ruff + mypy), **test** (pytest + 100% coverage),
+**frontend** (dashboard cards), **esp-gateway** (gateway host tests),
 **dashboards** (lint the generator, assert the committed sample is in sync, and
 the entity-drift check), and
 **docker-build** (validates the supervisor's local-build path).

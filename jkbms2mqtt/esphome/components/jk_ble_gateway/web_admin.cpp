@@ -31,10 +31,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#ifdef USE_MDNS
-#include <mdns.h>
-#endif
-
 #include <cinttypes>
 
 namespace esphome::jk_ble_gateway {
@@ -45,7 +41,6 @@ static const char *const TAG = "jk_ble_gateway.web";
 static const char *const COOKIE_NAME = "jkgw_s";
 static constexpr uint32_t REBOOT_DELAY_MS = 1500;
 static constexpr uint32_t FACTORY_RESET_HOLD_MS = 10000;
-static constexpr uint32_t MDNS_MAX_TRIES = 60;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Settings into the running gateway (setup) and main-loop services
@@ -107,25 +102,6 @@ void JkBleGateway::service_admin_(uint64_t now) {
       this->reset_pressed_since_ms_ = 0;
     }
   }
-
-#ifdef USE_MDNS
-  // The mDNS host name is the compile-time node name (mdns_esp32.cpp:44-46). Rename it to the configured gateway
-  // id once the mDNS component has started, so the gateway answers as <gateway_id>.local.
-  if (!this->mdns_done_ && now >= this->mdns_next_ms_) {
-    if (strcmp(this->gateway_id_, App.get_name().c_str()) == 0) {
-      this->mdns_done_ = true;
-    } else if (mdns_hostname_set(this->gateway_id_) == ESP_OK) {
-      mdns_instance_name_set(this->gateway_id_);
-      this->mdns_done_ = true;
-      ESP_LOGI(TAG, "mDNS host name: %s.local", this->gateway_id_);
-    } else if (++this->mdns_tries_ >= MDNS_MAX_TRIES) {
-      this->mdns_done_ = true;
-      ESP_LOGW(TAG, "mDNS host name not changed; reachable as %s.local", App.get_name().c_str());
-    } else {
-      this->mdns_next_ms_ = now + 1000;
-    }
-  }
-#endif
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -197,7 +173,8 @@ cfg::Session *JkBleGateway::session_(httpd_req_t *req) {
 bool JkBleGateway::host_ok_(httpd_req_t *req) {
   char host[96];
   const size_t n = header_value(req, "Host", host, sizeof(host));
-  return cfg::host_allowed(host, n, this->gateway_id_, App.get_name().c_str());
+  return cfg::host_allowed(host, n, this->gateway_id_, App.get_name().c_str(),
+                           this->config_->mdns_name());
 }
 
 // State-changing request: same-origin (Origin / Referer), a live session and its CSRF token

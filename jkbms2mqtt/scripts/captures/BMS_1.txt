@@ -1,5 +1,5 @@
 # jkbms2mqtt register dump — REGRESSION FIXTURE
-# gateway = 192.168.4.156:502, slave_id = 1
+# gateway = 192.168.1.100:502, slave_id = 1
 # captured 2026-06-03
 # BMS model = JK_PB2A16S20P, fw 15.41, hw 15A
 # Anchor values from the BMS app, see /docs/*.jpeg in the repo root.

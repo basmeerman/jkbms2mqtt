@@ -37,9 +37,9 @@ every byte for your firmware, or flag any newly-discovered deviations.
 From any machine that can reach the gateway:
 
 ```bash
-cd /Users/basmeerman/Downloads/jkbms2mqtt/jkbms2mqtt
+cd <repository>/jkbms2mqtt
 
-/Users/basmeerman/Downloads/jkbms2mqtt/.venv/bin/python \
+../.venv/bin/python \
     -m scripts.dump_full_sweep \
     --gateway <gateway-ip> \
     --port 502 \

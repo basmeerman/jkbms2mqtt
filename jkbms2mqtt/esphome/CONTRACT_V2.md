@@ -104,7 +104,7 @@ Setup / admin app (`/setup` = `/admin`, one page; `components/jk_ble_gateway/web
 | `POST /api/reboot`, `/api/factory-reset` | session + CSRF | reboot; erase the gateway settings (NVS namespace `jkgw`) -> setup mode |
 | `POST /api/ota` | session + CSRF | `firmware.ota.bin` as `application/octet-stream` -> inactive OTA slot, verified, reboot |
 
-Every admin request must carry a `Host` that is an IP literal or `<gateway_id|node name>[.local]` (DNS-rebinding
+Every admin request must carry a `Host` that is an IP literal or `<gateway_id|node name|node name-setup>[.local]` (DNS-rebinding
 defence; otherwise 421). POSTs must be same-origin (`Origin`, else `Referer`) and send `X-CSRF-Token`. Wrong
 passwords are rate-limited (after 3 failures 1 s, 2 s, 4 s ... up to 5 min). The web app never writes BMS settings:
 BMS writes stay bridge-only via signed MQTT commands (§4).
@@ -115,7 +115,7 @@ One generic firmware (`jk-ble-gateway-s3-eth.yaml`), no secrets in YAML. Everyth
 in NVS (namespace `jkgw`, key `cfg`, record `JKGC` v1 with CRC-32, `config_core.h`), applied at boot:
 
 - MQTT broker host, port, username, password; `gateway_id` (MQTT topic level, MQTT client id, mDNS host name
-  `<gateway_id>.local`; `[a-z0-9-]`, 1-32 chars).
+  `<gateway_id>.local`, or `<node name>-setup.local` until a broker is set; `[a-z0-9-]`, 1-32 chars).
 - Links: up to the compiled number of `ble_client`s (6), each a JK bus address 0-15 (default 0, 2, 3, 4, 5, 6),
   a MAC (empty = link off) and the cell layout (`auto`/`24S`/`32S`).
 - `frame_interval_s` (cell-info rate limit, §3).

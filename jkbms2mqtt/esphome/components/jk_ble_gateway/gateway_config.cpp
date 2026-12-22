@@ -1,8 +1,10 @@
 #include "gateway_config.h"
 #include "diag.h"
+#include "mdns_wrap.h"
 
 #ifdef USE_ESP32
 
+#include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
 #include <nvs.h>
@@ -91,6 +93,9 @@ void JkGatewayConfig::apply_mqtt_() {
 void JkGatewayConfig::setup() {
   diag::boot();  // first component to run (priority BUS): record the previous boot before anything else
   this->load_();
+  // Before the mdns component starts (AFTER_CONNECTION), so no other name is ever announced
+  jkgw::cfg::mdns_name(this->cfg_, App.get_name().c_str(), this->mdns_name_, sizeof(this->mdns_name_));
+  set_mdns_name(this->mdns_name_);
   this->apply_mqtt_();
 }
 

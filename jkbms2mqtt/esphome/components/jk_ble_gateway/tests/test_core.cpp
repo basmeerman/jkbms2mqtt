@@ -439,7 +439,14 @@ static void test_backoff() {
   CHECK(j >= 5000 && j <= 6250);
 }
 
+static void test_age() {
+  CHECK(jkgw::age_ms(1000, 400) == 600);
+  CHECK(jkgw::age_ms(1000, 1000) == 0);
+  CHECK(jkgw::age_ms(1000, 1004) == 0);  // frame newer than `now`: 0, not 2^64 - 4
+}
+
 int main() {
+  test_age();
   test_sum8_and_request();
   test_ack();
   test_assembler();
