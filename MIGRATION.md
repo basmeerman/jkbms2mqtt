@@ -4,6 +4,36 @@ This document describes the MQTT topic naming convention used by `jkbms2mqtt`
 and the write-tier safety policy. It is also the reference for anyone porting
 dashboards or automations from another JK-BMS-to-MQTT solution.
 
+## 3.4.0 → 3.4.1
+
+Bluetooth only. A JK BMS beeps for every command it receives. Gateway firmware
+1.2.1 therefore reads the settings once an hour (and on connect and after a
+write) and repeats the cached frames in between; add-on 3.4.1 accepts those.
+Update the add-on first, then the gateways. Gateway firmware 1.2.2 (unique mDNS
+names) needs no add-on change.
+
+## 3.3 → 3.4
+
+Dashboard only. With `protocol: bluetooth` the pack card and the Bank rows show
+the charge status and the RCV / RFV timers; the separate Charging section is
+gone. Refresh the dashboard once after the update.
+
+## 3.3.0 → 3.3.1
+
+New entities no longer get the device's area in front of their entity id.
+Entity ids that Home Assistant already registered do not change; ids that 3.3.0
+registered with the area need one run of `scripts/rename_entities.py`
+(see [Entity ids](#entity-ids)) or a rename by hand.
+
+## 3.2 → 3.3
+
+- **`connection.transport` is now `connection.protocol`**: `tcp_gateway` → `tcp`,
+  `usb_serial` → `serial`. Migrated automatically on the first start; the
+  standalone variable `JKBMS2MQTT_TRANSPORT` is still accepted.
+- **New protocol `bluetooth`**, through ESP32-S3 gateways — see the
+  [manual](jkbms2mqtt/DOCS.md#bluetooth-esp32-gateway). MQTT topics, entity ids
+  and pack history stay the same when you switch protocol.
+
 ## 3.2.0 → 3.2.1
 
 Bug fix only; nothing to do. In the Home Assistant iPhone app the Battery
@@ -172,18 +202,22 @@ bridge itself; the new dashboard has a one-time step.
 ## MQTT topic naming convention
 
 Every published topic is anchored at `<bms_name>/<suffix>`. `<bms_name>` is
-`<bms_name_prefix>_<slave_id>` — the prefix defaults to `BMS` and the
-`slave_id` is the Modbus address (DIP-switch setting) of the BMS. So with
-`bms_ids: [1, 2, 3, 4, 5, 6]` and the default prefix you get topics under
+`<bms_name_prefix>_<address>` — the prefix defaults to `BMS` and the
+`address` is the bus address (DIP-switch setting) of the BMS. So with
+`bms_ids: 1,2,3,4,5,6` and the default prefix you get topics under
 `BMS_1/…`, `BMS_2/…`, … `BMS_6/…`. The HA device id for the same BMS is
-`BMS_<slave_id>_device`. A JK master heard in passive listening is address 0:
+`BMS_<address>_device`. A JK master (passive listening, Bluetooth) is address 0:
 `BMS_0/…`.
 
 Bridge-level topics (retained): `jkbms2mqtt/availability` (bridge LWT),
 `jkbms2mqtt/basic_writes` and `jkbms2mqtt/safety_writes` (write tiers),
-`jkbms2mqtt/mode` (`active_polling` / `passive_listening`). Per pack,
+`jkbms2mqtt/mode` (`active_polling` / `passive_listening` / `bluetooth`). Per pack,
 `<bms_name>/availability` (`online` / `offline`) is an availability topic of
 every entity of that pack except `Last_seen` — since 2.6.0.
+
+The full list of entities and topics is in the
+[entity reference](jkbms2mqtt/docs/ENTITIES.md); Bluetooth adds its own topics
+([BLE field matrix](jkbms2mqtt/esphome/BLE_FIELD_MATRIX.md)).
 
 Topic suffixes follow the convention widely used in other JK-BMS Home
 Assistant integrations.
@@ -221,7 +255,7 @@ Assistant integrations.
 | `sw` | Software / firmware version |
 | `serialnb` | Serial number |
 
-### Writable settings (only when their tier toggle is on)
+### Writable settings
 
 Each writable parameter publishes:
 
@@ -229,14 +263,16 @@ Each writable parameter publishes:
 - Command topic: `<bms_name>/control/<param>/set`
 
 The discovery payload carries the appropriate `min` / `max` / `step` bounds.
-Writable entities are only registered in HA Discovery when the corresponding
-tier toggle (`enable_basic_writes` / `enable_safety_writes`) is `true`.
+The controls are always registered in HA Discovery; they are available only while
+their tier (`enable_basic_writes` / `enable_safety_writes`) is on, and a command
+for a tier that is off is rejected.
 
 ## Entity ids
 
-The bridge does not choose entity ids. Every MQTT entity carries
-`has_entity_name`, so Home Assistant builds the id by slugifying the device
-name and the entity's name:
+Entity ids follow Home Assistant's own rule: the slug of the device name plus the
+entity's name. Every MQTT entity carries `has_entity_name`. Since 3.3.1 the bridge
+also sends that same id as `default_entity_id`, because Home Assistant otherwise
+puts the device's area in front of the id of a new entity:
 
 | Device | Entity name | Entity id |
 |---|---|---|
@@ -247,9 +283,8 @@ name and the entity's name:
 | `jkbms2mqtt` | Safety writes | `binary_sensor.jkbms2mqtt_safety_writes` |
 | `BMS_1` | Cell 1 resistance | `sensor.bms_1_cell_1_resistance` |
 
-This is Home Assistant's [documented convention](https://developers.home-assistant.io/docs/core/entity/#entity-naming);
-HA core warns that "in most cases, entities should not set entity_id". Builds
-before 2.2.0 did override it — first with `object_id` (removed by HA in 2026.4)
+This is Home Assistant's [documented convention](https://developers.home-assistant.io/docs/core/entity/#entity-naming).
+Builds before 2.2.0 used ids of their own — first with `object_id` (removed by HA in 2026.4)
 and then with `default_entity_id` — so older installs carry different ids.
 
 Since 2.4.0 a setting is two entities: the read-only twin above and a
@@ -311,6 +346,8 @@ publishes a JSON message on `<bms_name>/error`:
 ```
 
 ## Behavioural guarantees
+
+For RS485 (`serial` / `tcp`) with active polling:
 
 - **Standard Modbus framing.** Wire-level framing, CRC, and transaction
   serialisation are handled by `pymodbus`. The reply length is mathematically

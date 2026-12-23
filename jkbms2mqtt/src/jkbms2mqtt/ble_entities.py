@@ -49,7 +49,7 @@ from jkbms2mqtt.protocol.jk_ble import (
 )
 
 # One gateway: these topics and ids. With more, each gateway's own
-# (``gateway_status_topic`` …, keyed by its node name).
+# (``gateway_status_topic`` …, keyed by its gateway id).
 GATEWAY_STATUS_TOPIC: Final = "jkbms2mqtt/ble_gateway/status"
 GATEWAY_HEALTH_TOPIC: Final = "jkbms2mqtt/ble_gateway/health"
 GATEWAY_DEVICE_PREFIX: Final = "jkbms2mqtt_bridge_ble_gateway"
@@ -147,7 +147,7 @@ UNSUPPORTED_KEY: Final = "unsupported_settings"
 NOT_SUPPORTED_REASON: Final = "Not supported by this BMS"
 LAYOUT_READ_ONLY_REASON: Final = "Read-only: writes are not supported for the JK02_24S frame layout"
 
-# The gateway that serves the pack now (its node name).
+# The gateway that serves the pack now (its gateway id).
 GATEWAY_KEY: Final = "ble_gateway"
 
 _LINK_ENTITIES: Final = (
@@ -253,7 +253,7 @@ def gateway_discovery_messages(
     """The gateway's status and health, as diagnostics of the bridge device.
 
     ``gateway_id`` ``None``: the one gateway, with the ids of a single-gateway
-    setup. Otherwise ids, names and topics carry the node name, one set per gateway.
+    setup. Otherwise ids, names and topics carry the gateway id, one set per gateway.
     """
     out: list[DiscoveryMessage] = []
     prefix, label = GATEWAY_DEVICE_PREFIX, "BLE gateway"

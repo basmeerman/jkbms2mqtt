@@ -188,10 +188,11 @@ off, old board on.
 ## 8. What is verified on hardware
 
 Verified on two ESP32-S3-ETH boards with six JK-PB packs (HW V15A, FW V15.41): USB flash, W5500 Ethernet, browser setup,
-MQTT, reading all three frame types, RSSI, several gateways on one add-on, and up to five permanent links on one board.
+MQTT, reading all three frame types, RSSI, several gateways on one add-on, up to five permanent links on one board, and
+the mDNS names `<gateway_id>.local` of two configured gateways (firmware 1.2.2).
 
 Not verified on hardware: writing settings (including whether FW V15.41 accepts writes without the settings password),
-the factory reset with the BOOT button, and the mDNS names of firmware 1.2.2.
+the factory reset with the BOOT button, and the mDNS name `jk-ble-gateway-setup.local` of a new board (firmware 1.2.2).
 
 ## 9. Security notes
 

@@ -525,7 +525,9 @@ print("  increment, addressing the register `block_base + spec_byte` — which i
 print("  *not* the same Modbus register that the spec byte-offset interpretation")
 print("  yields. Matrix shows: `addr=0xNNNN`, spec byte = `(addr − base) × 2`.\n")
 print("If the two interpretations were equivalent the matrix would show the same")
-print("spec byte in both rows. Where they differ, that is a real disagreement.\n")
+print("spec byte in both rows. Where they differ, the wire address of a write is the")
+print("second one: the firmware addresses a block by byte (`block_base + spec_byte`).")
+print("See [`specifications/README.md`](specifications/README.md#how-to-read-the-spec-tables).\n")
 
 rows = []
 for (base, byte, typ, length, rw, name, unit, ver) in V11_FIELDS:

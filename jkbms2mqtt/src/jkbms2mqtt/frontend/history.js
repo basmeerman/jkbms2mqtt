@@ -1,5 +1,5 @@
-// <bbc-history-card>: the pack detail history section (spec §6 "Historie met
-// Victron als functionele referentie", HIST-01/HIST-02).
+// <bbc-history-card>: the pack detail history section (spec §6 "History with
+// Victron as functional reference", HIST-01/HIST-02).
 //
 // One small selector `6 hours / 24 hours / 7 days` (default 24 hours) drives
 // every graph of the section, so Current and Voltage always share the same

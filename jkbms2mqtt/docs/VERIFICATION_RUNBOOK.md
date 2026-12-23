@@ -2,7 +2,7 @@
 
 A one-shot test cycle to verify every spec'd register on real hardware,
 cross-checked against the JK app's BLE-reported settings. Designed to be
-runnable in ~15 minutes from your side and produce a definitive
+runnable in ~15 minutes and produce a definitive
 implementation-vs-firmware comparison.
 
 ## What it produces
@@ -17,8 +17,8 @@ Two artifacts that together pin down what each spec'd register holds on
    (`scripts/captures/BLE_export_template.md`) filled in with the values
    the JK app shows for the same BMS.
 
-I'll diff the two and either commit a regression-fixture test that locks
-every byte for your firmware, or flag any newly-discovered deviations.
+Comparing the two gives either a regression-fixture test that locks every byte for
+that firmware, or a list of newly discovered deviations.
 
 ## Pre-flight
 
@@ -26,8 +26,8 @@ every byte for your firmware, or flag any newly-discovered deviations.
       simultaneously cause RTU frame collisions and the sweep will read
       garbage.
 - [ ] Confirm the gateway IP, port, and the BMS slave ID you want to dump.
-      Pick **one** BMS for the first pass; we can repeat for the rest if
-      this one passes clean.
+      Pick **one** BMS for the first pass; repeat for the rest if this one
+      passes clean.
 - [ ] Open the JK app over BLE on the same BMS. Don't switch BMS between
       capturing the gateway dump and the BLE export — they must reflect
       the same firmware state.
@@ -49,8 +49,7 @@ cd <repository>/jkbms2mqtt
 
 Replace `<gateway-ip>` and `<bms-id>`. The output file should be ~250 lines
 of hex dump + ~80 lines of decoded interpretation. If the file looks much
-shorter than that, something failed — paste it back anyway and I'll
-diagnose.
+shorter than that, something failed; the errors in it show what.
 
 To skip the empirical alias probes (cleaner output, no Modbus errors):
 
@@ -58,7 +57,7 @@ To skip the empirical alias probes (cleaner output, no Modbus errors):
 … -m scripts.dump_full_sweep --skip-alias …
 ```
 
-I recommend running **with** alias probes the first time — the errors
+Run **with** alias probes the first time — the errors
 themselves carry information about which addresses your firmware exposes.
 
 ## Step 2 — BLE export (~5–10 min)
@@ -80,14 +79,15 @@ themselves carry information about which addresses your firmware exposes.
 
    Leave a row blank if the app doesn't show that field. Don't make values up.
 
-5. Save and send the file back along with the sweep dump.
+5. Save it next to the sweep dump. Before sharing either file, remove passwords and
+   serial numbers ([captures/README.md](../scripts/captures/README.md)).
 
 ## Step 3 — restart the add-on
 
 After capturing both files, restart the add-on. The sweep is read-only and
 makes no changes to the BMS, so nothing to revert.
 
-## What I'll do with the data
+## Processing the data
 
 1. **Per-field cross-check.** Every spec'd register gets one of:
    - **VERIFIED** — decoder value matches BLE app value within rounding.

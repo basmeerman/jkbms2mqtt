@@ -1,4 +1,4 @@
-// Capacity history period (spec §5 "Historische capaciteitsontwikkeling",
+// Capacity history period (spec §5 "Historical capacity development",
 // CAP-11): one shared selection 30 days / 90 days / 1 year / Lifetime,
 // default Lifetime. Every capacity card on the page follows it through a tiny
 // event bus on `window` (CustomEvent `bbc-capacity-period`); the choice is

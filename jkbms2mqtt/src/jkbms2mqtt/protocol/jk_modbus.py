@@ -6,7 +6,7 @@ frozen dataclass. No I/O, no logging, no side effects — exhaustive unit
 + property + mutation testing targets this module.
 
 Register base addresses (from the BMS RS485 Modbus V1.0 / V1.1 spec, mirrored
-in ``docs/protocol/``):
+in ``docs/specifications/``):
 
 - ``0x1000`` writable settings (function 0x03 reads, function 0x10 writes).
 - ``0x1200`` real-time block (read-only): cells, V/I/P, SoC, temperatures,
@@ -59,14 +59,14 @@ _OFF_SOH_PRECHARGE: Final = 0x5C     # u8 SoH | u8 precharge
 _OFF_RUNTIME: Final = 0x5E           # uint32, seconds
 _OFF_CHARGE_DISCHARGE: Final = 0x60  # u8 charge_enabled | u8 discharge_enabled
 # Heating fields, per spec V1.1:
-#   byte 0xD0..0xD1 = UINT16 — low byte is temp-sensor-absent bitmap,
-#                              high byte is Heating status (1=on, 0=off)
+#   byte 0xD0..0xD1 = UINT16 — low byte is Heating status (non-zero = on),
+#                              high byte is the temp-sensor-absent bitmap
 #   byte 0xE6      = INT16  — HeatCurrent (mA)
-_OFF_TEMP_SENSOR_HEATING: Final = 0x68   # low: TempSensorAbsent bits; high: Heating
+_OFF_TEMP_SENSOR_HEATING: Final = 0x68   # low: Heating; high: TempSensorAbsent bits
 _OFF_HEATING_CURRENT: Final = 0x73       # int16, mA
 # Probes 3/4/5: spec V1.1 places these at byte 0xF8/0xFA/0xFC → regs
 # 0x127C/0x127D/0x127E (offsets 0x7C/0x7D/0x7E in the buffer). On PB2A16S20P
-# firmware (the user's hardware), those locations read zero and the actual
+# firmware 15.41, those locations read zero and the actual
 # values appear at regs 0x12F4..0x12F6 in the block-C window — a documented
 # firmware deviation, see specifications/README.md.
 _OFF_PROBE_3_TEMP: Final = 0xF4      # SPEC-DEVIATION — spec says 0x7C

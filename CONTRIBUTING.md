@@ -10,8 +10,9 @@ The single entry point for working *on* jkbms2mqtt. Using it instead? See the
 ├── README.md            # front door (users)
 ├── CONTRIBUTING.md      # this file
 ├── SECURITY.md          # reporting, and what to redact from captures
-├── MIGRATION.md         # MQTT topic naming + write-tier policy
+├── MIGRATION.md         # per-version upgrade notes, topic naming, write tiers
 ├── repository.yaml      # Home Assistant add-on repository manifest
+├── docs/bbc/            # Battery Bank dashboard: spec, plan, contracts, screenshots
 ├── dashboards/          # Battery Bank sample output + CI entity-drift guard
 └── jkbms2mqtt/          # the add-on + the Python package
     ├── config.yaml      # add-on options schema (HA Supervisor)
@@ -39,13 +40,13 @@ python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-Quality gates (all run in CI — see `.github/workflows/ci.yml`):
+Quality gates (see `.github/workflows/`):
 
 ```bash
 .venv/bin/pytest --cov --cov-branch --cov-fail-under=100   # 100% branch coverage
 .venv/bin/ruff check src tests scripts
 .venv/bin/mypy src
-.venv/bin/mutmut run --paths-to-mutate src/jkbms2mqtt/protocol
+.venv/bin/mutmut run        # nightly in CI (mutate.yml), not per PR
 ```
 
 Bluetooth gateway: `esphome/components/jk_ble_gateway/tests/run_tests.sh` (C++ and
@@ -71,7 +72,8 @@ lives in the package (`src/jkbms2mqtt/dashboard_bbc.py`, entity ids from
 (`dashboard_sync.py`), and `dashboards/generate.py` writes the committed sample.
 
 - [`dashboards/README.md`](dashboards/README.md) — sample, CI guard, entity ids.
-- [`docs/bbc/`](docs/bbc/) — spec, plan and contracts of record.
+- [`docs/bbc/`](docs/bbc/) — design record. `CONTRACTS.md` is current; the spec and
+  plan are historical.
 - `dashboards/check_entities.py` — reconciles the dashboard's entity references
   against the bridge's entity table, per pack page, so any
   added/removed/renamed entity fails the build.
@@ -96,6 +98,13 @@ Every register offset and encoding is grounded in primary sources and audited:
   other implementations, by register address.
 - [`jkbms2mqtt/docs/VERIFICATION_RUNBOOK.md`](jkbms2mqtt/docs/VERIFICATION_RUNBOOK.md)
   — the full-block sweep + BLE cross-check procedure.
+- [`jkbms2mqtt/docs/HW_TESTBENCH.md`](jkbms2mqtt/docs/HW_TESTBENCH.md) — write
+  test on a real pack.
+- [`jkbms2mqtt/docs/PASSIVE_CAPTURE.md`](jkbms2mqtt/docs/PASSIVE_CAPTURE.md) and
+  [`PASSIVE_LISTENING_DESIGN.md`](jkbms2mqtt/docs/PASSIVE_LISTENING_DESIGN.md) —
+  recording a JK master bus; design of passive listening.
+- [`jkbms2mqtt/esphome/BLE_FIELD_MATRIX.md`](jkbms2mqtt/esphome/BLE_FIELD_MATRIX.md)
+  — every BLE field and its source (generated).
 - `jkbms2mqtt/scripts/` — `dump_registers.py`, `dump_full_sweep.py`,
   `build_field_matrix.py`, and the real-hardware captures under
   `scripts/captures/` used as test fixtures.

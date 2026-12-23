@@ -81,9 +81,10 @@ configuration:
         name: Gateway id
         description: >-
           The gateway id set on the ESP32 gateway's setup page (its MQTT topics use
-          it). More gateways: their ids separated by ';', e.g. "jk-ble-a; jk-ble-b";
+          it). More gateways: their ids separated by ';', e.g.
+          "jk-ble-gateway; jk-ble-gateway-2";
           which packs each serves is learnt from the gateways themselves. To pin
-          it: "jk-ble-a: 0,2,3; jk-ble-b: 4,5,6".
+          it: "jk-ble-gateway: 0,2,3; jk-ble-gateway-2: 4,5,6".
       command_key:
         name: Command key
         description: >-

@@ -1,4 +1,4 @@
-"""Measured DC usage per pack: trapezoid integration of V·I and I (spec §10 "Gemeten gebruik").
+"""Measured DC usage per pack: trapezoid integration of V·I and I (spec §10 "Measured usage").
 
 Pure module: no I/O, no clock. Contract C7 in ``docs/bbc/CONTRACTS.md``.
 

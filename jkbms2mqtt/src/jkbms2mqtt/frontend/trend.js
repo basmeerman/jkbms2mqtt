@@ -1,4 +1,4 @@
-// Capacity trend (spec §5 "Historische capaciteitsontwikkeling", §6
+// Capacity trend (spec §5 "Historical capacity development", §6
 // "Capaciteitsdetails"): a small inline SVG drawn here, no chart library.
 // - real result points at their real dates, nothing interpolated per day;
 // - a nominal reference line (per configuration segment when known);

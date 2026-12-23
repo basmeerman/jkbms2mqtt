@@ -6,7 +6,7 @@ Per pack ``jkbms2mqtt:<pack_id>_charged_energy`` / ``_discharged_energy`` (kWh) 
 ``has_sum``: its ``sum`` is the cumulative recorded usage at the *end* of the hour that
 starts at ``start``, and ``state`` repeats it. The card reads them with
 ``recorder/statistics_during_period`` (``types: ["change"]``). They survive Recorder
-purges, uninstalls of this add-on and the loss of ``/data`` (PLAN §8 "Alles weg").
+purges, uninstalls of this add-on and the loss of ``/data`` (PLAN §8 "Everything lost").
 
 Derivation. Home Assistant long-term statistics are hourly; the store keeps UTC
 minutes (``minute_agg``) for 48 h and local days forever. Hours are therefore derived

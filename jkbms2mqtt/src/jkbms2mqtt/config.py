@@ -79,7 +79,7 @@ class Topology(str, Enum):
 # Values renamed in 2.6.0, still accepted so an unmigrated install starts.
 LEGACY_TOPOLOGY = {"master_poll": Topology.ACTIVE_POLLING.value}
 
-# ESPHome node name of the BLE gateway: one MQTT topic level, no wildcards.
+# Gateway id set on the BLE gateway's setup page: one MQTT topic level, no wildcards.
 GATEWAY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 # The HMAC key shared with the ESP (CONTRACT_V2 §4): 32 random bytes as hex.
 COMMAND_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -101,13 +101,13 @@ class LogLevel(str, Enum):
 def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
     """The BLE gateways of ``bluetooth.gateway_id`` and the packs each one may serve.
 
-    - **Node names**, separated by ``;`` (``jk-ble`` or ``jk-ble-a; jk-ble-b``):
+    - **Gateway ids**, separated by ``;`` (``jk-ble-gateway; jk-ble-gateway-2``):
       every gateway may serve every pack of ``bms_ids``. Which one does is set
       on the gateways themselves (the MAC per bus address on their setup page)
       and learnt by the bridge from the frames (``ble_source``), so the add-on
       needs no change when a pack moves to another gateway.
-    - **Fixed**: ``<node>: <addresses>`` per gateway, e.g.
-      ``jk-ble-a: 0,2,3; jk-ble-b: 4,5,6``. Every pack of ``bms_ids`` on exactly
+    - **Fixed**: ``<gateway id>: <addresses>`` per gateway, e.g.
+      ``jk-ble-gateway: 0,2,3; jk-ble-gateway-2: 4,5,6``. Every pack of ``bms_ids`` on exactly
       one gateway; frames of a pack from any other gateway are refused.
 
     Either way a pack is fed by one gateway at a time, never two. The two forms
@@ -121,7 +121,7 @@ def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
         name, sep, rest = (s.strip() for s in entry.partition(":"))
         if not GATEWAY_ID_RE.fullmatch(name):
             raise ValueError(
-                "bluetooth.gateway_id: each gateway is its ESPHome node name (letters, "
+                "bluetooth.gateway_id: each gateway needs a gateway id (letters, "
                 f"digits, '-' and '_'), got {name!r}"
             )
         if any(name == n for n, _ in parsed):
@@ -132,9 +132,9 @@ def parse_gateways(text: str, bms_ids: list[int]) -> dict[str, tuple[int, ...]]:
         return {name: tuple(sorted(bms_ids)) for name, _ in parsed}
     if not all(fixed):
         raise ValueError(
-            "bluetooth.gateway_id: either only node names (the gateways' own link settings "
+            "bluetooth.gateway_id: either only gateway ids (the gateways' own link settings "
             "decide which packs each serves) or every gateway with its packs, "
-            "e.g. jk-ble-a: 0,2,3; jk-ble-b: 4,5,6"
+            "e.g. jk-ble-gateway: 0,2,3; jk-ble-gateway-2: 4,5,6"
         )
     gateways: dict[str, tuple[int, ...]] = {}
     owner: dict[int, str] = {}
@@ -181,7 +181,7 @@ class Settings(BaseModel):
     topology: Topology = Topology.ACTIVE_POLLING
     poll_interval_s: Annotated[float, Field(ge=1.0, le=60.0)] = 5.0
 
-    # Bluetooth (CONTRACT_V2): the gateway's ESPHome node name, the HMAC key for
+    # Bluetooth (CONTRACT_V2): the gateway id, the HMAC key for
     # signed write commands (empty: no write is ever sent) and the age at which
     # a BLE frame counts as stale (measured from the ESP's own frame time).
     ble_gateway_id: str = ""
@@ -276,7 +276,7 @@ class Settings(BaseModel):
 
     @property
     def ble_gateways(self) -> dict[str, tuple[int, ...]]:
-        """Gateway node name -> the packs it may serve (``parse_gateways``); empty
+        """Gateway id -> the packs it may serve (``parse_gateways``); empty
         unless bluetooth. Parsed on every call: callers keep the result."""
         return parse_gateways(self.ble_gateway_id, self.bms_ids) if self.bluetooth else {}
 
@@ -345,9 +345,9 @@ class Settings(BaseModel):
         if self.bluetooth:
             if not self.ble_gateway_id.strip():
                 raise ValueError(
-                    "protocol=bluetooth requires bluetooth.gateway_id: the ESPHome node name "
+                    "protocol=bluetooth requires bluetooth.gateway_id: the gateway's id "
                     "(letters, digits, '-' and '_'), or for more gateways "
-                    "<node>:<addresses> separated by ';'"
+                    "<gateway id>:<addresses> separated by ';'"
                 )
             if not self.bms_ids:
                 raise ValueError(

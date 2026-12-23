@@ -38,12 +38,12 @@ class TestParseGateways:
         assert parse_gateways(f" {A}:0 , 2,3 ;{B}:4,5,6; ", IDS) == {A: (0, 2, 3), B: (4, 5, 6)}
 
     @pytest.mark.parametrize(("text", "reason"), [
-        ("", "node name"),
-        ("gw/+", "node name"),
-        (";", "node name"),
+        ("", "gateway id"),
+        ("gw/+", "gateway id"),
+        (";", "gateway id"),
         (f"{A}: 0,2,3; {A}: 4,5,6", "listed twice"),
-        (f"{A}; {B}: 4,5,6", "either only node names"),
-        (f"{A}: 0,2,3; {B}", "either only node names"),
+        (f"{A}; {B}: 4,5,6", "either only gateway ids"),
+        (f"{A}: 0,2,3; {B}", "either only gateway ids"),
         (f"{A}: 0,2,x; {B}: 4,5,6", "comma-separated bus addresses"),
         (f"{A}: ; {B}: 4,5,6", "comma-separated bus addresses"),
         (f"{A}: 0,2,3,4; {B}: 4,5,6", "pack 4 is listed on jk-ble-a and jk-ble-b"),
@@ -187,7 +187,7 @@ async def test_a_write_goes_to_the_packs_gateway() -> None:
     assert topic == "jkbms2mqtt/ble/v2/jk-gw/2/command"
 
 
-# -- learnt: node names only; the gateways' own link settings decide -------------------
+# -- learnt: gateway ids only; the gateways' own link settings decide -------------------
 
 LEARNT = f"{A}; {B}"
 LINK = b'{"state":"%s","rssi":-70,"mac_suffix":"AB:CD","since_ms":1,"reconnects":0}'

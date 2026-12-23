@@ -25,51 +25,53 @@ from four primary sources:
   yields. Matrix shows: `addr=0xNNNN`, spec byte = `(addr − base) × 2`.
 
 If the two interpretations were equivalent the matrix would show the same
-spec byte in both rows. Where they differ, that is a real disagreement.
+spec byte in both rows. Where they differ, the wire address of a write is the
+second one: the firmware addresses a block by byte (`block_base + spec_byte`).
+See [`specifications/README.md`](specifications/README.md#how-to-read-the-spec-tables).
 
 
 ## Settings block `0x1000` (RW)
 
 | Field | Type | Unit | V1.0 byte | V1.1 byte | This repo (byte / reg) | Phinix-org (byte / reg / @file:line) |
 |---|---|---|---|---|---|---|
-| `VolSmartSleep` | UINT32 | mV | `0x0000` | `0x0000` | byte `0x00` (reg `0x1000`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:91 | `addr=0x1000`<br>spec byte `0x00` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:90<br><br>`addr=0x1000`<br>spec byte `0x00` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:5 |
-| `VolCellUV` | UINT32 | mV | `0x0004` | `0x0004` | byte `0x04` (reg `0x1002`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:111 | `addr=0x1004`<br>spec byte `0x08` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:124<br><br>`addr=0x1000 off=0x0004`<br>spec byte `0x04`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:19 |
-| `VolCellUVPR` | UINT32 | mV | `0x0008` | `0x0008` | byte `0x08` (reg `0x1004`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:112 | `addr=0x1008`<br>spec byte `0x10` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:158<br><br>`addr=0x1000 off=0x0008`<br>spec byte `0x08`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:33 |
-| `VolCellOV` | UINT32 | mV | `0x000C` | `0x000C` | byte `0x0C` (reg `0x1006`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:113 | `addr=0x100C`<br>spec byte `0x18` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:192<br><br>`addr=0x1000 off=0x000C`<br>spec byte `0x0C`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:47 |
-| `VolCellOVPR` | UINT32 | mV | `0x0010` | `0x0010` | byte `0x10` (reg `0x1008`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:114 | `addr=0x1010`<br>spec byte `0x20` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:226<br><br>`addr=0x1000 off=0x0010`<br>spec byte `0x10`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:61 |
-| `VolBalanTrig` | UINT32 | mV | `0x0014` | `0x0014` | byte `0x14` (reg `0x100A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:92 | `addr=0x1014`<br>spec byte `0x28` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:260<br><br>`addr=0x1000 off=0x0014`<br>spec byte `0x14`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:75 |
-| `VolSOC100%` | UINT32 | mV | `0x0018` | `0x0018` | byte `0x18` (reg `0x100C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:93 | — |
-| `VolSOC0%` | UINT32 | mV | `0x001C` | `0x001C` | byte `0x1C` (reg `0x100E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:94 | — |
-| `VolCellRCV` | UINT32 | mV | `0x0020` | `0x0020` | byte `0x20` (reg `0x1010`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:95 | — |
-| `VolCellRFV` | UINT32 | mV | `0x0024` | `0x0024` | byte `0x24` (reg `0x1012`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:96 | — |
-| `VolSysPwrOff` | UINT32 | mV | `0x0028` | `0x0028` | byte `0x28` (reg `0x1014`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:115 | — |
-| `CurBatCOC` | UINT32 | mA | `0x002C` | `0x002C` | byte `0x2C` (reg `0x1016`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:116 | — |
-| `TIMBatCOCPDly` | UINT32 | s | `0x0030` | `0x0030` | byte `0x30` (reg `0x1018`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:117 | — |
-| `TIMBatCOCPRDly` | UINT32 | s | `0x0034` | `0x0034` | byte `0x34` (reg `0x101A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:118 | — |
-| `CurBatDcOC` | UINT32 | mA | `0x0038` | `0x0038` | byte `0x38` (reg `0x101C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:119 | — |
-| `TIMBatDcOCPDly` | UINT32 | s | `0x003C` | `0x003C` | byte `0x3C` (reg `0x101E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:120 | — |
-| `TIMBatDcOCPRDly` | UINT32 | s | `0x0040` | `0x0040` | byte `0x40` (reg `0x1020`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:121 | — |
-| `TIMBatSCPRDly` | UINT32 | s | `0x0044` | `0x0044` | byte `0x44` (reg `0x1022`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:122 | — |
-| `CurBalanMax` | UINT32 | mA | `0x0048` | `0x0048` | byte `0x48` (reg `0x1024`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:97 | — |
-| `TMPBatCOT` | INT32 | 0.1°C | `0x004C` | `0x004C` | byte `0x4C` (reg `0x1026`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:127 | — |
-| `TMPBatCOTPR` | INT32 | 0.1°C | `0x0050` | `0x0050` | byte `0x50` (reg `0x1028`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:128 | — |
-| `TMPBatDcOT` | INT32 | 0.1°C | `0x0054` | `0x0054` | byte `0x54` (reg `0x102A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:129 | — |
-| `TMPBatDcOTPR` | INT32 | 0.1°C | `0x0058` | `0x0058` | byte `0x58` (reg `0x102C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:130 | — |
-| `TMPBatCUT` | INT32 | 0.1°C | `0x005C` | `0x005C` | byte `0x5C` (reg `0x102E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:131 | — |
-| `TMPBatCUTPR` | INT32 | 0.1°C | `0x0060` | `0x0060` | byte `0x60` (reg `0x1030`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:132 | — |
-| `TMPMosOT` | INT32 | 0.1°C | `0x0064` | `0x0064` | byte `0x64` (reg `0x1032`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:133 | — |
-| `TMPMosOTPR` | INT32 | 0.1°C | `0x0068` | `0x0068` | byte `0x68` (reg `0x1034`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:134 | — |
-| `CellCount` | UINT32 | cells | `0x006C` | `0x006C` | byte `0x6C` (reg `0x1036`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:135 | `addr=0x106C`<br>spec byte `0xD8` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_00-6C_number_bak.yaml:538<br><br>`addr=0x106C`<br>spec byte `0xD8` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:298 |
-| `BatChargeEN` | UINT32 | 1:open/0:close | `0x0070` | `0x0070` | byte `0x70` (reg `0x1038`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:101 | `addr=0x1070`<br>spec byte `0xE0` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_70-78_number.yaml:26<br><br>`addr=0x1070`<br>spec byte `0xE0` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_70-78_sensor.yaml:17 |
-| `BatDisChargeEN` | UINT32 | 1:open/0:close | `0x0074` | `0x0074` | byte `0x74` (reg `0x103A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:102 | `addr=0x1074`<br>spec byte `0xE8` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_70-78_number.yaml:35<br><br>`addr=0x1074`<br>spec byte `0xE8` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_70-78_sensor.yaml:31 |
-| `BalanEN` | UINT32 | 1:open/0:close | `0x0078` | `0x0078` | byte `0x78` (reg `0x103C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:103 | `addr=0x1078`<br>spec byte `0xF0` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_70-78_number.yaml:44<br><br>`addr=0x1078`<br>spec byte `0xF0` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_70-78_sensor.yaml:43 |
-| `CapBatCell` | UINT32 | mAh | `0x007C` | `0x007C` | byte `0x7C` (reg `0x103E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:136 | `addr=0x107C`<br>spec byte `0xF8` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:105 |
-| `SCPDelay` | UINT32 | μs | `0x0080` | `0x0080` | byte `0x80` (reg `0x1040`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:137 | — |
-| `VolStartBalan` | UINT32 | mV | `0x0084` | `0x0084` | byte `0x84` (reg `0x1042`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:104 | — |
+| `VolSmartSleep` | UINT32 | mV | `0x0000` | `0x0000` | byte `0x00` (reg `0x1000`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:96 | `addr=0x1000`<br>spec byte `0x00` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:90<br><br>`addr=0x1000`<br>spec byte `0x00` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:5 |
+| `VolCellUV` | UINT32 | mV | `0x0004` | `0x0004` | byte `0x04` (reg `0x1002`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:116 | `addr=0x1004`<br>spec byte `0x08` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:124<br><br>`addr=0x1000 off=0x0004`<br>spec byte `0x04`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:19 |
+| `VolCellUVPR` | UINT32 | mV | `0x0008` | `0x0008` | byte `0x08` (reg `0x1004`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:117 | `addr=0x1008`<br>spec byte `0x10` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:158<br><br>`addr=0x1000 off=0x0008`<br>spec byte `0x08`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:33 |
+| `VolCellOV` | UINT32 | mV | `0x000C` | `0x000C` | byte `0x0C` (reg `0x1006`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:118 | `addr=0x100C`<br>spec byte `0x18` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:192<br><br>`addr=0x1000 off=0x000C`<br>spec byte `0x0C`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:47 |
+| `VolCellOVPR` | UINT32 | mV | `0x0010` | `0x0010` | byte `0x10` (reg `0x1008`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:119 | `addr=0x1010`<br>spec byte `0x20` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:226<br><br>`addr=0x1000 off=0x0010`<br>spec byte `0x10`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:61 |
+| `VolBalanTrig` | UINT32 | mV | `0x0014` | `0x0014` | byte `0x14` (reg `0x100A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:97 | `addr=0x1014`<br>spec byte `0x28` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:260<br><br>`addr=0x1000 off=0x0014`<br>spec byte `0x14`<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:75 |
+| `VolSOC100%` | UINT32 | mV | `0x0018` | `0x0018` | byte `0x18` (reg `0x100C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:98 | — |
+| `VolSOC0%` | UINT32 | mV | `0x001C` | `0x001C` | byte `0x1C` (reg `0x100E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:99 | — |
+| `VolCellRCV` | UINT32 | mV | `0x0020` | `0x0020` | byte `0x20` (reg `0x1010`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:100 | — |
+| `VolCellRFV` | UINT32 | mV | `0x0024` | `0x0024` | byte `0x24` (reg `0x1012`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:101 | — |
+| `VolSysPwrOff` | UINT32 | mV | `0x0028` | `0x0028` | byte `0x28` (reg `0x1014`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:120 | — |
+| `CurBatCOC` | UINT32 | mA | `0x002C` | `0x002C` | byte `0x2C` (reg `0x1016`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:121 | — |
+| `TIMBatCOCPDly` | UINT32 | s | `0x0030` | `0x0030` | byte `0x30` (reg `0x1018`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:122 | — |
+| `TIMBatCOCPRDly` | UINT32 | s | `0x0034` | `0x0034` | byte `0x34` (reg `0x101A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:123 | — |
+| `CurBatDcOC` | UINT32 | mA | `0x0038` | `0x0038` | byte `0x38` (reg `0x101C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:124 | — |
+| `TIMBatDcOCPDly` | UINT32 | s | `0x003C` | `0x003C` | byte `0x3C` (reg `0x101E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:125 | — |
+| `TIMBatDcOCPRDly` | UINT32 | s | `0x0040` | `0x0040` | byte `0x40` (reg `0x1020`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:126 | — |
+| `TIMBatSCPRDly` | UINT32 | s | `0x0044` | `0x0044` | byte `0x44` (reg `0x1022`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:127 | — |
+| `CurBalanMax` | UINT32 | mA | `0x0048` | `0x0048` | byte `0x48` (reg `0x1024`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:102 | — |
+| `TMPBatCOT` | INT32 | 0.1°C | `0x004C` | `0x004C` | byte `0x4C` (reg `0x1026`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:132 | — |
+| `TMPBatCOTPR` | INT32 | 0.1°C | `0x0050` | `0x0050` | byte `0x50` (reg `0x1028`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:133 | — |
+| `TMPBatDcOT` | INT32 | 0.1°C | `0x0054` | `0x0054` | byte `0x54` (reg `0x102A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:134 | — |
+| `TMPBatDcOTPR` | INT32 | 0.1°C | `0x0058` | `0x0058` | byte `0x58` (reg `0x102C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:135 | — |
+| `TMPBatCUT` | INT32 | 0.1°C | `0x005C` | `0x005C` | byte `0x5C` (reg `0x102E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:136 | — |
+| `TMPBatCUTPR` | INT32 | 0.1°C | `0x0060` | `0x0060` | byte `0x60` (reg `0x1030`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:137 | — |
+| `TMPMosOT` | INT32 | 0.1°C | `0x0064` | `0x0064` | byte `0x64` (reg `0x1032`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:138 | — |
+| `TMPMosOTPR` | INT32 | 0.1°C | `0x0068` | `0x0068` | byte `0x68` (reg `0x1034`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:139 | — |
+| `CellCount` | UINT32 | cells | `0x006C` | `0x006C` | byte `0x6C` (reg `0x1036`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:140 | `addr=0x106C`<br>spec byte `0xD8` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_00-6C_number_bak.yaml:538<br><br>`addr=0x106C`<br>spec byte `0xD8` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:298 |
+| `BatChargeEN` | UINT32 | 1:open/0:close | `0x0070` | `0x0070` | byte `0x70` (reg `0x1038`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:106 | `addr=0x1070`<br>spec byte `0xE0` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_70-78_number.yaml:26<br><br>`addr=0x1070`<br>spec byte `0xE0` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_70-78_sensor.yaml:17 |
+| `BatDisChargeEN` | UINT32 | 1:open/0:close | `0x0074` | `0x0074` | byte `0x74` (reg `0x103A`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:107 | `addr=0x1074`<br>spec byte `0xE8` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_70-78_number.yaml:35<br><br>`addr=0x1074`<br>spec byte `0xE8` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_70-78_sensor.yaml:31 |
+| `BalanEN` | UINT32 | 1:open/0:close | `0x0078` | `0x0078` | byte `0x78` (reg `0x103C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:108 | `addr=0x1078`<br>spec byte `0xF0` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_70-78_number.yaml:44<br><br>`addr=0x1078`<br>spec byte `0xF0` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_70-78_sensor.yaml:43 |
+| `CapBatCell` | UINT32 | mAh | `0x007C` | `0x007C` | byte `0x7C` (reg `0x103E`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:141 | `addr=0x107C`<br>spec byte `0xF8` (treats spec byte as reg)<br>phinix/include/backup/sensors/JK-1000_sensor.yaml:105 |
+| `SCPDelay` | UINT32 | μs | `0x0080` | `0x0080` | byte `0x80` (reg `0x1040`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:142 | — |
+| `VolStartBalan` | UINT32 | mV | `0x0084` | `0x0084` | byte `0x84` (reg `0x1042`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:109 | — |
 | `CellConWireRes0..31` | UINT32 | μΩ × 32 cells | `0x0088` | `0x0088` | — | `addr=0x1088`<br>spec byte `0x110` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_88-FC_number_bak.yaml:90<br><br>`addr=0x1088`<br>spec byte `0x110` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:343 |
 | `DevAddr` | UINT32 | addr | `0x0108` | `0x0108` | — | `addr=0x1108`<br>spec byte `0x210` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:492<br><br>`addr=0x1108`<br>spec byte `0x210` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1100_00-18_number_bak.yaml:169 |
 | `TIMProdischarge` | UINT32 | s | `0x010C` | `0x010C` | — | `addr=0x110C`<br>spec byte `0x218` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1000_number.yaml:504<br><br>`addr=0x110C`<br>spec byte `0x218` (treats spec byte as reg)<br>phinix/include/backup/numbers/JK-1100_00-18_number_bak.yaml:181 |
-| `packed_bits` | UINT16 | bitfield | `0x0114` | `0x0114` | byte `0x228` (reg `0x1114`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:166 | — |
+| `packed_bits` | UINT16 | bitfield | `0x0114` | `0x0114` | byte `0x228` (reg `0x1114`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_settings.py:171 | — |
 | `TMPBatOTA / TMPBatOTAR` | INT8 | °C | `0x0116` | — | — | — |
 | `TIMSmartSleep` | UINT8 | H | `0x0118` | `0x0118` | — | `addr=0x1118`<br>spec byte `0x230` (treats spec byte as reg)<br>phinix/include/full/sensors/02_JK-1100_00-18_sensor.yaml:19<br><br>`addr=0x1118`<br>spec byte `0x230` (treats spec byte as reg)<br>phinix/include/modules/sensors/JK-1100_00-18_sensor.yaml:19 |
 
@@ -133,9 +135,9 @@ spec byte in both rows. Where they differ, that is a real disagreement.
 
 | Field | Type | Unit | V1.0 byte | V1.1 byte | This repo (byte / reg) | Phinix-org (byte / reg / @file:line) |
 |---|---|---|---|---|---|---|
-| `ManufacturerDeviceID` | ASCII |  | `0x0000` | `0x0000` | byte `0x00` (reg `0x1400`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_modbus.py:87 | — |
-| `HardwareVersion` | ASCII |  | `0x0010` | `0x0010` | byte `0x10` (reg `0x1408`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_modbus.py:88 | — |
-| `SoftwareVersion` | ASCII |  | `0x0018` | `0x0018` | byte `0x18` (reg `0x140C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_modbus.py:89 | — |
+| `ManufacturerDeviceID` | ASCII |  | `0x0000` | `0x0000` | byte `0x00` (reg `0x1400`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_modbus.py:109 | — |
+| `HardwareVersion` | ASCII |  | `0x0010` | `0x0010` | byte `0x10` (reg `0x1408`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_modbus.py:110 | — |
+| `SoftwareVersion` | ASCII |  | `0x0018` | `0x0018` | byte `0x18` (reg `0x140C`)<br>jkbms2mqtt/src/jkbms2mqtt/protocol/jk_modbus.py:111 | — |
 | `ODDRunTime` | UINT32 | s | `0x0020` | `0x0020` | — | `addr=0x1400 off=0x0020`<br>spec byte `0x20`<br>phinix/include/backup/sensors/JK-1400_20-24_sensor.yaml:32<br><br>`addr=0x1400 off=0x0020`<br>spec byte `0x20`<br>phinix/include/backup/sensors/JK-1400_sensor.yaml:43 |
 | `PWROnTimes` | UINT32 | count | `0x0024` | `0x0024` | — | — |
 | `UART1MPRTOLNbr / CANMPRTOLNbr` | UINT8+UINT8 |  | — | `0x00B2` | — | `addr=0x14B2`<br>spec byte `0x164` (treats spec byte as reg)<br>phinix/include/full/numbers/06_JK-1400_B2-FC_number.yaml:62<br><br>`addr=0x14B2`<br>spec byte `0x164` (treats spec byte as reg)<br>phinix/include/modules/numbers/JK-1400_B2-FC_number.yaml:62 |
