@@ -144,4 +144,6 @@ That's it. To make settings editable, enable `enable_basic_writes` /
 MIT — see [`LICENSE`](LICENSE); its scope is in [`NOTICE`](NOTICE). The wiring images under
 [`docs/hardware/wiring/`](docs/hardware/wiring/README.md) are reused from
 [phinix-org/Multiple-JK-BMS-by-Modbus-RS485](https://github.com/phinix-org/Multiple-JK-BMS-by-Modbus-RS485)
-under the Apache License 2.0.
+under the Apache License 2.0. The printable
+[gateway case](docs/hardware/case/LICENSE.md) is an adaptation of a design by pb-tec under
+CC BY-NC-SA 4.0 (no commercial use).

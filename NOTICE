@@ -9,6 +9,8 @@ Radek) under the Apache License 2.0 — see docs/hardware/wiring/LICENSE-Apache-
 jkbms2mqtt/docs/specifications/, which remain © JIKONG Electronic Technology
 Co., Ltd. and are mirrored for reference only.
 
-The printed case shown in docs/hardware/ble-gateway.md is based on a design by
-pb-tec (https://www.printables.com/model/72839-customizable-parametric-stable-and-waterproof-elec)
-and is subject to that design's own license.
+The case models in docs/hardware/case/ (.stl, .3mf) are not MIT either. They are
+an adaptation of a design by pb-tec
+(https://www.printables.com/model/72839-customizable-parametric-stable-and-waterproof-elec)
+and are licensed under CC BY-NC-SA 4.0 (no commercial use) — see
+docs/hardware/case/LICENSE.md.

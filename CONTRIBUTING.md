@@ -118,4 +118,5 @@ Every register offset and encoding is grounded in primary sources and audited:
 Facts only (register addresses, encodings, topic names) were drawn from the
 reference projects credited in [`jkbms2mqtt/README.md`](jkbms2mqtt/README.md);
 no source code was copied. Code is MIT ([`LICENSE`](LICENSE)); the phinix-org
-wiring images under `docs/hardware/wiring/` are Apache-2.0.
+wiring images under `docs/hardware/wiring/` are Apache-2.0 and the case
+models under `docs/hardware/case/` are CC BY-NC-SA 4.0.
