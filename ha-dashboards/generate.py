@@ -6,9 +6,9 @@ pack catalog when ``install_dashboard`` is on. This CLI renders the same dashboa
 for a fixed set of bus addresses (packs ``p001…`` in address order), so CI can
 check that the committed sample is in sync with the generator.
 
-    python dashboards/generate.py --bms-ids 1,2,3,4,5,6 --cells 16
-    python dashboards/generate.py --bms-ids 0,2,3 --cells 0=16,2=8,3=24
-    python dashboards/generate.py --bms-ids 0,2,3,4,5,6 --cells 16 --protocol bluetooth
+    python ha-dashboards/generate.py --bms-ids 1,2,3,4,5,6 --cells 16
+    python ha-dashboards/generate.py --bms-ids 0,2,3 --cells 0=16,2=8,3=24
+    python ha-dashboards/generate.py --bms-ids 0,2,3,4,5,6 --cells 16 --protocol bluetooth
 
 With ``--protocol bluetooth`` the default output is ``out/battery_bank_compact.bluetooth.yaml``
 (the dashboard the add-on writes when it runs on bluetooth).

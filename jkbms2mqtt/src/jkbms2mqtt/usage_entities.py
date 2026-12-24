@@ -1,6 +1,6 @@
 """The usage and capacity sensors' entity table (contract C8), standard library only.
 
-Split from ``usage_mqtt.py`` so the dashboard generator and ``dashboards/check_entities.py``
+Split from ``usage_mqtt.py`` so the dashboard generator and ``ha-dashboards/check_entities.py``
 can name these entities without importing the MQTT layer, and with it pydantic (issue #24).
 ``usage_mqtt.py`` publishes exactly these definitions.
 

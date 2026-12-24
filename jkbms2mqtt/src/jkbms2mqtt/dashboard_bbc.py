@@ -26,7 +26,7 @@ Every view is a ``panel`` view holding one native ``vertical-stack``:
 Entity ids are derived with ``entity_ids.device_ent`` / ``device_setting`` /
 ``device_packed_bit`` from
 the entity table and the pack's device name, so ``BMS_0`` yields
-``…bms_0_…`` (DISC-02). ``dashboards/check_entities.py`` verifies every id.
+``…bms_0_…`` (DISC-02). ``ha-dashboards/check_entities.py`` verifies every id.
 
 The dashboard follows the bridge's one protocol (OWNER_DECISIONS_V3 D1/D2,
 ``protocol``): ``serial`` and ``tcp`` give exactly the RS485 dashboard;
@@ -908,7 +908,7 @@ def install_bbc(config_dir: Path, packs: Iterable[DashboardPack], *,
     """Write ``<config>/jkbms2mqtt/battery_bank_compact.yaml`` (C6), keeping ``.prev``.
 
     Leaves every other file there alone, including the ``dashboard.yaml`` and
-    ``packages/`` an add-on before 3.2 wrote (MIGRATION.md "3.1 → 3.2").
+    ``packages/`` an add-on before 3.2 wrote.
     """
     path = Path(config_dir) / "jkbms2mqtt" / FILE_NAME
     write_bbc(path, packs, keep_prev=True, stale_after_s=stale_after_s, protocol=protocol)
@@ -919,14 +919,15 @@ def note_legacy_files(config_dir: Path) -> list[Path]:
     """Log once which pre-3.2 dashboard files are still there; returns them.
 
     The add-on leaves them alone (deleting one would break a Home Assistant
-    configuration that still includes it); MIGRATION.md says how to remove them.
+    configuration that still includes it); the log line says how to remove them.
     """
     base = Path(config_dir) / "jkbms2mqtt"
     found = [base / name for name in LEGACY_FILES if (base / name).exists()]
     if found:
         logger.info(
             "install_dashboard: the old JK-BMS dashboard is no longer generated; %s "
-            "left untouched — see MIGRATION.md \"3.1 → 3.2\" to remove it",
+            "left untouched — remove its lines from configuration.yaml, restart Home "
+            "Assistant, then delete the files",
             ", ".join(str(p) for p in found),
         )
     return found

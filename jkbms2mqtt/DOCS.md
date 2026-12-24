@@ -2,7 +2,9 @@
 
 The operating manual for the add-on (also shown in Home Assistant's add-on
 **Documentation** tab). New here? Start with the [repository README](../README.md)
-for the quick get-started; this manual is the full reference.
+for the quick get-started and the
+[build guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/docs/BUILD_GUIDE.md) for choosing hardware; this manual is the full
+reference.
 
 A Python service that publishes the telemetry of one or more JK-BMS battery
 packs to MQTT with Home Assistant auto-discovery. It runs in one of three modes:
@@ -42,7 +44,7 @@ address 0, slaves 1..15 on RS485-2). Only the gateway is added — see
 [Passive listening](#passive-listening).
 
 Bluetooth: an ESP32-S3-ETH gateway within radio range of the packs, on the same
-MQTT broker — see the [gateway guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/GATEWAY_SETUP.md).
+MQTT broker — see the [gateway guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/jk-ble-gateway/GATEWAY_SETUP.md).
 A JK BMS accepts one Bluetooth connection: the JK app cannot connect to a pack
 while the gateway holds it.
 
@@ -55,11 +57,11 @@ The relevant connectors are on the JK-BMS communication board. Use **UART1**
 
 | | |
 |-|-|
-| Comm-board overview | ![](docs/wiring/JK_communication_connectors.jpg) |
-| Comm-board pinout   | ![](docs/wiring/JK_communication_board.png) |
-| UART1 RJ45 cable    | ![](docs/wiring/jk_RJ45_cable_en.png) |
-| Main-board layout   | ![](docs/wiring/JK_main_board.png) |
-| Daisy-chain wiring  | ![](docs/wiring/JK_wiring.png) |
+| Comm-board overview | ![](https://raw.githubusercontent.com/basmeerman/jkbms2mqtt/main/docs/hardware/wiring/JK_communication_connectors.jpg) |
+| Comm-board pinout   | ![](https://raw.githubusercontent.com/basmeerman/jkbms2mqtt/main/docs/hardware/wiring/JK_communication_board.png) |
+| UART1 RJ45 cable    | ![](https://raw.githubusercontent.com/basmeerman/jkbms2mqtt/main/docs/hardware/wiring/jk_RJ45_cable_en.png) |
+| Main-board layout   | ![](https://raw.githubusercontent.com/basmeerman/jkbms2mqtt/main/docs/hardware/wiring/JK_main_board.png) |
+| Cells and boards    | ![](https://raw.githubusercontent.com/basmeerman/jkbms2mqtt/main/docs/hardware/wiring/JK_wiring.png) |
 
 The add-on uses **exactly one protocol** (`connection.protocol`): `serial` or
 `tcp` for the RS485 bus described here, or `bluetooth` for an ESP32 BLE
@@ -68,36 +70,33 @@ never mixed in one add-on.
 
 Two supported RS485 links between the bus and this add-on:
 
-- **TCP gateway** (`protocol: tcp`) — a serial-over-IP bridge (Elfin EW10/EW11, USR-W630,
-  Waveshare, ser2net, etc.) connected to the same network as Home Assistant.
+- **TCP gateway** (`protocol: tcp`) — a serial-over-IP bridge connected to the same network as Home Assistant.
   Set the gateway to *transparent* mode (NOT Modbus-TCP); this add-on speaks
-  RTU and the gateway just passes bytes through.
+  RTU and the gateway just passes bytes through. Used here: the
+  [Waveshare RS485 TO POE ETH (B)](https://github.com/basmeerman/jkbms2mqtt/blob/main/docs/hardware/rs485-gateway.md). Others
+  (Elfin EW10/EW11, USR-W630, ser2net) work the same way.
 - **USB serial** (`protocol: serial`) — a USB-to-RS485 adapter (FT232, CH340, CP2102) plugged into
   the HA host. The add-on opens it as a serial port.
 
 ## Add-on configuration
 
 The options are grouped. Each group and option has a label and a description
-in the Configuration tab. Upgrading from 2.5.x moves your existing values into
-the groups automatically on the first start (logged as `options migration`).
-Upgrading from 3.2 or earlier turns `transport` into `protocol` the same way
-(`tcp_gateway` → `tcp`, `usb_serial` → `serial`); the operating mode, the MQTT
-topics, the Home Assistant entities and the pack history do not change.
+in the Configuration tab.
 
 **Connection**
 
 | Option | Default | Notes |
 |---|---|---|
-| `protocol` | `tcp` | `serial`, `tcp` or `bluetooth` — the one data source of this add-on. Was `transport` (`usb_serial` / `tcp_gateway`) up to 3.2. |
+| `protocol` | `tcp` | `serial`, `tcp` or `bluetooth` — the one data source of this add-on. |
 | `gateway_host` | `192.168.1.100` | IP / hostname of the TCP-RS485 gateway (`tcp`). |
 | `gateway_port` | `502` | TCP port of the gateway (`tcp`). |
-| `serial_device` | `/dev/ttyUSB0` | Serial device path (`serial`; was `jkbms_path`). |
+| `serial_device` | `/dev/ttyUSB0` | Serial device path (`serial`). |
 
 **BMS bus**
 
 | Option | Default | Notes |
 |---|---|---|
-| `topology` | `active_polling` | `serial` / `tcp` only: `active_polling` or `passive_listening` (see above). 2.5.x's `master_poll` becomes `active_polling`. Ignored for `bluetooth`. |
+| `topology` | `active_polling` | `serial` / `tcp` only: `active_polling` or `passive_listening` (see above). Ignored for `bluetooth`. |
 | `bms_ids` | `auto` | `auto` finds the packs: active polling scans addresses 1..15 at startup, passive listening adds every pack it hears (after two valid frames). Or a comma-separated list of bus addresses, e.g. `1,2,3` or `0,2,3,4,5,6`; then only those are served. Address 0 is only valid in passive listening and bluetooth. With `bluetooth` the list is required: one address per BLE link of the gateway. A pack missed by the active scan is found at the next start — list the packs for a bank that must always be complete. |
 | `bms_name_prefix` | `BMS` | Devices appear as `BMS_<address>`, e.g. `BMS_0`. A changed prefix is applied to the existing packs at the next start; their pack ids and history stay. |
 
@@ -185,11 +184,7 @@ documented in [docs/ENTITIES.md](docs/ENTITIES.md).
 ## Battery Bank dashboard
 
 With `install_dashboard: true` (the default) the add-on installs **Battery
-Bank**, its dashboard: Bank, Overview, Capacity and one page per pack. (Called
-*Battery Bank Compact* before 3.1; its url path `battery-bank-compact` and
-file name are unchanged. Up to 3.1 the add-on also wrote an older *JK-BMS*
-dashboard; see [MIGRATION.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/MIGRATION.md)
-"3.1 → 3.2" to remove it.) Its cards are a small JavaScript module that ships
+Bank**, its dashboard: Bank, Overview, Capacity and one page per pack. Its cards are a small JavaScript module that ships
 inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
 
 ### What the add-on does automatically, on every start
@@ -212,9 +207,7 @@ inside the add-on — **no HACS cards, no CDN, nothing downloaded**.
   browser to see a change.
 
 All of this follows `install_dashboard`; with `install_dashboard: false` the
-add-on writes neither the dashboard nor the module. Files an add-on before 3.2
-wrote (`dashboard.yaml`, `packages/jkbms_aggregates.yaml`) are never changed or
-deleted; while they exist the log says so once at start.
+add-on writes neither the dashboard nor the module.
 
 ### Which packs it shows
 
@@ -314,7 +307,8 @@ data to the Cerbo suffers. Passive listening reads the master's own traffic
 instead and never sends a byte.
 
 **Gateway.** Connect an RS485-to-Ethernet gateway (or a USB adapter) to the
-master's RS485-2 port. For a Waveshare RS485 TO ETH (B):
+master's RS485-2 port. For the Waveshare RS485 TO POE ETH (B)
+([hardware page](https://github.com/basmeerman/jkbms2mqtt/blob/main/docs/hardware/rs485-gateway.md)):
 
 | Setting | Value |
 |---|---|
@@ -372,13 +366,13 @@ Bank dashboard and in the bank totals as not reporting until you archive it
 implemented but not yet verified on hardware.** With `protocol: bluetooth` the
 add-on reads nothing from RS485. An ESP32 gateway holds one BLE link per pack
 (permanent for up to five packs) and forwards each complete, checksum-valid
-JK BLE frame unchanged over MQTT (`esphome/CONTRACT_V2.md`); the add-on decodes
+JK BLE frame unchanged over MQTT (`jk-ble-gateway/CONTRACT_V2.md`); the add-on decodes
 every frame itself and publishes the packs exactly like serial / tcp: the same
 `BMS_<address>/…` topics, the same Home Assistant devices and entity ids, the
 same pack catalog and history.
 
 Gateway hardware, flashing and setup:
-[esphome/README.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/README.md).
+[jk-ble-gateway/README.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/jk-ble-gateway/README.md).
 
 Setup: set `protocol: bluetooth`, `bluetooth.gateway_id` to the gateway id
 from the gateway's setup page and `bms_ids` to the bus addresses its links are configured
@@ -387,7 +381,7 @@ for (e.g. `0,2,3,4,5,6`). `topology` is ignored.
 What you get:
 
 - Every entity serial / tcp has, fed from the BLE frames (field by field in
-  `esphome/BLE_FIELD_MATRIX.md`), plus BLE-only entities on the same device:
+  `jk-ble-gateway/BLE_FIELD_MATRIX.md`), plus BLE-only entities on the same device:
   charge status (`sensor.bms_<n>_charge_status`) and its elapsed time, balancer
   status text, RCV / RFV time, Re-Bulk SoC, protection recovery countdowns,
   dry contacts, the BLE-only settings and the link (state, RSSI, reconnects).
@@ -521,7 +515,7 @@ address order, so `p001` is the master and the order never depends on which
 pack happened to send first. Packs are shown by bus address (the master
 first); a pack added later takes its place by address.
 
-With an explicit `bms_ids` (active polling and, since 3.2, passive listening),
+With an explicit `bms_ids` (active polling and passive listening),
 a pack whose address is no longer listed is *not expected*: it stays in the
 catalog with its history, is left out of the bank totals and off the Battery
 Bank dashboard, and its usage sensors are not announced again. Listing the
@@ -538,8 +532,7 @@ current, and *unavailable* otherwise. Its controls follow it, so a setting
 cannot be changed on a pack whose data is not current. In active polling a
 pack is unavailable until its first good read after a start, and goes
 unavailable after `stale_after_s` or three poll cycles without a good read,
-whichever is longer. (Before 3.0, active polling always showed every pack as
-available.) When the add-on stops, it marks the bridge and every pack
+whichever is longer. When the add-on stops, it marks the bridge and every pack
 unavailable before it disconnects. Should the bridge still disappear without
 doing so, the Battery Bank cards show a pack whose last data is older
 than the *not seen* limit as *Not seen for a long time*, even while its
@@ -623,9 +616,7 @@ On the bridge device: `sensor.jkbms2mqtt_bank_charged_energy`,
 plus the live bank sensors (`sensor.jkbms2mqtt_bank_state_of_charge`,
 `_bank_current`, `_bank_voltage`, …), which are computed by the add-on from
 the packs whose data is current: a missing pack makes a bank total unknown and
-shows the subtotal with `5/6`-style coverage. They replace the template
-sensors of the `jkbms_aggregates.yaml` package that add-ons before 3.2 wrote
-(see MIGRATION.md "3.1 → 3.2").
+shows the subtotal with `5/6`-style coverage.
 
 **Recorder (optional).** The `capacity_estimate` sensors carry their run list
 and trend as attributes (bounded, under 12 kB; they change only when a result
@@ -705,7 +696,7 @@ the catalog.
 database with a newer schema and runs without it. Its log names the file to
 restore. To go back, stop the add-on, replace `/data/bbc.sqlite3` with
 `/data/bbc.pre-v<N>.sqlite3`, and delete `bbc.sqlite3-wal` and
-`bbc.sqlite3-shm`. Changes made since the upgrade are lost.
+`bbc.sqlite3-shm`. Changes made since the update are lost.
 
 **A snapshot by hand** (for example before experimenting), from the add-on's
 container:
@@ -893,7 +884,7 @@ units, decimals, and the tier required to write them.
   (`http://<gateway_id>.local/`) and check the link state and frame age. Close the
   JK app: a BMS accepts one connection. Check that `gateway_id` matches the id on
   the gateway and that the address is in `bms_ids`. More in the
-  [gateway guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/GATEWAY_SETUP.md).
+  [gateway guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/jk-ble-gateway/GATEWAY_SETUP.md).
 - **`block B / block C` debug-level errors** — non-fatal. Some BMS firmware
   versions have a memory hole at `0x1278..0x12EF` so block B reads fail; the
   bridge fills in zeros and the add-on still publishes everything in block A.

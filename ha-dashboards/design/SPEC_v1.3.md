@@ -2,7 +2,7 @@
 
 > **Original design (release 3.0.0).** Later decisions override it: [`PLAN.md`](PLAN.md) §6, §9 and §10 (nominal
 > capacity source, 3.1 layout and cell colours, 3.2 single dashboard). Bluetooth (3.3) is not covered: it adds the
-> charge status, more settings and a second write path. Current behaviour: [`CONTRACTS.md`](CONTRACTS.md) and the
+> charge status, more settings and a second write path. Current behaviour: [`CONTRACTS.md`](../CONTRACTS.md) and the
 > [add-on manual](../../jkbms2mqtt/DOCS.md).
 
 Functional and technical design for Home Assistant — version 1.3 — 1 December 2026

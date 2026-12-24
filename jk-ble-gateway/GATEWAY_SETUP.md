@@ -1,7 +1,7 @@
 # JK BLE gateway: setup, operation, rollback
 
 Firmware: `jk-ble-gateway-s3-eth.yaml` + `components/jk_ble_gateway` (contract: [CONTRACT_V2.md](CONTRACT_V2.md)).
-Hardware: Waveshare ESP32-S3-ETH with PoE (SKU 28771): ESP32-S3R8, 8 MB PSRAM, 16 MB flash (W25Q128)
+Hardware ([links, case, photos](../docs/hardware/ble-gateway.md)): Waveshare ESP32-S3-ETH with PoE (SKU 28771): ESP32-S3R8, 8 MB PSRAM, 16 MB flash (W25Q128)
 (https://docs.waveshare.com/ESP32-S3-ETH). BLE range note: the board selects the ceramic or the IPEX antenna with a
 0 Ω resistor; with the gateway in a metal cabinet, an external antenna on IPEX (resistor moved) helps. Toolchain the build was verified with: **ESPHome 2026.11.3**
 (ESP-IDF 5.5.6). Use that version; newer ones may work but were not compiled.
@@ -18,7 +18,7 @@ it once over USB; everything else is set in the browser and stored in the gatewa
 
 1. Install the pinned ESPHome: `python3 -m venv ~/esphome-2026.11.3 && ~/esphome-2026.11.3/bin/pip install esphome==2026.11.3`.
 2. Connect the board's USB-C port (native USB of the ESP32-S3, GPIO19/20; no UART bridge chip), then from
-   `jkbms2mqtt/esphome`: `esphome run jk-ble-gateway-s3-eth.yaml` and pick the serial port. If the port does not
+   `jk-ble-gateway`: `esphome run jk-ble-gateway-s3-eth.yaml` and pick the serial port. If the port does not
    show up or flashing fails, enter download mode: hold BOOT, press and release RESET, then release BOOT
    (https://docs.waveshare.com/ESP32-S3-ETH/FAQ), and run the command again.
    (`esphome compile` alone produces `.esphome/build/jk-ble-gateway/build/firmware.factory.bin` for
@@ -135,7 +135,7 @@ lives in RAM.
 
 ## 6b. More BMS than links: rotation
 
-The S3 radio holds five streaming JK links (hardware 2026-12-18, ESP_MEMORY_BUDGET_S3.md). With more links
+The S3 radio holds five streaming JK links (hardware 2026-12-18, [ESP_MEMORY_BUDGET_S3.md](design/ESP_MEMORY_BUDGET_S3.md)). With more links
 configured than `max_active_links` (YAML, default 5), the gateway rotates: every `rotate_interval` (default 150 s,
 two swaps per 5 minutes) the link that has been connected longest, once it has delivered all three frame types,
 is disconnected and the link that has waited longest gets the slot. With six BMS each one is offline for about
@@ -156,7 +156,7 @@ on `jk-ble-gateway` and packs 4, 5, 6 on `jk-ble-gateway-2`. Same firmware on ev
    - **Command key**: only if you write settings over Bluetooth. The add-on has one key for all gateways: paste the
      existing one and compare the fingerprints.
 3. Add-on: `bluetooth.gateway_id: "jk-ble-gateway; jk-ble-gateway-2"` and all packs in `bms_ids`. The add-on learns
-   which gateway serves which pack from the frames ([DOCS.md](../DOCS.md#more-than-one-gateway)).
+   which gateway serves which pack from the frames ([add-on manual](../jkbms2mqtt/DOCS.md#more-than-one-gateway)).
 
 Moving a pack later = change the MACs on the two gateways only; the add-on needs no change.
 

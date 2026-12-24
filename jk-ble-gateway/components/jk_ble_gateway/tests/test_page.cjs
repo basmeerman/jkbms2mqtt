@@ -1,5 +1,5 @@
 // Node test for the gateway page decoder and the in-place table update (no browser needed).
-// Run: node jkbms2mqtt/esphome/components/jk_ble_gateway/tests/test_page.cjs
+// Run: node jk-ble-gateway/components/jk_ble_gateway/tests/test_page.cjs
 'use strict';
 const assert = require('assert');
 const path = require('path');

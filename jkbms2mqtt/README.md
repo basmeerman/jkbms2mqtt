@@ -1,7 +1,9 @@
-# jkbms2mqtt — add-on internals
+# jkbms2mqtt — the bridge
 
-The Home Assistant add-on + Python package. **Setting it up?** Start at the
-[repository README](../README.md); operating it is covered by the
+The Home Assistant add-on + Python package: part 1 of three, next to the
+[Bluetooth gateway](../jk-ble-gateway/README.md) and the
+[dashboard](../ha-dashboards/README.md) ([how they connect](../docs/ARCHITECTURE.md)).
+**Setting it up?** Start at the [build guide](../docs/BUILD_GUIDE.md); operating it is covered by the
 [add-on manual](DOCS.md). This file is the developer/architecture reference.
 
 A lightweight, fully-tested JK-BMS → MQTT bridge: Python 3.12 + asyncio on
@@ -13,9 +15,9 @@ container. One data source per bridge (`connection.protocol`):
   (`0x1000`), real-time (`0x1200`) and info (`0x1400`) blocks; function 0x10
   writes settings.
 - `serial` / `tcp`, passive listening: receive-only decoding of a JK master's own
-  bus traffic ([design](docs/PASSIVE_LISTENING_DESIGN.md)).
+  bus traffic ([design](docs/design/PASSIVE_LISTENING_DESIGN.md)).
 - `bluetooth`: raw BLE frames from ESP32-S3 gateways over MQTT
-  ([contract](esphome/CONTRACT_V2.md)).
+  ([contract](../jk-ble-gateway/CONTRACT_V2.md)).
 
 ## Architecture
 
@@ -48,13 +50,14 @@ JK-BMS ─ RS485 ─ TCP gateway ─ TCP ─┐
 ```
 
 With `protocol: bluetooth` the Modbus part is replaced: ESP32-S3 gateways send raw BLE frames over MQTT
-([gateway docs](esphome/README.md)), `ble_ingest.py` validates them, `protocol/jk_ble.py` decodes them, and
+([gateway docs](../jk-ble-gateway/README.md)), `ble_ingest.py` validates them, `protocol/jk_ble.py` decodes them, and
 `ble_source.py` publishes the same topics and entities. `ble_writes.py` signs setting writes.
 
 `pymodbus` handles framing, CRC, timeout, transaction serialisation, and the
 RTU-over-TCP pass-through pattern — so the add-on itself has no `BusArbiter`,
-no `FrameScanner`, no hand-rolled CRC. The MQTT topic-naming convention and the
-two-tier write policy are documented in [`../MIGRATION.md`](../MIGRATION.md).
+no `FrameScanner`, no hand-rolled CRC. The MQTT topics are documented in
+[`docs/ENTITIES.md`](docs/ENTITIES.md#mqtt-topic-naming), the two write tiers in the
+[manual](DOCS.md#writes).
 
 ## Project layout
 
@@ -139,13 +142,13 @@ of — several projects:
   The PDFs are © JIKONG Electronic Technology Co., Ltd.; see
   [`docs/specifications/README.md`](docs/specifications/README.md).
 - **[phinix-org/Multiple-JK-BMS-by-Modbus-RS485](https://github.com/phinix-org/Multiple-JK-BMS-by-Modbus-RS485)**
-  (Apache-2.0) — the wiring photos/diagrams under [`docs/wiring/`](docs/wiring/)
+  (Apache-2.0) — the wiring photos/diagrams under [`docs/hardware/wiring/`](../docs/hardware/wiring/)
   are reused unmodified, and its YAML register definitions were one cross-check
   column in [`docs/FIELD_MATRIX.md`](docs/FIELD_MATRIX.md).
 - **"JK-BMS wired management" add-on** by smartphoton
   ([domosimple.eu](https://domosimple.eu/forum/thread-917.html)) — the MQTT
   topic-naming convention follows this widely-used add-on so existing dashboards
-  keep working (see [`../MIGRATION.md`](../MIGRATION.md)). No code included.
+  keep working (see [entity reference](docs/ENTITIES.md#mqtt-topic-naming)). No code included.
 - **[syssi/esphome-jk-bms](https://github.com/syssi/esphome-jk-bms)**
   (Apache-2.0) — general JK-BMS protocol reference.
 
@@ -156,7 +159,7 @@ phinix-org wiring images.
 ## License
 
 MIT — see [`../LICENSE`](../LICENSE). The wiring photos/diagrams under
-[`docs/wiring/`](docs/wiring/) are **not** MIT: reused from
+[`docs/hardware/wiring/`](../docs/hardware/wiring/) are **not** MIT: reused from
 [phinix-org/Multiple-JK-BMS-by-Modbus-RS485](https://github.com/phinix-org/Multiple-JK-BMS-by-Modbus-RS485)
 (Copyright 2025 Radek) under the **Apache License 2.0**; a copy travels with
-them in [`docs/wiring/LICENSE-Apache-2.0`](docs/wiring/LICENSE-Apache-2.0).
+them in [`docs/hardware/wiring/LICENSE-Apache-2.0`](../docs/hardware/wiring/LICENSE-Apache-2.0).

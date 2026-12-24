@@ -1,5 +1,5 @@
 // Cross-check: the gateway verifier must accept the bridge's signed test vectors
-// (esphome/CONTRACT_V2_TEST_VECTORS.md, produced by jkbms2mqtt.ble_ingest.sign).
+// (jk-ble-gateway/CONTRACT_V2_TEST_VECTORS.md, produced by jkbms2mqtt.ble_ingest.sign).
 #include "../gateway_core.h"
 #include "sha256_ref.h"
 

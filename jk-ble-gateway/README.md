@@ -1,5 +1,8 @@
 # Bluetooth gateway for JK BMS (ESP32-S3)
 
+Part 2 of three, next to the [bridge](../jkbms2mqtt/README.md) and the [dashboard](../ha-dashboards/README.md)
+([how they connect](../docs/ARCHITECTURE.md)).
+
 ESPHome firmware that connects a Waveshare **ESP32-S3-ETH** to JK BMS packs over Bluetooth LE and forwards their raw
 frames over MQTT to the jkbms2mqtt add-on (`protocol: bluetooth`). The add-on decodes the frames and publishes the same
 Home Assistant devices, entities and history as with RS485.
@@ -23,15 +26,17 @@ JK BMS packs ──BLE──▶ gateway B (ESP32-S3-ETH) ─┘
 
 | Part | Notes |
 |---|---|
-| Waveshare ESP32-S3-ETH (ESP32-S3R8, 8 MB PSRAM, 16 MB flash, W5500 Ethernet) | One per group of up to five packs. The PoE version needs only a network cable. The firmware has no Wi-Fi. |
+| [Waveshare ESP32-S3-ETH with PoE](https://www.waveshare.com/esp32-s3-eth.htm?sku=28771), SKU 28771 (ESP32-S3R8, 8 MB PSRAM, 16 MB flash, W5500 Ethernet) | One per group of up to five packs. The PoE version needs only a network cable. The firmware has no Wi-Fi. |
 | USB-C cable | First flash only |
 | External 2.4 GHz antenna (IPEX) | Optional; for a metal cabinet or a weak signal. Needs the board's 0 Ω antenna resistor moved |
+
+Product links, printed case and photos: [gateway hardware](../docs/hardware/ble-gateway.md).
 
 ## Start here
 
 1. **[GATEWAY_SETUP.md](GATEWAY_SETUP.md)**: build, flash, set up, add a second gateway, replace a gateway, update,
    troubleshoot.
-2. **[Add-on manual, Bluetooth](../DOCS.md#bluetooth-esp32-gateway)**: the add-on options.
+2. **[Add-on manual, Bluetooth](../jkbms2mqtt/DOCS.md#bluetooth-esp32-gateway)**: the add-on options.
 
 ## Status
 
@@ -54,11 +59,11 @@ JK BMS packs ──BLE──▶ gateway B (ESP32-S3-ETH) ─┘
 | [CONTRACT_V2.md](CONTRACT_V2.md), [test vectors](CONTRACT_V2_TEST_VECTORS.md) | MQTT contract between gateway and add-on |
 | [BLE_FIELD_MATRIX.md](BLE_FIELD_MATRIX.md) | Every BLE field, its source and its entity |
 
-Background, for contributors: [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) (requirements),
-[ESP_GATEWAY_DESIGN.md](ESP_GATEWAY_DESIGN.md) (first proposal, partly superseded by the contract),
-[ESP_MEMORY_BUDGET_S3.md](ESP_MEMORY_BUDGET_S3.md) (memory and radio measurements),
-[RESEARCH_MULTI_BMS_BLE.md](RESEARCH_MULTI_BMS_BLE.md) and
-[RESEARCH_RCVTIME_AND_BLE_PASSWORD.md](RESEARCH_RCVTIME_AND_BLE_PASSWORD.md) (research).
+Background, for contributors: [OWNER_DECISIONS_V3.md](design/OWNER_DECISIONS_V3.md) (requirements),
+[ESP_GATEWAY_DESIGN.md](design/ESP_GATEWAY_DESIGN.md) (first proposal, partly superseded by the contract),
+[ESP_MEMORY_BUDGET_S3.md](design/ESP_MEMORY_BUDGET_S3.md) (memory and radio measurements),
+[RESEARCH_MULTI_BMS_BLE.md](design/RESEARCH_MULTI_BMS_BLE.md) and
+[RESEARCH_RCVTIME_AND_BLE_PASSWORD.md](design/RESEARCH_RCVTIME_AND_BLE_PASSWORD.md) (research).
 
 The BLE protocol facts come from [syssi/esphome-jk-bms](https://github.com/syssi/esphome-jk-bms); see the component's
 [NOTICE](components/jk_ble_gateway/NOTICE.md).

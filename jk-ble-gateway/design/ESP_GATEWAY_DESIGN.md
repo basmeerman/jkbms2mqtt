@@ -1,7 +1,7 @@
 # ESP BLE gateway — design proposal (owner input 2026-12-15)
 
 **Status:** first proposal, kept as background. Option B (MQTT with signed messages) was chosen and the ESP forwards raw
-frames: [CONTRACT_V2.md](CONTRACT_V2.md) is what was built. Builds on [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) and
+frames: [CONTRACT_V2.md](../CONTRACT_V2.md) is what was built. Builds on [OWNER_DECISIONS_V3.md](OWNER_DECISIONS_V3.md) and
 [RESEARCH_RCVTIME_AND_BLE_PASSWORD.md](RESEARCH_RCVTIME_AND_BLE_PASSWORD.md). Where this document and
 earlier decisions conflict on the items below, this document reflects the newer owner input.
 

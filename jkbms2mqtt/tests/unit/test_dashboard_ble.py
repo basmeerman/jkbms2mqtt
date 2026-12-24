@@ -59,13 +59,13 @@ def test_serial_and_tcp_are_unchanged() -> None:
                    "support_entity", bbc.TIMELINE_TITLE):
         assert marker not in serial, marker
     # The committed serial sample is byte-identical to the generator's output.
-    sample = REPO / "dashboards" / "out" / bbc.FILE_NAME
+    sample = REPO / "ha-dashboards" / "out" / bbc.FILE_NAME
     ids = bbc.packs_from_ids([1, 2, 3, 4, 5, 6], 16)
     assert sample.read_text(encoding="utf-8") == bbc.render_bbc(ids)
 
 
 def test_committed_bluetooth_sample_is_in_sync() -> None:
-    sample = REPO / "dashboards" / "out" / "battery_bank_compact.bluetooth.yaml"
+    sample = REPO / "ha-dashboards" / "out" / "battery_bank_compact.bluetooth.yaml"
     assert sample.read_text(encoding="utf-8") == bbc.render_bbc(PACKS, protocol="bluetooth")
     assert "# protocol: bluetooth\n" in sample.read_text(encoding="utf-8").split("\n\n")[0] + "\n"
 

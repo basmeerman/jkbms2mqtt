@@ -484,8 +484,8 @@ def test_counts() -> None:
 
 def test_committed_artefacts_match_the_catalog() -> None:
     """Regenerate with ``PYTHONPATH=src python scripts/build_ble_field_table.py``."""
-    table = (ADDON / "esphome" / "web" / "field_table.js").read_text(encoding="utf-8")
-    matrix = (ADDON / "esphome" / "BLE_FIELD_MATRIX.md").read_text(encoding="utf-8")
+    table = (ADDON.parent / "jk-ble-gateway" / "web" / "field_table.js").read_text(encoding="utf-8")
+    matrix = (ADDON.parent / "jk-ble-gateway" / "BLE_FIELD_MATRIX.md").read_text(encoding="utf-8")
     assert table == render_field_table_js()
     assert matrix == render_matrix_md()
 

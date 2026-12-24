@@ -39,7 +39,7 @@ class Protocol(str, Enum):
     ``SERIAL`` / ``TCP``: the RS485 Modbus stack over a USB adapter or an
     RTU-over-TCP gateway, with the active / passive sub-choice of
     ``Topology``. ``BLUETOOTH``: raw JK BLE frames forwarded by an ESP32
-    gateway over MQTT (``esphome/CONTRACT_V2.md``). Exactly one per bridge: no
+    gateway over MQTT (``jk-ble-gateway/CONTRACT_V2.md``). Exactly one per bridge: no
     blending, no sidecar.
     """
 

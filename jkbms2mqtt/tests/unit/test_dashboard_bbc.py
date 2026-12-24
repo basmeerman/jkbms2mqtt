@@ -614,8 +614,8 @@ def test_install_writes_atomically_and_keeps_prev(tmp_path: Path) -> None:
 
 
 def test_legacy_files_noted_never_touched(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """3.2: the pre-3.2 dashboard.yaml / aggregates package are logged once (pointing at
-    MIGRATION.md) and left exactly as they are; nothing is logged without them."""
+    """3.2: the pre-3.2 dashboard.yaml / aggregates package are logged once (saying
+    how to remove them) and left exactly as they are; nothing is logged without them."""
     caplog.set_level("INFO", logger="jkbms2mqtt.dashboard_bbc")
     assert bbc.note_legacy_files(tmp_path) == []
     assert not caplog.records
@@ -627,7 +627,7 @@ def test_legacy_files_noted_never_touched(tmp_path: Path, caplog: pytest.LogCapt
     found = bbc.note_legacy_files(tmp_path)
     assert found == [base / "dashboard.yaml", base / "packages" / "jkbms_aggregates.yaml"]
     (record,) = caplog.records
-    assert record.levelname == "INFO" and "MIGRATION.md" in record.getMessage()
+    assert record.levelname == "INFO" and "configuration.yaml" in record.getMessage()
     bbc.install_bbc(tmp_path, bbc.packs_from_ids([1]))
     assert (base / "dashboard.yaml").read_text() == "old\n"
     assert (base / "packages" / "jkbms_aggregates.yaml").read_text() == "pkg\n"
@@ -657,8 +657,8 @@ def test_failed_write_leaves_old_file(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_committed_sample_in_sync() -> None:
-    """The committed dashboards/out sample is the generator's output for ids 1..6 / 16 cells."""
-    sample = Path(__file__).resolve().parents[3] / "dashboards" / "out" / "battery_bank_compact.yaml"
-    if not sample.exists():  # the add-on directory alone has no dashboards/
+    """The committed ha-dashboards/out sample is the generator's output for ids 1..6 / 16 cells."""
+    sample = Path(__file__).resolve().parents[3] / "ha-dashboards" / "out" / "battery_bank_compact.yaml"
+    if not sample.exists():  # the add-on directory alone has no ha-dashboards/
         pytest.skip("no repo checkout")
     assert sample.read_text() == bbc.render_bbc(bbc.packs_from_ids(range(1, 7), 16))

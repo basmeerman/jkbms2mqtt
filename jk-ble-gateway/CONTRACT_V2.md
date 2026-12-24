@@ -1,7 +1,7 @@
 # ESP ↔ bridge contract v2 — raw JK BLE frames over MQTT
 
 **Status:** owner-approved architecture (2026-12-16), normative for implementation. Supersedes the
-JSON-telemetry `v1` ingress and the "native API" proposal in [ESP_GATEWAY_DESIGN.md](ESP_GATEWAY_DESIGN.md) §2.
+JSON-telemetry `v1` ingress and the "native API" proposal in [ESP_GATEWAY_DESIGN.md](design/ESP_GATEWAY_DESIGN.md) §2.
 Protocol facts are cited against `syssi/esphome-jk-bms` @ `aeb83c249c54bd10434fc01a78d9753d385c9d04`
 (`components/jk_bms_ble/jk_bms_ble.cpp`, line numbers at that commit).
 

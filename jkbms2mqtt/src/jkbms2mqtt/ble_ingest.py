@@ -1,4 +1,4 @@
-"""The ESP <-> bridge MQTT contract v2 (``esphome/CONTRACT_V2.md``): pure parsing,
+"""The ESP <-> bridge MQTT contract v2 (``jk-ble-gateway/CONTRACT_V2.md``): pure parsing,
 validation and signing. No broker, no BMS, no Home Assistant here.
 
 Inbound (``jkbms2mqtt/ble/v2/<gateway_id>/…``): raw JK frames, link state,
@@ -20,7 +20,7 @@ reason and is never used. What is checked:
 Outbound: the signed command message of CONTRACT_V2 §4, byte-exact with the
 gateway's verifier (canonical string ``v|command_id|address|counter|expires|frame``,
 decimal integers, lowercase hex, HMAC-SHA256 lowercase hex). Test vectors:
-``esphome/CONTRACT_V2_TEST_VECTORS.md``.
+``jk-ble-gateway/CONTRACT_V2_TEST_VECTORS.md``.
 """
 
 from __future__ import annotations

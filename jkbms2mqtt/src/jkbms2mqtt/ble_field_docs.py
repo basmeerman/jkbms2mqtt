@@ -1,8 +1,8 @@
 """Artefacts generated from the BLE field catalog (``protocol.jk_ble.FIELDS``).
 
-- ``esphome/web/field_table.js``: the table the ESP's read-only web page uses
+- ``jk-ble-gateway/web/field_table.js``: the table the ESP's read-only web page uses
   to decode the raw frames in the browser (CONTRACT_V2 §5).
-- ``esphome/BLE_FIELD_MATRIX.md``: every field with its citation, the entity it
+- ``jk-ble-gateway/BLE_FIELD_MATRIX.md``: every field with its citation, the entity it
   feeds and, for settings, how it is written.
 
 ``scripts/build_ble_field_table.py`` writes both; a test asserts the committed
@@ -87,7 +87,7 @@ def _row(f: BleField) -> dict[str, Any]:
     return row
 
 
-# The ESP page (esphome/web/gateway.js) and CONTRACT_V2 use "24S" | "32S" | "both".
+# The ESP page (jk-ble-gateway/web/gateway.js) and CONTRACT_V2 use "24S" | "32S" | "both".
 _PAGE_VARIANT: dict[str, str] = {"all": "both", "24s": "24S", "32s": "32S"}
 
 

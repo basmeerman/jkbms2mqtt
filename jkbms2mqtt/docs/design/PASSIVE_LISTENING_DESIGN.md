@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Document | `PASSIVE_LISTENING_DESIGN.md` |
-| Status | Implemented in 2.6.0; kept as design background. The add-on manual, [Passive listening](../DOCS.md#passive-listening), describes current behaviour. Decisions of 30 November 2026 are incorporated in §5, §8 and §9. |
+| Status | Implemented in 2.6.0; kept as design background. The add-on manual, [Passive listening](../../DOCS.md#passive-listening), describes current behaviour. Decisions of 30 November 2026 are incorporated in §5, §8 and §9. |
 | Date | 29 November 2026 |
 | Project | [basmeerman/jkbms2mqtt](https://github.com/basmeerman/jkbms2mqtt) |
 | Baseline examined | Version 2.5.2, commit `ee86265232ecf354a1a5c85664fd24fbc0f858b0` |
@@ -465,7 +465,7 @@ Both are computed only from `bms_ids` and `dashboard_cells` ([`dashboard.py`][ow
 1. Migration script BMS 1 → BMS 0 (§5.1).
 2. Start the add-on in `passive_listening`. After two cycles (approx. 10 s) all six packs are confirmed and `dashboard.yaml` and the package are written again.
 3. In Home Assistant: reload **Developer tools → YAML → Template entities**, so that the bank template sensors use `bms_0`. The YAML dashboard loads after a browser refresh.
-4. Check with `dashboards/out/verify-entities.jinja` (Developer tools → Template): every expected entity exists. Then adjust any hand-made cards with `bms_1`; the migration script lists them.
+4. Check with `ha-dashboards/out/verify-entities.jinja` (Developer tools → Template): every expected entity exists. Then adjust any hand-made cards with `bms_1`; the migration script lists them.
 
 ## 10. Execution: demonstrate locally first, then integrate
 
@@ -503,7 +503,7 @@ The following verifications cover the concrete risks of this change:
 
 | Phase | Status 30 November 2026 |
 | --- | --- |
-| 1. Check the gateway | **Done.** Waveshare RS485 TO ETH (B), firmware V1.452, on RS485-2 of master 0. Settings: TCP Server, port 502, Protocol None, 115200 8N1, Multi-host No, No-Data-Restart Disable. The TX LED stayed off during the captures. |
+| 1. Check the gateway | **Done.** Waveshare RS485 TO POE ETH (B), firmware V1.452, on RS485-2 of master 0. Settings: TCP Server, port 502, Protocol None, 115200 8N1, Multi-host No, No-Data-Restart Disable. The TX LED stayed off during the captures. |
 | 2. Local reception | **Done.** Captures of 2 and 10 minutes; 0 bytes sent, 0 bytes unrecognised. |
 | 3. Offline analysis | **Done.** Cycle median 4.84 s (4.74–4.94 s). Per slave the master requests `0x1620` (status) and `0x161E` (settings), probes addresses 1 and 7–15, and sends its own frames with ACK address 0. `0x161C` (device info) never occurs. Frames are 300 bytes with a `sum8` checksum (1487/1487), followed by an ACK of 8 bytes, without padding. |
 | 4. Pack attribution | **Done for live values.** Voltage, current and SoC per address (offsets 150, 158, 173) compared with the JK app and approved by the user. Cell series and settings not yet compared. |
