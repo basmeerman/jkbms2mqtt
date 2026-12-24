@@ -26,8 +26,8 @@ import asyncio
 import sys
 from dataclasses import dataclass
 
+from pymodbus import FramerType
 from pymodbus.client import AsyncModbusTcpClient
-from pymodbus.framer import FramerType
 
 from jkbms2mqtt.protocol.jk_modbus import (
     BASE_INFO,

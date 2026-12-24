@@ -21,6 +21,6 @@ JK BMS dumps can contain secrets in plain text. Remove these before posting them
 - JK BMS have no authentication on RS485, and Bluetooth LE needs no pairing: anyone on the bus or in radio range can
   talk to the BMS.
 - Bluetooth writes additionally need an HMAC key shared by add-on and gateway:
-  [`CONTRACT_V2.md`](jkbms2mqtt/esphome/CONTRACT_V2.md) §4. Gateway security notes:
-  [`GATEWAY_SETUP.md`](jkbms2mqtt/esphome/GATEWAY_SETUP.md) §9.
+  [`CONTRACT_V2.md`](jk-ble-gateway/CONTRACT_V2.md) §4. Gateway security notes:
+  [`GATEWAY_SETUP.md`](jk-ble-gateway/GATEWAY_SETUP.md) §9.
 - MQTT and the gateway's web pages use plain connections on the LAN. Keep them on a trusted network.

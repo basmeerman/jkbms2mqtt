@@ -1,6 +1,6 @@
 """Measured DC usage per pack: trapezoid integration of V·I and I (spec §10 "Measured usage").
 
-Pure module: no I/O, no clock. Contract C7 in ``docs/bbc/CONTRACTS.md``.
+Pure module: no I/O, no clock. Contract C7 in ``ha-dashboards/CONTRACTS.md``.
 
 Sign convention: ``current_a`` + = charging, − = discharging (``JkRealtime.total_current_a``).
 Power is the backend-internal product V × I of the same sample (``POWER_SOURCE``); it is never

@@ -1,6 +1,6 @@
 """Home Assistant entity ids of the bridge's entities, derived from the entity table.
 
-Standard library only, so the dashboard generator, ``dashboards/check_entities.py`` and
+Standard library only, so the dashboard generator, ``ha-dashboards/check_entities.py`` and
 the history import can name entities without the bridge's runtime dependencies
 (issue #24).
 

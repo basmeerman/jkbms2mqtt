@@ -1,4 +1,4 @@
-// 3.1 user changes to the Battery Bank dashboard (docs/bbc/PLAN.md §9):
+// 3.1 user changes to the Battery Bank dashboard (ha-dashboards/design/PLAN.md §9):
 // bank header tiles + pack links, footer, pack-row cell tiles, blue/red cell
 // borders, pack-card probes, section headings, legend applicability per tab,
 // one settings section with a section-wide write note.
@@ -306,7 +306,7 @@ test("Setting rows: no per-row passive subtext; differing reasons stay per row",
 
 // ---- Legend applicability: render the generated views ------------------------------------
 
-const DASH_FILE = new URL("../../../dashboards/out/battery_bank_compact.yaml", import.meta.url);
+const DASH_FILE = new URL("../../../ha-dashboards/out/battery_bank_compact.yaml", import.meta.url);
 const generated = parseYaml(readFileSync(DASH_FILE, "utf8"));
 
 test("generated dashboard: title 'Battery Bank', stable url, one settings card with section rows", () => {

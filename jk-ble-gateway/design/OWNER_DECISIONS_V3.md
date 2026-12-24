@@ -52,7 +52,7 @@ Display **setpoint**, **time elapsed**, and **actual charging phase** as differe
 - Serial/TCP writes continue through existing Modbus pipeline under basic/safety gates. Extend supported RS485 fields and settings only with verified read/write/register addressing and rollback.
 - BLE ESP32 is a **protocol translator**. Bridge owns `/set` authority, type/range/cross-field safety checks, per-pack serialization, operation ID, read-before-write, command/ack, read-after-write verification, audit, timeout and 'unknown outcome'. ESPHome publishes no HA commands/controls directly.
 - Dangerous operations (charger/discharger switching, MOSFET emergency, calibration, communication/CAN/RS485 protocols, BMS address, shutdown/restart/factory reset, passwords) **must not** be exposed as ordinary basic toggles. Either critical maintenance flow with independent explicit authorization and procedures or disabled entirely until tested.
-- Credential provisioning remains protected bridge→gateway, never retained or emitted as HA state; see [CONTRACT_V2.md](CONTRACT_V2.md) §4.
+- Credential provisioning remains protected bridge→gateway, never retained or emitted as HA state; see [CONTRACT_V2.md](../CONTRACT_V2.md) §4.
 - BLE write changes must not interrupt CAN or native JK-master RS485 communication to Cerbo, verified with on-hardware tests. Never claim these guarantees from source code alone.
 
 ## D5 — permanent BLE links
@@ -62,7 +62,7 @@ gateway has a free link. The target hardware is the Waveshare ESP32-S3-ETH.
 
 **Outcome (2026-12-18):** the ESP32-S3 radio keeps five streaming links stable and refuses the sixth
 ([ESP_MEMORY_BUDGET_S3.md](ESP_MEMORY_BUDGET_S3.md)). A bank of six therefore uses two gateways with three packs each;
-one gateway with six packs configured rotates ([GATEWAY_SETUP.md](GATEWAY_SETUP.md) §6b).
+one gateway with six packs configured rotates ([GATEWAY_SETUP.md](../GATEWAY_SETUP.md) §6b).
 
 ## D6 — extra RS485 fields MUST be supported on serial and TCP, not just compared
 

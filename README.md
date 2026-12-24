@@ -1,6 +1,6 @@
 # jkbms2mqtt — JK-BMS battery monitoring for Home Assistant
 
-![Battery Bank dashboard — bank page](docs/bbc/screenshots/Bank_light.png)
+![Battery Bank dashboard — bank page](ha-dashboards/screenshots/Bank_light.png)
 
 Bring your **JK-BMS battery bank into Home Assistant**. This add-on reads every
 pack over RS485 (Modbus) or Bluetooth and publishes live data to MQTT with auto-discovery —
@@ -9,6 +9,18 @@ balancing, cycle counts and alarms — for a single pack or a whole multi-pack
 array. It ships a **ready-made dashboard** (the one above) that the add-on
 installs for you, and optional, safety-gated controls to change BMS settings
 from Home Assistant.
+
+## Three parts
+
+| Part | Folder | What it is |
+|---|---|---|
+| 1. **Bridge** | [`jkbms2mqtt/`](jkbms2mqtt/README.md) | Home Assistant add-on that reads the packs and publishes them over MQTT |
+| 2. **Bluetooth gateway** | [`jk-ble-gateway/`](jk-ble-gateway/README.md) | ESP32-S3 firmware; only if you read the packs over Bluetooth |
+| 3. **Dashboard** | [`ha-dashboards/`](ha-dashboards/README.md) | The Battery Bank dashboard; installed by the bridge |
+
+**Building a battery bank?** Start with the [build guide](docs/BUILD_GUIDE.md): which
+link to choose, parts, wiring and order of work. How the parts connect:
+[architecture](docs/ARCHITECTURE.md).
 
 ## What you get
 
@@ -27,11 +39,11 @@ from Home Assistant.
   make basic or safety-critical settings *editable*.
 - **Multi-pack** — up to 15 packs on one RS485 bus, over a TCP gateway or USB-RS485.
 - **Bluetooth without wiring to the BMS** — one or more ESP32-S3 gateways with
-  the [firmware in this repository](jkbms2mqtt/esphome/README.md).
+  the [firmware in this repository](jk-ble-gateway/README.md).
 
 |  |  |
 |---|---|
-| ![Overview](docs/bbc/screenshots/Overview_light.png) | ![Pack page](docs/bbc/screenshots/Pack_03_light.png) |
+| ![Overview](ha-dashboards/screenshots/Overview_light.png) | ![Pack page](ha-dashboards/screenshots/Pack_03_light.png) |
 
 ## Requirements
 
@@ -39,10 +51,12 @@ from Home Assistant.
   easy choice).
 - For RS485: one or more **JK-BMS** packs with **UART1 protocol set to `001 — JK BMS RS485
   Modbus V1.0`** and unique DIP-switch addresses (`1..15`; `0` is a JK master, for passive listening).
-- For RS485: a **serial-over-IP gateway** (Elfin EW10/EW11, USR-W630, Waveshare, …) **or** a
+- For RS485: a transparent **RS485-to-Ethernet gateway**, here the
+  [Waveshare RS485 TO POE ETH (B)](docs/hardware/rs485-gateway.md), **or** a
   **USB-to-RS485 adapter** between the bus and Home Assistant.
-- For Bluetooth instead of RS485: a Waveshare **ESP32-S3-ETH** per group of up to
-  five packs — see the [gateway guide](jkbms2mqtt/esphome/README.md).
+- For Bluetooth instead of RS485: a
+  [Waveshare ESP32-S3-ETH with PoE](docs/hardware/ble-gateway.md) per group of up to
+  five packs.
 
 See the [add-on manual](jkbms2mqtt/DOCS.md) for wiring diagrams and the full
 hardware checklist.
@@ -101,44 +115,35 @@ add-on knows: a new pack gets its page by itself, a pack you take out of
 marked as not reporting. Refresh the browser to see a change. See the
 [manual](jkbms2mqtt/DOCS.md#battery-bank-dashboard) for the rare extra steps.
 
-> **Upgrading from 3.1 or earlier?** The old *JK-BMS* dashboard is no longer
-> generated — see [MIGRATION.md](MIGRATION.md) "3.1 → 3.2" to remove it.
-
-> **Upgrading from a build before 2.2.0?** Home Assistant never renames an
-> entity it has already registered, so your ids may still read
-> `sensor.bms_1_total_pack_voltage` or `sensor.bms_1_device_total_voltage`
-> while the dashboard now expects `sensor.bms_1_total_voltage`. Run
-> [`scripts/rename_entities.py`](jkbms2mqtt/scripts/rename_entities.py) once to
-> migrate them — see [MIGRATION.md](MIGRATION.md#entity-ids).
-
 That's it. To make settings editable, enable `enable_basic_writes` /
 `enable_safety_writes` (⚠️ safety thresholds can damage cells — see the
 [add-on manual](jkbms2mqtt/DOCS.md#writes)).
 
 ## Documentation
 
-**Using it**
-- 📖 [Add-on manual](jkbms2mqtt/DOCS.md) — wiring, every config option,
-  the dashboard, writes, troubleshooting. (Also shown in HA's add-on
-  *Documentation* tab.)
-- 📊 [Battery Bank dashboard](jkbms2mqtt/DOCS.md#battery-bank-dashboard) —
-  setup, what it shows, how it follows your packs.
-- 📡 [Bluetooth gateway](jkbms2mqtt/esphome/README.md) — hardware, flashing,
-  setup, several gateways, replacing one.
+**Building and using it**
+- [Build guide](docs/BUILD_GUIDE.md) — from bare packs to a working dashboard.
+- [Hardware](docs/hardware/README.md) — RS485 gateway, Bluetooth gateway and case,
+  JK connector images.
+- [Add-on manual](jkbms2mqtt/DOCS.md) — every option, the dashboard, writes,
+  troubleshooting. Also in Home Assistant's add-on *Documentation* tab.
+- [Bluetooth gateway setup](jk-ble-gateway/GATEWAY_SETUP.md) — flashing, setup,
+  several gateways, replacing one.
 
 **Reference**
-- [Entity reference](jkbms2mqtt/docs/ENTITIES.md) — every published entity, its
-  unit, and which write tier (if any) controls it.
-- [Migration guide](MIGRATION.md) — upgrade notes per version, MQTT topic naming
-  and the two-tier write-safety model.
+- [Architecture](docs/ARCHITECTURE.md) — the three parts and their interfaces.
+- [Entity reference](jkbms2mqtt/docs/ENTITIES.md) — every entity, its MQTT topic,
+  unit and write tier.
 
 **For contributors**
-- [Contributing & developer guide](CONTRIBUTING.md) — architecture, dev setup,
+- [Contributing & developer guide](CONTRIBUTING.md) — repository layout, dev setup,
   tests/CI, and the protocol-verification docs.
 
 ## License
 
 MIT — see [`LICENSE`](LICENSE); its scope is in [`NOTICE`](NOTICE). The wiring images under
-[`jkbms2mqtt/docs/wiring/`](jkbms2mqtt/docs/wiring/) are reused from
+[`docs/hardware/wiring/`](docs/hardware/wiring/README.md) are reused from
 [phinix-org/Multiple-JK-BMS-by-Modbus-RS485](https://github.com/phinix-org/Multiple-JK-BMS-by-Modbus-RS485)
-under the Apache License 2.0.
+under the Apache License 2.0. The printable
+[gateway case](docs/hardware/case/LICENSE.md) is an adaptation of a design by pb-tec under
+CC BY-NC-SA 4.0 (no commercial use).

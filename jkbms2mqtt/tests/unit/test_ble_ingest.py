@@ -238,7 +238,7 @@ class TestStream:
 
 
 def _vectors() -> list[dict[str, str]]:
-    text = (ADDON / "esphome" / "CONTRACT_V2_TEST_VECTORS.md").read_text()
+    text = (ADDON.parent / "jk-ble-gateway" / "CONTRACT_V2_TEST_VECTORS.md").read_text()
     key = re.search(r"key_hex = ([0-9a-f]{64})", text)
     assert key
     found = re.findall(r"canonical = (\S+)\nhmac      = (\S+)\nmessage   = (\S+)", text)

@@ -3,7 +3,7 @@
 No ESP32 or BMS needed. Run from the repository root:
 
 ```sh
-jkbms2mqtt/esphome/components/jk_ble_gateway/tests/run_tests.sh
+jk-ble-gateway/components/jk_ble_gateway/tests/run_tests.sh
 ```
 
 or step by step:
@@ -12,24 +12,24 @@ or step by step:
 # C++ (clang or g++, C++17): frame reassembly, checksum, password zeroing,
 # HMAC verify / expiry / counter / deny list, reconnect backoff
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  jkbms2mqtt/esphome/components/jk_ble_gateway/tests/test_core.cpp -o /tmp/jkgw_test_core
+  jk-ble-gateway/components/jk_ble_gateway/tests/test_core.cpp -o /tmp/jkgw_test_core
 /tmp/jkgw_test_core
 
 # C++: runtime settings (config_core.h)
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  jkbms2mqtt/esphome/components/jk_ble_gateway/tests/test_config.cpp -o /tmp/jkgw_test_config
+  jk-ble-gateway/components/jk_ble_gateway/tests/test_config.cpp -o /tmp/jkgw_test_config
 /tmp/jkgw_test_config
 
 # C++: the shared contract test vectors
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  jkbms2mqtt/esphome/components/jk_ble_gateway/tests/test_contract_vectors.cpp -o /tmp/jkgw_test_vectors
+  jk-ble-gateway/components/jk_ble_gateway/tests/test_contract_vectors.cpp -o /tmp/jkgw_test_vectors
 /tmp/jkgw_test_vectors
 
 # JavaScript (Node >= 18): field-table format, browser decoder, 24S/32S selection,
 # in-place table update without rebuilds or rewrites of unchanged cells
-node jkbms2mqtt/esphome/components/jk_ble_gateway/tests/test_page.cjs
+node jk-ble-gateway/components/jk_ble_gateway/tests/test_page.cjs
 # Setup/admin page helpers
-node jkbms2mqtt/esphome/components/jk_ble_gateway/tests/test_admin.cjs
+node jk-ble-gateway/components/jk_ble_gateway/tests/test_admin.cjs
 ```
 
 What is covered:

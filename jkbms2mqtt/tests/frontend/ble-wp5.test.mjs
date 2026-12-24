@@ -2,7 +2,7 @@
 // charge-status comparison, the O12 timeline on Capacity, settings rows that
 // are writable over Bluetooth / not supported by the BMS / read-only, and
 // legends that list only what each tab shows. Rendered from the committed
-// generator sample dashboards/out/battery_bank_compact.bluetooth.yaml.
+// generator sample ha-dashboards/out/battery_bank_compact.bluetooth.yaml.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -19,8 +19,8 @@ const charge = await mod("charge.js");
 const legend = await mod("legend.js");
 const row = await mod("setting-row.js");
 
-const BLE_FILE = new URL("../../../dashboards/out/battery_bank_compact.bluetooth.yaml", import.meta.url);
-const SERIAL_FILE = new URL("../../../dashboards/out/battery_bank_compact.yaml", import.meta.url);
+const BLE_FILE = new URL("../../../ha-dashboards/out/battery_bank_compact.bluetooth.yaml", import.meta.url);
+const SERIAL_FILE = new URL("../../../ha-dashboards/out/battery_bank_compact.yaml", import.meta.url);
 const ble = parseYaml(readFileSync(BLE_FILE, "utf8"));
 const serial = parseYaml(readFileSync(SERIAL_FILE, "utf8"));
 

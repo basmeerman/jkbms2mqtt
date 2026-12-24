@@ -3,7 +3,7 @@
 Every MQTT entity the add-on publishes for each BMS, with its topic, unit,
 display precision, access state, and the **HA device-page section** it lands
 in. These entities exist with every protocol; the extra Bluetooth entities are
-listed in [`../esphome/BLE_FIELD_MATRIX.md`](../esphome/BLE_FIELD_MATRIX.md).
+listed in [`jk-ble-gateway/BLE_FIELD_MATRIX.md`](../../jk-ble-gateway/BLE_FIELD_MATRIX.md).
 Every register offset and encoding is calibrated against
 [`specifications/BMS.RS485.Modbus.V1.1.pdf`](specifications/BMS.RS485.Modbus.V1.1.pdf)
 (see [`specifications/README.md`](specifications/README.md)); deviations are
@@ -22,23 +22,39 @@ device page sorts it into one of four sections:
 | **Diagnostics** | `diagnostic` | Read-only debug / lifetime / static info: model, hw, sw, serial number, cycle count, cycle capacity, runtime, SoH, raw alarm bitmap, present cell count, per-cell internal resistances. Also the read-only twin of every setting: Home Assistant does not allow `config` on sensors. |
 
 A write tier never adds or removes an entity. On every start the bridge clears
-the retained discovery configs of cells above the present cell count, of
-unverified entities while `debug_unverified_fields` is off, and of the entity
-types that versions before 2.5.0 published for a setting.
+the retained discovery configs of cells above the present cell count and of
+unverified entities while `debug_unverified_fields` is off.
 
 See HA's own definition at
 [developers.home-assistant.io/docs/core/entity/#categorizing-entities](https://developers.home-assistant.io/docs/core/entity/#categorizing-entities).
+
+## MQTT topic naming
+
+Every pack topic is `<bms_name>/<suffix>`. `<bms_name>` is
+`<bms_name_prefix>_<address>`: the prefix defaults to `BMS`, the address is the
+bus address (DIP switches). `bms_ids: 1,2,3` gives `BMS_1/…`, `BMS_2/…`,
+`BMS_3/…`; a JK master is `BMS_0/…`. The Home Assistant device id is
+`BMS_<address>_device`. The suffixes follow the convention widely used in other
+JK BMS integrations for Home Assistant.
+
+Each writable setting has two topics:
+
+- state: `<bms_name>/control/<param>`
+- command: `<bms_name>/control/<param>/set`
+
+The discovery payload carries the `min` / `max` / `step` bounds. A command for a
+write tier that is off is rejected; see [Writes](../DOCS.md#writes). Topics that
+do not belong to one entity are under [Service topics](#service-topics).
 
 ## Entity ids
 
 Home Assistant derives every id from the device name plus the entity name
 (`has_entity_name`), so `BMS_1` + "Total voltage" becomes
 `sensor.bms_1_total_voltage`. The bridge sends the same id as
-`default_entity_id`, which keeps the device's area out of new ids (since 3.3.1).
+`default_entity_id`, which keeps the device's area out of new ids.
 
 Renaming an entity changes its id for *new* installs only: HA never renames an
-entity it has already registered. `scripts/rename_entities.py` migrates an
-existing install (see [MIGRATION.md](../../MIGRATION.md#entity-ids)).
+entity it has already registered.
 
 The **Description** columns in the tables further down are documentation, not
 the HA name. The names and the ids they produce are listed here, for `BMS_1`:
@@ -230,7 +246,7 @@ while both say `online`:
 
 - `jkbms2mqtt/availability` — the bridge's MQTT last-will;
 - `<bms_name>/availability` — the pack's data is current. A pack that stops
-  answering becomes **unavailable** (all modes, since 3.0).
+  answering becomes **unavailable**.
 
 A `…_control` entity also needs its write tier to be on. `last_seen` ignores all
 of them and keeps showing when data was last received. HA's own `last_updated`
@@ -313,6 +329,17 @@ the BMS app screenshots.
 | `control/pack_capacity_setting` | `pack_capacity_setting` | Ah | Configured pack capacity (drives SoC scaling) |
 | `control/short_circuit_protection_delay_us` | `short_circuit_protection_delay_us` | µs | Short-circuit protection trip delay |
 
+## Reading behaviour (RS485, active polling)
+
+- Framing, CRC and transaction order are handled by `pymodbus`; the length of a
+  reply follows from its request.
+- Average, minimum, maximum and delta cover only the cells the BMS reports as
+  present (bitmap at register `0x1220`). Delta is `max − min`.
+- The baud rate is fixed at 115200 and is not an option.
+- Real-time data is read in three blocks (`0x1200/120`, `0x1278/50`,
+  `0x12F0/16`). If the second or third fails, its fields are filled with zeros
+  and the rest is still published.
+
 ## Service topics
 
 | Topic | Direction | Description |
@@ -329,7 +356,7 @@ These fields appear in some other JK-BMS bridges but cannot be read through
 the standard JK RS485 Modbus V1.0 / V1.1 register map (verified against
 [`specifications/`](specifications/)). With `protocol: bluetooth` the bridge
 publishes the ones the BLE frames carry
-([BLE field matrix](../esphome/BLE_FIELD_MATRIX.md)):
+([BLE field matrix](../../jk-ble-gateway/BLE_FIELD_MATRIX.md)):
 
 - `charge_status` / `charge_status_time` — the "Bulk / Float" FSM state the
   BMS app shows; not in V1.1 Modbus register map at any address.

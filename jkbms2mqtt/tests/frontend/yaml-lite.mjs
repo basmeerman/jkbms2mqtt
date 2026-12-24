@@ -1,5 +1,5 @@
 // Minimal YAML reader for the committed generator output
-// (dashboards/out/battery_bank_compact.yaml, written by PyYAML `yaml.dump`):
+// (ha-dashboards/out/battery_bank_compact.yaml, written by PyYAML `yaml.dump`):
 // block mappings, indentless block sequences, plain / single-quoted /
 // double-quoted scalars wrapped over several lines, `|` literals, `[]`/`{}`.
 // Test-only: the dev tooling has no YAML dependency and the add-on needs none.

@@ -1,7 +1,7 @@
 # Battery Bank Compact — interface contracts
 
-The current contracts between the parts of the add-on. The spec is `docs/bbc/SPEC_v1.3.md`,
-the plan `docs/bbc/PLAN.md` (decisions in §6, storage in §8). If a contract
+The current contracts between the parts of the add-on. The spec is `ha-dashboards/design/SPEC_v1.3.md`,
+the plan `ha-dashboards/design/PLAN.md` (decisions in §6, storage in §8). If a contract
 below turns out wrong, stop and report — do not silently diverge; other packages build against it.
 
 General rules (all packages):
@@ -153,7 +153,7 @@ HA entities on the bridge device (object ids, entity ids `sensor.jkbms2mqtt_bank
 `bank_max_temperature` (°C, attr pack), `bank_nominal_energy` (kWh), `bank_packs_current`
 (count, attr `expected`), `bank_alarm_packs` (count), `bank_direction` (enum). Unknown → payload
 `None`. Subtotals as attributes (`subtotal`, `subtotal_packs`). Published at most once per 5 s,
-not retained. Legacy HA template package stayed (deprecated) in 3.0-3.1; no longer written since 3.2.
+not retained.
 
 ## C4 Settings metadata (`settings_meta.py`, pure data)
 

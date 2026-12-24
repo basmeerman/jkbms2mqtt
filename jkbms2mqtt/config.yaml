@@ -42,7 +42,7 @@ backup_exclude:
 # what suppresses the "Show unused optional configuration options" toggle in
 # the HA Configuration tab. Options are grouped (one level deep, the maximum
 # the Supervisor supports for a dict); translations/en.yaml gives each group
-# and option its label and description. 2.5.x flat options are migrated into
+# and option its label and description. Flat options are moved into
 # these groups on the first start (src/jkbms2mqtt/options_migration.py).
 options:
   connection:
@@ -108,7 +108,7 @@ schema:
     enable_safety_writes: bool
   passive_listening:
     stale_after_s: float(5,600)
-  # protocol=bluetooth only (esphome/CONTRACT_V2.md). gateway_id: gateway ids
+  # protocol=bluetooth only (jk-ble-gateway/CONTRACT_V2.md). gateway_id: gateway ids
   # separated by ";" (which packs each serves is learnt), or "<id>: <addresses>"
   # per gateway (fixed); checked against bms_ids at startup (config.parse_gateways). gateway_id and a non-empty
   # bms_ids are checked at startup; command_key is 64 hex characters or empty.

@@ -1,6 +1,6 @@
 """Offline analysis of a passive RS485 capture — what is actually on the bus?
 
-Phase 3 of ``docs/PASSIVE_LISTENING_DESIGN.md``. Reads a
+Phase 3 of ``docs/design/PASSIVE_LISTENING_DESIGN.md``. Reads a
 ``jkbms2mqtt-passive-capture/1`` file written by ``passive_capture.py`` and
 reports, without assuming a protocol layout:
 

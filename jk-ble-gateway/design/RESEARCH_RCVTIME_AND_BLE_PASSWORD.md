@@ -144,7 +144,7 @@ Static-info fields already decoded: model 0x1400, HW 0x1410, SW 0x1418 and seria
 | batmon-ha | `bmslib/models/jikong.py:58, 161–162` | Builds write frames with no auth. Warns "JK usually does not use a pairing PIN". |
 | dbus-serialbattery | `etc/dbus-serialbattery/bms/jkbms_brn.py:381, 602–609` | Writes with no password. Its comment "auth-mechanism?" is a guess. |
 | Owner HW capture | `scripts/captures/BMS_1_sweep.txt:146–148`; `BMS_1.txt:~74–78` | Plaintext device and settings passwords at bytes 0x38 and 0x70 in a public repo. |
-| Owner decisions | `esphome/OWNER_DECISIONS_V3.md:27, 54, 177` (feature branch) | Passwords must never be MQTT-retained or HA entities. Password operations are not ordinary toggles. |
+| Owner decisions | `jk-ble-gateway/design/OWNER_DECISIONS_V3.md:27, 54, 177` (feature branch) | Passwords must never be MQTT-retained or HA entities. Password operations are not ordinary toggles. |
 
 ### Open points / what needs a hardware capture
 

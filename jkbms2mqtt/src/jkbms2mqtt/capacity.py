@@ -1,6 +1,6 @@
 """Automatic capacity estimate ``soc_dc_estimate_v1`` and its aggregations (spec §5, §10).
 
-Pure module: no I/O, no clock. Contract C7 in ``docs/bbc/CONTRACTS.md``. Every value returned
+Pure module: no I/O, no clock. Contract C7 in ``ha-dashboards/CONTRACTS.md``. Every value returned
 is a plain frozen dataclass a store can persist as-is.
 
 The estimate is *not* an independent capacity test or SoH: it is measured net DC energy divided
