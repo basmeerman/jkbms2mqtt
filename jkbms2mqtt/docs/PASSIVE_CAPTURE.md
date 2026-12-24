@@ -1,8 +1,10 @@
 # Passive capture runbook — listening to the JK master bus
 
-Phases 1–3 of [`feature-passive-listning.md`](../../feature-passive-listning.md):
-configure the gateway as a silent tap, record raw bus traffic, and analyse it
-offline. Nothing here decodes values into MQTT yet.
+Phases 1–3 of [`PASSIVE_LISTENING_DESIGN.md`](PASSIVE_LISTENING_DESIGN.md) ("spec"
+below): configure the gateway as a silent tap, record raw bus traffic, and analyse
+it offline. The add-on itself decodes this traffic since 2.6.0
+(`topology: passive_listening`); use this runbook for a new installation or to
+diagnose one.
 
 Bank: JK master at bus address 0 (physical BMS 1), slaves 2–6, master → CAN →
 Cerbo GX. Gateway: Waveshare RS485 TO ETH (B) on the master's RS485-2 port.

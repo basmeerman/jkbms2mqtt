@@ -1,6 +1,6 @@
 """Passive RS485 capture — record every byte on the bus, transmit nothing.
 
-Phase 2 of ``feature-passive-listning.md``: before any decoder exists, find out
+Phase 2 of ``docs/PASSIVE_LISTENING_DESIGN.md``: before any decoder exists, find out
 what the JK master (bus address 0) and its slaves actually put on the wire.
 
 ZERO-TRANSMIT GUARANTEE

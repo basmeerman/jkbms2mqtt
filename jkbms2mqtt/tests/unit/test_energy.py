@@ -1,4 +1,4 @@
-"""Energy integration, bucketing, coverage and EFC (spec §10 "Gemeten gebruik", CAP-01/02/07)."""
+"""Energy integration, bucketing, coverage and EFC (spec §10 "Measured usage", CAP-01/02/07)."""
 
 from __future__ import annotations
 

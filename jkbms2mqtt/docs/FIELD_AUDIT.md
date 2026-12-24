@@ -6,8 +6,10 @@ Cross-checked against three sources:
 2. **Hardware capture** — [`../scripts/captures/BMS_1.txt`](../scripts/captures/BMS_1.txt) (PB2A16S20P, fw 15.41).
 3. **BMS app values** — recorded textually in the capture's anchor section; original phone screenshots removed from the repo.
 
-The spec uses **byte offsets** from the block base; Modbus register address =
-`block_base + (byte_offset / 2)`. Each `UINT32` field spans two consecutive
+The spec uses **byte offsets** from the block base; the register addresses in this
+document are word indices, `block_base + (byte_offset / 2)`. Writes go to
+`block_base + byte_offset` instead, see
+[`specifications/README.md`](specifications/README.md#how-to-read-the-spec-tables). Each `UINT32` field spans two consecutive
 Modbus registers (high word first).
 
 Verdict legend:
@@ -43,8 +45,8 @@ Verdict legend:
 | `SOCSOH\|Precharge` | `0xB8` | `0x125C` | `0x5C` | **MATCH** |
 | `RunTime` | `0xBC..0xBF` | `0x125E..0x125F` | `0x5E..0x5F` | **MATCH** |
 | `Charge\|Discharge` | `0xC0` | `0x1260` | `0x60` | **MATCH** |
-| `Heating` (**low** byte of) | `0xD0..0xD1` | `0x1268` | **FIXED twice** — was speculative `0x65`; later wrong byte (high) within `0x1268`. BMS_1 sweep confirmed the heater bit is the **low** byte and the app showed `Heating: OFF` matching reg `0x1268 = 0xFF00`. |
-| `HeatCurrent` | `0xE6` | `0x1273` | **FIXED** — was at speculative `0x64` (which is actually `TimeCOCPR`) |
+| `Heating` (**low** byte of) | `0xD0..0xD1` | `0x1268` | `0x68` | **FIXED twice** — was speculative `0x65`; later wrong byte (high) within `0x1268`. BMS_1 sweep confirmed the heater bit is the **low** byte and the app showed `Heating: OFF` matching reg `0x1268 = 0xFF00`. |
+| `HeatCurrent` | `0xE6` | `0x1273` | `0x73` | **FIXED** — was at speculative `0x64` (which is actually `TimeCOCPR`) |
 | `TempBat 3` | `0xF8` | `0x127C` | empirical `0xF4` | **FW-DEVIATION** — spec'd reg reads zero on PB2A16S20P; data lives at `0x12F4` |
 | `TempBat 4` | `0xFA` | `0x127D` | empirical `0xF5` | **FW-DEVIATION** |
 | `TempBat 5` | `0xFC` | `0x127E` | empirical `0xF6` | **FW-DEVIATION** |
@@ -83,19 +85,19 @@ Verdict legend:
 | `TMPMosOT` | `0x64` | `0x1032` | `0x1032` | **MATCH** |
 | `TMPMosOTPR` | `0x68` | `0x1034` | `0x1034` | **MATCH** |
 | `CellCount` | `0x6C` | `0x1036` | `0x1036` | **MATCH** |
-| `BatChargeEN` (BOOL) | `0x70` | `0x1038` | **RESTORED** — wrongly removed in PR #3 |
-| `BatDisChargeEN` (BOOL) | `0x74` | `0x103A` | **RESTORED** |
-| `BalanEN` (BOOL) | `0x78` | `0x103C` | **RESTORED** |
+| `BatChargeEN` (BOOL) | `0x70` | `0x1038` | `0x1038` | **RESTORED** — wrongly removed in PR #3 |
+| `BatDisChargeEN` (BOOL) | `0x74` | `0x103A` | `0x103A` | **RESTORED** |
+| `BalanEN` (BOOL) | `0x78` | `0x103C` | `0x103C` | **RESTORED** |
 | `CapBatCell` (`pack_capacity_setting`) | `0x7C` | `0x103E` | `0x103E` | **MATCH** |
 | `SCPDelay` (μs) | `0x80` | `0x1040` | `0x1040` | **MATCH** |
 | `VolStartBalan` | `0x84` | `0x1042` | `0x1042` | **MATCH** |
 | `CellConWireRes[0..31]` (μΩ writable) | `0x88..0x104` | `0x1044..0x1082` | — | **NOT EXPOSED** — 32 entities of low value to typical HA users; skip until requested |
-| `DevAddr` | `0x108` | `0x1084` | — | **NOT EXPOSED** — matches the user's `bms_ids` config; redundant |
+| `DevAddr` | `0x108` | `0x1084` | — | **NOT EXPOSED** — matches the `bms_ids` option; redundant |
 | `TIMProdischarge` | `0x10C` | `0x1086` | — | **NOT EXPOSED** — niche; skip until requested |
 | packed-bit register | `0x114` | `0x108A` (spec) | `0x1114` (empirical) | **FW-DEVIATION** — restored to `0x1114` after BMS_1 sweep showed reg `0x108A = 0x0000` while app had `ChargingFloatMode / Discharge OCP 2 / Discharge OCP 3` ON. Reg `0x1114 = 0x3200` (bits 9 / 12 / 13) matches the three ON toggles on PB2A16S20P. Same byte-as-register firmware deviation as `TempBat3/4/5`. |
 | `TIMSmartSleep` (UINT8 hours) | `0x118` | `0x108C` | — | **NOT EXPOSED** — niche |
 
-## Packed-bit register (UINT16 at `0x108A`)
+## Packed-bit register (UINT16, spec byte `0x114`, read and written at `0x1114`)
 
 V1.1 bit positions (V1.0 only had bits 0–6):
 

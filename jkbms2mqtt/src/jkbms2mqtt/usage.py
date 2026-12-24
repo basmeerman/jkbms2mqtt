@@ -4,7 +4,7 @@
 ``energy.Integrator`` and a ``capacity.RunDetector``; every good reading of either topology
 arrives here through ``Catalog.on_sample``, so both modes integrate identically.
 
-Integration rules (spec §10 "Gemeten gebruik"):
+Integration rules (spec §10 "Measured usage"):
 
 * The gap limit is the catalog's ``gap_limit_s`` (3·T of that pack).
 * ``source_seq`` changes on every MQTT session, bus reconnect and add-on start (``new_source``),

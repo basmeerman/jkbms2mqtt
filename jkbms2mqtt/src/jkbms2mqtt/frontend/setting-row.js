@@ -1,5 +1,5 @@
 // <bbc-setting-row>: one BMS setting as a row inside a native `entities`
-// card (spec §6 "Instellingen in één kolom", §11, contract C5).
+// card (spec §6 "Settings in one column", §11, contract C5).
 //
 // - Two labels: readable English main label, and below it `BMS: <app-label>`
 //   in the secondary theme colour, or "BMS label not verified" (SET-07/08).

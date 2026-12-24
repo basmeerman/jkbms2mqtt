@@ -17,15 +17,23 @@ implementation-vs-spec deviation.
 
 The register tables in V1.0 / V1.1 use **byte offsets** from the indicated block
 base (`0x1000` settings, `0x1200` real-time, `0x1400` info, `0x1600` commands).
-To convert a spec byte offset to a Modbus register address:
+Two conversions are in use:
 
 ```
-modbus_register = block_base + (byte_offset / 2)
+word index in a bulk read from the block base = block_base + (byte_offset / 2)
+start address on the wire                     = block_base + byte_offset
 ```
 
-For example: `VolCellUV` at byte offset `0x0004` in the `0x1000` block →
-Modbus register `0x1000 + 0x0004/2 = 0x1002`. Each `UINT32` field then spans
-two consecutive Modbus registers (high word first, low word second).
+The register tables in this repository (`RegisterDef.address`, `FIELD_AUDIT.md`,
+`FIELD_MATRIX.md`) use the word index. A write, or a read that does not start at
+the block base, uses the wire address: the firmware (PB2A16S20P 15.41) addresses a
+block by byte. Evidence: `write_address()` in
+[`jk_settings.py`](../../src/jkbms2mqtt/protocol/jk_settings.py) and the write test
+in [`../HW_TESTBENCH.md`](../HW_TESTBENCH.md).
+
+For example: `VolCellUV` at byte offset `0x0004` in the `0x1000` block is word
+index `0x1002` and is written at `0x1004`. Each `UINT32` field spans two
+consecutive registers (high word first, low word second).
 
 The `R/W` column is per-bit for the packed-bit register at byte `0x0114`;
 elsewhere it indicates whether the whole field is read-only (`R`), writable
@@ -33,8 +41,11 @@ elsewhere it indicates whether the whole field is read-only (`R`), writable
 
 ## Firmware-specific deviations from the spec
 
-The PB2A16S20P firmware (used by the user during this project) deviates from
-the V1.1 spec for these fields — see `FIELD_AUDIT.md` for the evidence:
+On PB2A16S20P firmware 15.41 these fields are not at the word index
+`block_base + byte_offset / 2` — see `FIELD_AUDIT.md` for the evidence. The
+addresses that work for the first two match the byte addressing described above:
+`0x1114` is `0x1000 + 0x114`, and the probes are words 4–6 of the read that starts
+at `0x12F0`, i.e. bytes `0xF8 / 0xFA / 0xFC` of the block:
 
 - **`TempBat 3 / 4 / 5`** — spec says Modbus regs `0x127C / 0x127D / 0x127E`
   (byte offsets `0xF8 / 0xFA / 0xFC`); on real hardware those words read zero

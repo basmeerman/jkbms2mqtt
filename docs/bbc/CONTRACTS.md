@@ -1,7 +1,7 @@
 # Battery Bank Compact — interface contracts
 
-Binding for every work package on `feat/battery-bank-compact`. The spec is `docs/bbc/SPEC_v1.3.md`
-(Dutch, normative), the plan `docs/bbc/PLAN.md` (decisions in §6, storage in §8). If a contract
+The current contracts between the parts of the add-on. The spec is `docs/bbc/SPEC_v1.3.md`,
+the plan `docs/bbc/PLAN.md` (decisions in §6, storage in §8). If a contract
 below turns out wrong, stop and report — do not silently diverge; other packages build against it.
 
 General rules (all packages):
@@ -229,7 +229,7 @@ navigate: true                  # false on the pack's own detail page
 - `bbc-setting-row` config: `{type: custom:bbc-setting-row, source_key, label, bms_label,
   bms_label_source, readonly_entity, control_entity, tier: basic|safety, unit}` plus global
   `mode_entity: sensor.jkbms2mqtt_mode`, tier entities `binary_sensor.jkbms2mqtt_basic_writes` /
-  `…_safety_writes` (generator resolves real ids). Editable only if mode == active_polling AND
+  `…_safety_writes` (generator resolves real ids). Editable only if mode is active_polling or bluetooth AND
   tier == on AND control entity available AND pack fresh; otherwise read-only value + reason
   (`Passive listening — read-only`, `Basic writes off`, `Write permission unknown`,
   `Pack not current`). Writes only via `hass.callService("number", "set_value", …)` /

@@ -1,4 +1,4 @@
-// Cell voltage grid (spec §4 "Cellen en temperaturen", DATA-04).
+// Cell voltage grid (spec §4 "Cells and temperatures", DATA-04).
 //
 // - Variable cell count; numbering follows the source order (never re-sorted).
 // - A missing cell is not counted as 0 V: it is excluded from lowest/highest/average.

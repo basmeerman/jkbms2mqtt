@@ -85,14 +85,9 @@ class PackedBitDef:
 
 
 # All addresses and encodings below verified against scripts/captures/BMS_1.txt
-# and the BMS app screenshots in /docs/*.jpeg (firmware 15.41). The JK V1.0
+# and the BMS app values recorded in it (firmware 15.41). The JK V1.0
 # settings layout is one u32 parameter every 2 register words; the previous
 # table assumed 4-word spacing and was off-by-N for every entry.
-#
-# charging_switch / discharging_switch / balance_switch — REMOVED. No verified
-# Modbus address for them; read-only state is still available via the
-# Switch_Charge / Switch_Discharge / Switch_Balance binary sensors derived
-# from the real-time block.
 
 
 # -- BASIC tier ------------------------------------------------------------------------

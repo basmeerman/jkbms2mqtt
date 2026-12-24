@@ -1,193 +1,197 @@
-# Battery Bank Compact — implementatieplan
+# Battery Bank Compact — implementation plan
 
-Plan bij `Battery_Bank_Compact_ontwerpspecificatie_v1.3.md` (1 december 2026), opgesteld tegen
-checkout `a93f53b` (release 2.6.1). De spec is normatief; dit document beschrijft hoe en in welke
-volgorde we haar bouwen, waar de spec van de code afwijkt en welke besluiten nog openstaan.
+> **Historical.** Carried out in releases 3.0.0 to 3.2.0. "Now", "missing" and "Code does" describe release
+> 2.6.1, and module names are the planned ones. Current behaviour: [`CONTRACTS.md`](CONTRACTS.md) and the
+> [add-on manual](../../jkbms2mqtt/DOCS.md).
 
-Analyse uitgevoerd door drie onafhankelijke read-only agents (backend, frontend, verificatie van de
-specclaims tegen de code) plus eigen lezing van spec, README en referentiescreenshots.
+Plan for [`SPEC_v1.3.md`](SPEC_v1.3.md) (1 December 2026), drawn up against
+checkout `a93f53b` (release 2.6.1). The spec is normative; this document describes how and in which
+order we build it, where the spec differs from the code and which decisions are still open.
 
-## 1 Samenvatting
+Analysis carried out by three independent read-only agents (backend, frontend, verification of the
+spec claims against the code) plus our own reading of the spec, README and reference screenshots.
 
-De spec beschrijft drie lagen die nu grotendeels ontbreken:
+## 1 Summary
 
-| Laag | Bestaat nu | Ontbreekt |
+The spec describes three layers that are now largely missing:
+
+| Layer | Exists now | Missing |
 |---|---|---|
-| Backend-bron | Frames, discovery, availability (passief), schrijftiers | Blijvende packcatalogus, freshness in active mode, bankaggregatie in backend |
-| Backend-opslag | Alleen `/data/known_packs.json` (lijst adressen) | SQLite-store, energie-integratie, capaciteitsschatter, segmenten, import |
-| Frontend | YAML-dashboard met 3 HACS-kaarten, packdetail als subview | Lokale JS-module, native views per pack, Capacity, legenda's, instellingen met BMS-sublabel |
+| Backend source | Frames, discovery, availability (passive), write tiers | Lasting pack catalog, freshness in active mode, bank aggregation in the backend |
+| Backend storage | Only `/data/known_packs.json` (list of addresses) | SQLite store, energy integration, capacity estimator, segments, import |
+| Frontend | YAML dashboard with 3 HACS cards, pack detail as a subview | Local JS module, native views per pack, Capacity, legends, settings with BMS sublabel |
 
-Omvang: groot. Besluit gebruiker (1 december 2026): alles in **één release 3.0.0**. Major, omdat
-active-mode availability verandert, de banksensoren naar de backend verhuizen en de add-on
-`homeassistant_api` krijgt. Intern bouwen we wel in de volgorde Live → Usage → Capacity (§4), elk
-werkpakket als eigen PR naar een featurebranch `feat/battery-bank-compact`; pas als alles af en
-geverifieerd is, gaat die branch naar `main` en volgt de release.
+Size: large. User decision (1 December 2026): everything in **one release 3.0.0**. Major, because
+active-mode availability changes, the bank sensors move to the backend and the add-on gets
+`homeassistant_api`. Internally we still build in the order Live → Usage → Capacity (§4), each
+work package as its own PR to a feature branch `feat/battery-bank-compact`; only when everything is
+finished and verified does that branch go to `main` and does the release follow.
 
-## 2 Afwijkingen tussen spec en huidige code
+## 2 Differences between the spec and the current code
 
-Geverifieerd tegen `a93f53b`. Bij oplevering wordt de spec op deze punten als errata bijgewerkt.
+Verified against `a93f53b`. On delivery the spec is updated on these points as errata.
 
-| # | Spec zegt | Code doet | Gevolg |
+| # | Spec says | Code does | Consequence |
 |---|---|---|---|
-| A1 | 3 Additional BMS switches zijn in passive "Not received" | Klopt, maar ze zijn óók in active mode verborgen: `verified=False` (`entities.py:706-715`), bitposities in `0x1114` niet op hardware bevestigd | Rij toont `Not verified` tenzij `debug_unverified_fields`; geen write-control aanbieden |
-| A2 | Groepen Basic switches / Basic settings / Safety thresholds | Huidig dashboard: alleen Basic settings (switches bovenaan) en Safety thresholds | Nieuwe indeling volgens spec; geen functioneel verschil |
-| A3 | Balance switch niet ontvangen → UNKNOWN | In passive wél ontvangen: charging/discharging/balance_switch zitten als 32-bit settings in het settingsframe | Charge/Discharge/Balance ON/OFF werkt in beide modi |
-| A4 | Availability van de bron is leidend | Alleen in passive (`stale_after_s`). Active publiceert altijd `online` (`bms_runner.py announce_discovery`) | Freshness in active mode toevoegen (besluit B2) |
-| A5 | Wire resistance | Bestaat als `cell_{n}_ohm`, maar heet "Cell n resistance"; registercommentaar zegt draadweerstand, dataclass zegt interne weerstand | Hernoemen naar Wire resistance (label), entity-id blijft |
-| A6 | Diagnostics-tabel (12 velden) | Code heeft meer: alarmtekst, probe 1–5 + MOS-temperatuur, celstatistiek (gem/delta/min/max + celnummer), `last_seen`, `total_power` (verboden in UI), heating (unverified) | Alle niet-verboden velden opnemen in dekkingslijst (SET-01) |
-| A7 | BMS-app-sublabels uit profiel `jk_pb_app_onvolt_2025_06` | Repo bevat geen app-labels, alleen protocolnamen (`VolCellOVPR`) | Labels komen uit externe bron; markeren als profiel-gebaseerd tot bevestigd tegen eigen JK-app (besluit B6) |
-| A8 | — | Bug t.o.v. SET-03: `_conditional_row` (`dashboard.py:664-681`) toont geen rij bij tier `unknown/unavailable` | Opgelost in nieuwe settings-row; oude dashboard ook repareren |
-| A9 | Pack verdwijnt niet | `FORGET_AFTER_S=3600` (`passive_listener.py:69`) haalt stil pack na 1 uur uit dashboard | Catalogus los van transportset; catalogus vergeet nooit |
-| A10 | Serienummer als identiteit | Passive ontvangt nooit device-info (0 type-0x03-frames in fixtures) | Identiteit in passive = adresbinding + expliciete gebruikersacties |
+| A1 | 3 Additional BMS switches are "Not received" in passive | Correct, but they are *also* hidden in active mode: `verified=False` (`entities.py:706-715`), bit positions in `0x1114` not confirmed on hardware | Row shows `Not verified` unless `debug_unverified_fields`; offer no write control |
+| A2 | Groups Basic switches / Basic settings / Safety thresholds | Current dashboard: only Basic settings (switches at the top) and Safety thresholds | New grouping per the spec; no functional difference |
+| A3 | Balance switch not received → UNKNOWN | It *is* received in passive: charging/discharging/balance_switch are 32-bit settings in the settings frame | Charge/Discharge/Balance ON/OFF works in both modes |
+| A4 | Availability of the source is leading | Only in passive (`stale_after_s`). Active always publishes `online` (`bms_runner.py announce_discovery`) | Add freshness in active mode (decision B2) |
+| A5 | Wire resistance | Exists as `cell_{n}_ohm`, but is called "Cell n resistance"; the register comment says wire resistance, the dataclass says internal resistance | Rename to Wire resistance (label), entity id stays |
+| A6 | Diagnostics table (12 fields) | Code has more: alarm text, probes 1–5 + MOS temperature, cell statistics (avg/delta/min/max + cell number), `last_seen`, `total_power` (forbidden in the UI), heating (unverified) | Include all fields that are not forbidden in the coverage list (SET-01) |
+| A7 | BMS app sublabels from profile `jk_pb_app_onvolt_2025_06` | Repo contains no app labels, only protocol names (`VolCellOVPR`) | Labels come from an external source; mark as profile-based until confirmed against our own JK app (decision B6) |
+| A8 | — | Bug with respect to SET-03: `_conditional_row` (`dashboard.py:664-681`) shows no row when the tier is `unknown/unavailable` | Solved in the new settings row; repair the old dashboard too |
+| A9 | Pack does not disappear | `FORGET_AFTER_S=3600` (`passive_listener.py:69`) removes a silent pack from the dashboard after 1 hour | Catalog separate from the transport set; the catalog never forgets |
+| A10 | Serial number as identity | Passive never receives device info (0 type-0x03 frames in fixtures) | Identity in passive = address binding + explicit user actions |
 
-Gemeten uit de opnames van 30 november: cyclus T passief = 4,84 s mediaan (4,74–4,94) voor alle 6 packs; SoC is
-een geheel procent en verspringt ca. elke 250–300 s bij 35–50 A; stroomteken + = laden, − = ontladen (klopt met spec).
+Measured from the recordings of 30 November: cycle T passive = 4.84 s median (4.74–4.94) for all 6 packs; SoC is
+a whole percent and steps about every 250–300 s at 35–50 A; current sign + = charging, − = discharging (matches the spec).
 
-## 3 Architectuur
+## 3 Architecture
 
-### Backend (Python, bestaande add-on)
+### Backend (Python, existing add-on)
 
-| Module | Taak |
+| Module | Task |
 |---|---|
-| `catalog.py` | Packs met opaque `pack_id` (`p001…`), bindingen adres↔pack met geldigheidsinterval, toestanden known/expected/current/archived, acties archive / register_replacement / migrate; seed uit `known_packs.json` |
-| `freshness.py` | T per modus (passief: gemeten mediaan; actief: poll-interval + bustijd, gemeten), current / stale / not-seen; active-mode availability |
-| `bank.py` | §9 puur: gewogen SoC, stroomsom, mediaanspanning, spreidingen, N/M-subtotalen; offline pack blijft in noemer |
-| `energy.py` | Trapeziumintegratie, splitsen op tekenwissel, gaten > 3·T, herstart = gat, geen extrapolatie |
-| `capacity.py` | `soc_dc_estimate_v1` als bevroren, geversioneerd profiel; runs accepted/rejected met reden |
-| `store.py` | SQLite (stdlib) in `/data/bbc.sqlite3`, `user_version`-migraties, WAL, één schrijftaak, checkpoint per minuut |
-| `results_publisher.py` | Compacte MQTT-sensoren + export naar HA long-term statistics |
+| `catalog.py` | Packs with opaque `pack_id` (`p001…`), address↔pack bindings with validity interval, states known/expected/current/archived, actions archive / register_replacement / migrate; seed from `known_packs.json` |
+| `freshness.py` | T per mode (passive: measured median; active: poll interval + bus time, measured), current / stale / not-seen; active-mode availability |
+| `bank.py` | §9 pure: weighted SoC, sum of currents, median voltage, spreads, N/M subtotals; offline pack stays in the denominator |
+| `energy.py` | Trapezoid integration, split at sign change, gaps > 3·T, restart = gap, no extrapolation |
+| `capacity.py` | `soc_dc_estimate_v1` as a frozen, versioned profile; runs accepted/rejected with reason |
+| `store.py` | SQLite (stdlib) in `/data/bbc.sqlite3`, `user_version` migrations, WAL, one writer task, checkpoint per minute |
+| `results_publisher.py` | Compact MQTT sensors + export to HA long-term statistics |
 
-Eén sample-sink `on_sample(address, t_mono, t_utc, JkRealtime, source)` gevoed door `PassiveListener._publish_status`
-en `BmsRunner._poll_once`, zodat beide modi identiek integreren.
+One sample sink `on_sample(address, t_mono, t_utc, JkRealtime, source)` fed by `PassiveListener._publish_status`
+and `BmsRunner._poll_once`, so that both modes integrate identically.
 
-Schema v1 (schets): `meta`, `packs`, `bindings`, `config_segments`, `counters`, `minute_agg` (48 h), `day_agg`,
+Schema v1 (sketch): `meta`, `packs`, `bindings`, `config_segments`, `counters`, `minute_agg` (48 h), `day_agg`,
 `month_agg`, `runs`, `imports`. Details in WP-B1.
 
-MQTT-publicatie:
-- snel, niet-retained, max 1×/min: per pack geladen/ontladen Ah/kWh (`total_increasing`), dekking 24 h; bank-SoC, -stroom, spreidingen, `packs_current N/M`;
-- traag, retained, alleen bij wijziging: per pack `capacity_estimate_kwh` met kleine attributen (status, laatste 3 runs, bereik, profiel); `bridge/catalog`-manifest;
-- volledige historie (dag/maand/runs) als HA external statistics (`jkbms2mqtt:p001_…`), door de kaart gelezen via de ondersteunde `recorder/statistics_during_period`-WS-call met HA-authenticatie. Niet via `/local` (onbeveiligd), niet via ingress (admin-only).
+MQTT publication:
+- fast, not retained, at most 1×/min: per pack charged/discharged Ah/kWh (`total_increasing`), coverage 24 h; bank SoC, current, spreads, `packs_current N/M`;
+- slow, retained, only on change: per pack `capacity_estimate_kwh` with small attributes (status, last 3 runs, range, profile); `bridge/catalog` manifest;
+- full history (day/month/runs) as HA external statistics (`jkbms2mqtt:p001_…`), read by the card through the supported `recorder/statistics_during_period` WS call with HA authentication. Not via `/local` (unprotected), not via ingress (admin-only).
 
-### Frontend (één lokale module, geen build-stap)
+### Frontend (one local module, no build step)
 
-- Plain JS web components met shadow DOM, geen Lit (alleen via private importpaden bereikbaar), geen HACS, geen CDN.
-- Bron in `src/jkbms2mqtt/frontend/`; add-on kopieert atomisch naar `/homeassistant/www/jkbms2mqtt/bbc-<versie>-<hash>/`; vorige versie blijft staan als rollback.
-- Resource-registratie via `lovelace/resources` WS-API (vereist `homeassistant_api: true`); fallback: eenmalige handmatige resource naar een vaste `loader.js`.
-- Dashboard blijft YAML-mode, gegenereerd door de bestaande generator als tweede bestand `battery_bank_compact.yaml` naast het huidige. Views: Bank, Overview, Capacity, `pack-<pack_id>` (geen subviews).
-- Custom: bankkop/-regels, packkaart (gedeeld door Overview en detail), Capacity, legenda's, periodeselectie, `bbc-setting-row` (label + `BMS: <app-label>`, control via `hass.callService` op de bestaande number/switch-entities; readonly met reden bij passive / tier ≠ on / pack niet actueel).
-- Native: tabstrip, `history-graph` (≤ 8 entities; Current, Voltage, SoC elk apart; cel min/max/delta; temperaturen), entities-kaarten voor diagnostiek/naamplaat/Mode/tiers.
-- Thema: `--bbc-*`-tokens op `:host` naar HA-tokens met fallback; donker via `hass.themes.darkMode`, nooit `prefers-color-scheme`.
+- Plain JS web components with shadow DOM, no Lit (only reachable through private import paths), no HACS, no CDN.
+- Source in `src/jkbms2mqtt/frontend/`; the add-on copies atomically to `/homeassistant/www/jkbms2mqtt/bbc-<version>-<hash>/`; the previous version stays as rollback.
+- Resource registration through the `lovelace/resources` WS API (requires `homeassistant_api: true`); fallback: a one-time manual resource pointing at a fixed `loader.js`.
+- Dashboard stays YAML-mode, generated by the existing generator as a second file `battery_bank_compact.yaml` next to the current one. Views: Bank, Overview, Capacity, `pack-<pack_id>` (no subviews).
+- Custom: bank header/rows, pack card (shared by Overview and detail), Capacity, legends, period selection, `bbc-setting-row` (label + `BMS: <app-label>`, control via `hass.callService` on the existing number/switch entities; read-only with reason when passive / tier ≠ on / pack not current).
+- Native: tab strip, `history-graph` (≤ 8 entities; Current, Voltage, SoC each separate; cell min/max/delta; temperatures), entities cards for diagnostics/nameplate/Mode/tiers.
+- Theme: `--bbc-*` tokens on `:host` mapped to HA tokens with fallback; dark via `hass.themes.darkMode`, never `prefers-color-scheme`.
 
-## 4 Werkpakketten
+## 4 Work packages
 
-Elk pakket: eigen PR, ruff + mypy strict + 100 % branch coverage, review door een tweede agent, replay-tests op
-`tests/fixtures/passive/` waar het berichtverwerking raakt.
+Each package: its own PR, ruff + mypy strict + 100 % branch coverage, review by a second agent, replay tests on
+`tests/fixtures/passive/` where it touches message processing.
 
-### Fase 1 — Live
+### Phase 1 — Live
 
-| WP | Inhoud | Grootte | Bewijs (§13) |
+| WP | Content | Size | Evidence (§13) |
 |---|---|---|---|
-| B2 | `catalog.py` + seed + bindingen + manifest; catalogus los van FORGET | M | DISC-01/02/03 via replay (6 packs, BMS_0 blijft) |
-| B3 | Freshness per modus, active-mode availability | S–M | DATA-01, replay T ≈ 4,84 s, fake clock |
-| B5 | `bank.py` + bank-MQTT-sensoren | S | DATA-02/03 tabeltests |
-| B9 | Write-voorwaarde 4 (geen write naar niet-actueel pack) | S | SET-02..04 |
-| F2 | Settings-metadata: label, bms_label, bron, profiel voor 37 keys | S | SET-01/07/08 |
-| F1 | Generator `dashboard_bbc.py`: views, routes, manifest, historie, legenda's; `check_entities.py` uitbreiden | M | NAV-01/02/03, HIST-02, OPS-01, UI-01 |
-| F4 | JS-tooling: `package.json` + lockfile, Node test runner + happy-dom, CI-job `frontend` | S | UI-02, DATA-01 |
-| F3 | Asset-installatie, versie-hash, rollback, resource-registratie | M | OPS-02 |
-| F5 | Packkaart (gedeeld), Bank, legenda | L | VIS-01/07, DATA-04 (8/16/24 cellen, gelijke extrema, ontbrekende cel) |
-| F6 | Setting-row | M | SET-02/03/05/06 |
-| F8 | Historie-periodeadapter (card helpers, fallback 24 h) | S | HIST-01 |
-| F9 | Playwright tegen Docker-HA (min + stable) + mosquitto, seed via fixture-replay, screenshots licht/donker/mobiel/offline | M | VIS-02..05, VIS-08 — nightly/handmatig, niet PR-blokkerend |
-| F10 | Docs: eenmalige stappen, variantkeuze, rollback | S | OPS-02 |
+| B2 | `catalog.py` + seed + bindings + manifest; catalog separate from FORGET | M | DISC-01/02/03 via replay (6 packs, BMS_0 stays) |
+| B3 | Freshness per mode, active-mode availability | S–M | DATA-01, replay T ≈ 4.84 s, fake clock |
+| B5 | `bank.py` + bank MQTT sensors | S | DATA-02/03 table tests |
+| B9 | Write condition 4 (no write to a pack that is not current) | S | SET-02..04 |
+| F2 | Settings metadata: label, bms_label, source, profile for 37 keys | S | SET-01/07/08 |
+| F1 | Generator `dashboard_bbc.py`: views, routes, manifest, history, legends; extend `check_entities.py` | M | NAV-01/02/03, HIST-02, OPS-01, UI-01 |
+| F4 | JS tooling: `package.json` + lockfile, Node test runner + happy-dom, CI job `frontend` | S | UI-02, DATA-01 |
+| F3 | Asset installation, version hash, rollback, resource registration | M | OPS-02 |
+| F5 | Pack card (shared), Bank, legend | L | VIS-01/07, DATA-04 (8/16/24 cells, equal extremes, missing cell) |
+| F6 | Setting row | M | SET-02/03/05/06 |
+| F8 | History period adapter (card helpers, fallback 24 h) | S | HIST-01 |
+| F9 | Playwright against Docker HA (min + stable) + mosquitto, seed via fixture replay, screenshots light/dark/mobile/offline | M | VIS-02..05, VIS-08 — nightly/manual, not PR-blocking |
+| F10 | Docs: one-time steps, choice of variant, rollback | S | OPS-02 |
 
-### Fase 2 — Usage
+### Phase 2 — Usage
 
-| WP | Inhoud | Grootte | Bewijs |
+| WP | Content | Size | Evidence |
 |---|---|---|---|
-| B1 | `store.py` schema v1, migraties, WAL, checkpoint, purge, backup-hook | M | crash-simulatie, migratie leeg→v1 |
-| B4 | `energy.py` + minuut/dag/maand met zomertijd + sample-sink | M | CAP-01/02, hypothesis-eigenschappen |
-| B7 | Export naar HA-statistieken | M | gemockte WS |
-| F7a | Capacity: gebruik, dekking, EFC, lifetime-energie, veldlegenda | M | CAP-07/10/12 (gebruiksdeel) |
+| B1 | `store.py` schema v1, migrations, WAL, checkpoint, purge, backup hook | M | crash simulation, migration empty→v1 |
+| B4 | `energy.py` + minute/day/month with daylight-saving time + sample sink | M | CAP-01/02, hypothesis properties |
+| B7 | Export to HA statistics | M | mocked WS |
+| F7a | Capacity: usage, coverage, EFC, lifetime energy, field legend | M | CAP-07/10/12 (usage part) |
 
-### Fase 3 — Capacity
+### Phase 3 — Capacity
 
-| WP | Inhoud | Grootte | Bewijs |
+| WP | Content | Size | Evidence |
 |---|---|---|---|
-| B6 | `capacity.py` `soc_dc_estimate_v1`, runs, mediaan-van-3, segmenten | M | CAP-03/04/05/13 synthetisch |
-| F7b | Capacity: bankaggregatie, trends, periodefilter, jaaroverzicht, resultatenlijst | M | CAP-08/09/11/12/14 |
-| B8 | Recorder-import: dry-run, bevestiging, idempotent | L | CAP-15 |
+| B6 | `capacity.py` `soc_dc_estimate_v1`, runs, median of 3, segments | M | CAP-03/04/05/13 synthetic |
+| F7b | Capacity: bank aggregation, trends, period filter, annual overview, results list | M | CAP-08/09/11/12/14 |
+| B8 | Recorder import: dry run, confirmation, idempotent | L | CAP-15 |
 
-## 5 Risico's
+## 5 Risks
 
-- **Capaciteitsschatting kan lang leeg blijven.** Het profiel vereist een natuurlijke ontlading van ≥ 95 % naar ≤ 15 %. Als de Cerbo/ESS de bank nooit zo diep ontlaadt, blijft het `No valid run yet` — dat is het gespecificeerde gedrag, maar het nut van fase 3 hangt ervan af. Eerst meten (zie §7).
-- **Integer-SoC** geeft ca. ±1,25 % onzekerheid over 80 pp.
-- **Recorder-historie blijft adresgebonden** (`sensor.bms_<adres>_*`). Bij vervanging op hetzelfde adres toont het dashboard historie alleen binnen het bindingsinterval; oudere historie als "not linked".
-- **YAML-dashboard en nieuwe packs:** HA leest het bestand opnieuw, maar een geopende browser pas na verversen. Gedocumenteerd, niet als live beloofd.
-- **Playwright tegen echte HA** is zwaar; daarom niet PR-blokkerend.
-- **Onderhoud:** eigen JS-module betekent eigen onderhoud bij HA-frontendwijzigingen (spec §12 erkent dit).
+- **The capacity estimate can stay empty for a long time.** The profile requires a natural discharge from ≥ 95 % to ≤ 15 %. If the Cerbo/ESS never discharges the bank that deeply, it stays at `No valid run yet` — that is the specified behaviour, but the usefulness of phase 3 depends on it. Measure first (see §7).
+- **Integer SoC** gives about ±1.25 % uncertainty over 80 pp.
+- **Recorder history stays tied to the address** (`sensor.bms_<address>_*`). After a replacement on the same address the dashboard shows history only within the binding interval; older history as "not linked".
+- **YAML dashboard and new packs:** HA reads the file again, but an open browser only after a refresh. Documented, not promised as live.
+- **Playwright against a real HA** is heavy; therefore not PR-blocking.
+- **Maintenance:** our own JS module means our own maintenance when the HA frontend changes (spec §12 acknowledges this).
 
-## 6 Besluiten (genomen 1 december 2026)
+## 6 Decisions (taken 1 December 2026)
 
-| # | Besluit | Uitkomst |
+| # | Decision | Outcome |
 |---|---|---|
-| B1 | Bron van nominale Ah/V per pack | **BMS-waarde** (`nominal_capacity_ah`; nominale spanning = celaantal × 3,2 V voor LFP), zichtbaar gelabeld `BMS configured`. Geen extra add-on-optie |
-| B2 | Active-mode availability volgt freshness | **Ja**, ook voor controls |
-| B3 | `homeassistant_api: true` | **Ja** (resource-registratie, statistieken, import) |
-| B4 | Catalogusacties archive / replacement / migrate | **Ja**, als MQTT-buttons op het bridge-device + JSON-commandotopic |
-| B5 | Banksensoren naar de backend | **Ja**; templatepackage blijft in 3.0 nog naast de backendsensoren bestaan, met deprecatiemelding |
-| B6 | BMS-app-sublabels | **Overnemen uit de documentatie** die de spec noemt (profiel `jk_pb_app_onvolt_2025_06`), met bron per label vastgelegd |
-| B7 | Backup | **Ja**, uitgewerkt in §8 |
-| B8 | Releases | **Eén release 3.0.0** |
+| B1 | Source of nominal Ah/V per pack | **BMS value** (`nominal_capacity_ah`; nominal voltage = cell count × 3.2 V for LFP), visibly labelled `BMS configured`. No extra add-on option |
+| B2 | Active-mode availability follows freshness | **Yes**, for controls too |
+| B3 | `homeassistant_api: true` | **Yes** (resource registration, statistics, import) |
+| B4 | Catalog actions archive / replacement / migrate | **Yes**, as MQTT buttons on the bridge device + JSON command topic |
+| B5 | Bank sensors to the backend | **Yes**; the template package still exists next to the backend sensors in 3.0, with a deprecation notice |
+| B6 | BMS app sublabels | **Take over from the documentation** that the spec names (profile `jk_pb_app_onvolt_2025_06`), with the source recorded per label |
+| B7 | Backup | **Yes**, worked out in §8 |
+| B8 | Releases | **One release 3.0.0** |
 
-## 7 Metingen vóór fase 3
+## 7 Measurements before phase 3
 
-1. Active-mode T met 6 packs (eenmalige korte active-run of berekening uit poll-interval).
-2. SoC-updategedrag over een volledige ontlading: interval, sprongen bij 100 %/kalibratie.
-3. Diepste natuurlijke ontlading per seizoen uit bestaande HA-historie (`sensor.bms_*_state_of_charge`): komt ≥ 95 → ≤ 15 % voor?
+1. Active-mode T with 6 packs (one short active run or a calculation from the poll interval).
+2. SoC update behaviour over a full discharge: interval, jumps at 100 %/calibration.
+3. Deepest natural discharge per season from existing HA history (`sensor.bms_*_state_of_charge`): does ≥ 95 → ≤ 15 % occur?
 
-## 8 Opslag, update, backup en herinstallatie
+## 8 Storage, update, backup and reinstallation
 
-### Wat Home Assistant zelf regelt (geverifieerd in bron, 1 december 2026)
+### What Home Assistant itself takes care of (verified in source, 1 December 2026)
 
-- `/data` is het persistente volume van een add-on en is altijd gemapt en schrijfbaar
-  (developers.home-assistant, `docs/apps/configuration.md`). Een **update** vervangt alleen de
-  container; `/data` blijft staan.
-- Een **uninstall** verwijdert `/data` altijd (Supervisor `apps/app.py`, `unload()` →
-  `remove_data(self.path_data)`). De map `app_config` wordt alleen verwijderd als de gebruiker bij
-  verwijderen expliciet "ook configuratie verwijderen" kiest (`uninstall(remove_config=...)`).
-- Een **HA-backup** (volledig of partieel met deze add-on) bevat `/data`. Opties: `backup: hot|cold`,
-  `backup_pre`, `backup_post`, `backup_exclude`. De officiële MariaDB-add-on gebruikt precies dit
-  patroon: `backup_pre: lock-tables-for-backup` / `backup_post: unlock-tables-for-backup`.
-- Er is geen aparte HA-handleiding "database in een add-on". De officiële lijn is: eigen data in
-  `/data`, consistent maken via `backup_pre`/`backup_post` of `cold`.
+- `/data` is the persistent volume of an add-on and is always mapped and writable
+  (developers.home-assistant, `docs/apps/configuration.md`). An **update** replaces only the
+  container; `/data` stays.
+- An **uninstall** always deletes `/data` (Supervisor `apps/app.py`, `unload()` →
+  `remove_data(self.path_data)`). The `app_config` folder is deleted only if the user explicitly
+  chooses "also delete configuration" when uninstalling (`uninstall(remove_config=...)`).
+- An **HA backup** (full, or partial with this add-on) contains `/data`. Options: `backup: hot|cold`,
+  `backup_pre`, `backup_post`, `backup_exclude`. The official MariaDB add-on uses exactly this
+  pattern: `backup_pre: lock-tables-for-backup` / `backup_post: unlock-tables-for-backup`.
+- There is no separate HA guide "database in an add-on". The official line is: own data in
+  `/data`, made consistent through `backup_pre`/`backup_post` or `cold`.
 
-### Kan het niet gewoon in Home Assistant zelf?
+### Can it not simply be done in Home Assistant itself?
 
-| HA-opslag | Geschikt voor | Niet geschikt voor |
+| HA storage | Suitable for | Not suitable for |
 |---|---|---|
-| Recorder states | Detailgrafieken (worden na `purge_keep_days` verwijderd) | Lifetime-gegevens |
-| Long-term statistics | Uurtotalen energie/Ah per pack, blijven onbeperkt bewaard, ook bij purge | Capaciteitsruns, afwijsredenen, catalogus, bindingen, segmenten, minuutvensters |
-| `.storage` | Alleen voor integraties in HA Core, niet voor een add-on | — |
-| MQTT retained | Laatste toestand | Duurzame historie (geen database) |
+| Recorder states | Detail graphs (deleted after `purge_keep_days`) | Lifetime data |
+| Long-term statistics | Hourly energy/Ah totals per pack, kept indefinitely, also through a purge | Capacity runs, rejection reasons, catalog, bindings, segments, minute windows |
+| `.storage` | Only for integrations in HA Core, not for an add-on | — |
+| MQTT retained | Last state | Durable history (not a database) |
 
-Conclusie: **SQLite in `/data` blijft de bron**; energie-uurtotalen worden daarnaast als HA
-long-term statistics gespiegeld. Dat is tegelijk de bron voor de grafieken in de kaart en een
-tweede kopie van het gebruik die een herinstallatie overleeft.
+Conclusion: **SQLite in `/data` stays the source**; hourly energy totals are also mirrored as HA
+long-term statistics. That is at the same time the source for the graphs in the card and a
+second copy of the usage that survives a reinstallation.
 
-### Ontwerp
+### Design
 
-| Situatie | Mechanisme |
+| Situation | Mechanism |
 |---|---|
-| Normaal bedrijf | `/data/bbc.sqlite3`, WAL, één schrijver, transactie per afgesloten minuut |
-| Update | Niets nodig: `/data` blijft. Bij start: schema-migratie (`PRAGMA user_version`) binnen één transactie; vóór migratie een kopie `bbc.pre-v<N>.sqlite3` (rollback bij terugzetten oude versie) |
-| HA-backup | `backup_pre`: consistente snapshot via de SQLite online-backup-API naar `/data/bbc.snapshot.sqlite3`; `backup_exclude`: de live `bbc.sqlite3`, `-wal`, `-shm`. Zo bevat iedere backup één consistent bestand zonder de add-on te stoppen |
-| Terugzetten HA-backup | Supervisor zet `/data` terug. Bij start: geen live database maar wel snapshot → snapshot wordt de live database. Integratie herstart met een gemarkeerd meetgat (geen dubbeltelling) |
-| Uninstall + herinstallatie zonder backup | Dagelijkse snapshot ook naar `app_config` (`map: app_config:rw`, zichtbaar als `/addon_configs/<slug>/`), die een uninstall overleeft tenzij expliciet gewist. Bij start met lege `/data`: herstel uit die snapshot, met melding in de log |
-| Alles weg | Gebruikstotalen kunnen uit de HA long-term statistics terug worden ingelezen (zelfde importroute als WP-B8). Capaciteitsruns niet; dat staat in de documentatie |
+| Normal operation | `/data/bbc.sqlite3`, WAL, one writer, one transaction per completed minute |
+| Update | Nothing needed: `/data` stays. At start: schema migration (`PRAGMA user_version`) within one transaction; before the migration a copy `bbc.pre-v<N>.sqlite3` (rollback when going back to an old version) |
+| HA backup | `backup_pre`: consistent snapshot through the SQLite online backup API to `/data/bbc.snapshot.sqlite3`; `backup_exclude`: the live `bbc.sqlite3`, `-wal`, `-shm`. This way every backup contains one consistent file without stopping the add-on |
+| Restoring an HA backup | Supervisor restores `/data`. At start: no live database but a snapshot → the snapshot becomes the live database. Integration restarts with a marked measurement gap (no double counting) |
+| Uninstall + reinstallation without backup | Daily snapshot also to `app_config` (`map: app_config:rw`, visible as `/addon_configs/<slug>/`), which survives an uninstall unless explicitly deleted. At start with an empty `/data`: restore from that snapshot, with a message in the log |
+| Everything lost | Usage totals can be read back from the HA long-term statistics (same import route as WP-B8). Capacity runs cannot; the documentation says so |
 
-Tests: snapshot tijdens schrijven, herstart na terugzetten (geen dubbeltelling), herstel uit
-`app_config`, migratie met rollbackkopie, `backup_exclude` in `config.yaml` gecontroleerd door
+Tests: snapshot during writing, restart after a restore (no double counting), restore from
+`app_config`, migration with rollback copy, `backup_exclude` in `config.yaml` checked by
 `test_addon_manifest`.
 
 ## 9 User changes 3.1 (2026-12-01)
@@ -215,7 +219,7 @@ here or in `CONTRACTS.md`, the user decision wins; each override is listed.
 
 | # | Change | Overrides |
 |---|---|---|
-| 1 | `install_dashboard` installs only the Battery Bank dashboard (`battery_bank_compact.yaml`, the frontend module and its Lovelace resource). The old JK-BMS generator (`dashboard.py`: `dashboard.yaml`, `packages/jkbms_aggregates.yaml`, `verify-entities.jinja`, its CLI, sample, plan, test plan and screenshots) is removed. No separate legacy option. Url path `battery-bank-compact`, file name and `bbc-*` element names unchanged. | §3 "tweede bestand naast het huidige"; B5 (template package kept in 3.x) |
+| 1 | `install_dashboard` installs only the Battery Bank dashboard (`battery_bank_compact.yaml`, the frontend module and its Lovelace resource). The old JK-BMS generator (`dashboard.py`: `dashboard.yaml`, `packages/jkbms_aggregates.yaml`, `verify-entities.jinja`, its CLI, sample, plan, test plan and screenshots) is removed. No separate legacy option. Url path `battery-bank-compact`, file name and `bbc-*` element names unchanged. | §3 "second file next to the current one"; B5 (template package kept in 3.x) |
 | 2 | The add-on never deletes the old files on a user's Home Assistant: a `lovelace:` / `packages:` include may still point at them, and deleting an included file breaks the configuration check. While they exist it logs one INFO line at start (`dashboard_bbc.note_legacy_files`) pointing at MIGRATION.md "3.1 → 3.2", which tells the user to remove the includes first and then the files. | — |
 | 3 | The entity-id helpers move to `entity_ids.py` (standard library only); YAML emission moves into `dashboard_bbc.py`. `dashboards/generate.py` renders the Battery Bank sample only; `check_entities.py` checks Battery Bank only. CI keeps the drift check on `dashboards/out/battery_bank_compact.yaml`. | — |
 | 4 | Options `dashboard_cells` and `bank_completeness` are retired: they shaped only the old dashboard and its template package (Battery Bank takes the cell count per pack from the catalog; the bank sensors always follow DATA-02). A stored value, grouped or flat (2.5.x), is dropped (`config.RETIRED_OPTIONS`), never an error. | — |

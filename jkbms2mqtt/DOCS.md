@@ -5,7 +5,7 @@ The operating manual for the add-on (also shown in Home Assistant's add-on
 for the quick get-started; this manual is the full reference.
 
 A Python service that publishes the telemetry of one or more JK-BMS battery
-packs to MQTT with Home Assistant auto-discovery. It runs in one of two modes:
+packs to MQTT with Home Assistant auto-discovery. It runs in one of three modes:
 
 - **Active polling** (`active_polling`) — the add-on is the bus master. It polls
   every pack over RS485 using the standard **JK BMS RS485 Modbus V1.0 / V1.1**
@@ -14,6 +14,9 @@ packs to MQTT with Home Assistant auto-discovery. It runs in one of two modes:
   already polls its slaves, typically to feed a Victron Cerbo GX over CAN. The
   add-on only listens to that traffic on the master's RS485-2 bus and **never
   transmits**; settings are read-only. See [Passive listening](#passive-listening).
+- **Bluetooth** (`protocol: bluetooth`) — one or more ESP32 gateways read the
+  packs over Bluetooth LE and forward the frames over MQTT. No RS485 wiring. See
+  [Bluetooth](#bluetooth-esp32-gateway).
 
 ## Before you start
 
@@ -25,9 +28,9 @@ fixed names, so a second instance would overwrite the first one's.
 
 Active polling:
 
-- **Firmware**: every BMS must run firmware ≥ 19 (any recent JK-BMS).
 - **UART1 protocol** on every BMS: set to `001 — JK BMS RS485 Modbus V1.0` via
-  the BMS display or BLE app.
+  the BMS display or BLE app. The BMS must offer this protocol. Tested with
+  PB2A16S20P, firmware 15.41.
 - **DIP switches**: each BMS gets a *unique* address 1..15 on its DIP-switch
   bank. Address 0 makes a pack a JK master; that needs passive listening.
 - **Termination**: a 120 Ω resistor at each end of the RS485 bus.
@@ -38,7 +41,14 @@ Passive listening: the packs keep their JK master/slave setup (master at
 address 0, slaves 1..15 on RS485-2). Only the gateway is added — see
 [Passive listening](#passive-listening).
 
+Bluetooth: an ESP32-S3-ETH gateway within radio range of the packs, on the same
+MQTT broker — see the [gateway guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/GATEWAY_SETUP.md).
+A JK BMS accepts one Bluetooth connection: the JK app cannot connect to a pack
+while the gateway holds it.
+
 ## Wiring
+
+For RS485 only; Bluetooth needs no wiring to the BMS.
 
 The relevant connectors are on the JK-BMS communication board. Use **UART1**
 (the RJ45 jack) for daisy-chaining multiple BMSes.
@@ -110,7 +120,7 @@ topics, the Home Assistant entities and the pack history do not change.
 
 | Option | Default | Notes |
 |---|---|---|
-| `gateway_id` | empty | ESPHome node name of the BLE gateway; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. More gateways: their ids separated by `;` (`jk-ble-a; jk-ble-b`), or each with its packs (`jk-ble-a: 0,2,3; jk-ble-b: 4,5,6`) — see [More than one gateway](#more-than-one-gateway). |
+| `gateway_id` | empty | The gateway id set on the gateway's setup page; its topics are `jkbms2mqtt/ble/v2/<gateway_id>/…`. Required for `bluetooth`. More gateways: their ids separated by `;` (`jk-ble-gateway; jk-ble-gateway-2`), or each with its packs (`jk-ble-gateway: 0,2,3; jk-ble-gateway-2: 4,5,6`) — see [More than one gateway](#more-than-one-gateway). |
 | `command_key` | empty | 32-byte key shared with the gateway(s), as 64 hex characters, used to sign setting writes (HMAC-SHA256). Empty: no setting is ever written over Bluetooth and the write tiers show *off*. Never logged or published. |
 | `frame_stale_s` | `30` | A frame older than this by the gateway's own clock is not used; a pack without a fresh frame for this long becomes *unavailable*. |
 
@@ -165,7 +175,7 @@ mosquitto_sub -h <broker> -t 'BMS_+/Total_Voltage_V'
 ```
 
 You should see a value (e.g. `53.250`) within roughly one `poll_interval_s`
-(or one JK master cycle) for every BMS that's responding.
+(or one JK master cycle, or one cell-info interval of the Bluetooth gateway) for every BMS that's responding.
 
 Devices appear under **Settings → Devices** as `BMS_<address>` — `BMS_1`,
 `BMS_2`, …, or `BMS_0` for a JK master — one per pack. The bridge's own device
@@ -359,8 +369,9 @@ Bank dashboard and in the bank totals as not reporting until you archive it
 ## Bluetooth (ESP32 gateway)
 
 **Status: reading is in use on hardware; writing settings over Bluetooth is
-implemented but not yet verified on hardware.** With `protocol: bluetooth` the add-on reads nothing from RS485. An ESP32 gateway
-holds one permanent BLE link per pack and forwards each complete, checksum-valid
+implemented but not yet verified on hardware.** With `protocol: bluetooth` the
+add-on reads nothing from RS485. An ESP32 gateway holds one BLE link per pack
+(permanent for up to five packs) and forwards each complete, checksum-valid
 JK BLE frame unchanged over MQTT (`esphome/CONTRACT_V2.md`); the add-on decodes
 every frame itself and publishes the packs exactly like serial / tcp: the same
 `BMS_<address>/…` topics, the same Home Assistant devices and entity ids, the
@@ -369,8 +380,8 @@ same pack catalog and history.
 Gateway hardware, flashing and setup:
 [esphome/README.md](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/README.md).
 
-Setup: set `protocol: bluetooth`, `bluetooth.gateway_id` to the gateway's
-ESPHome node name and `bms_ids` to the bus addresses its links are configured
+Setup: set `protocol: bluetooth`, `bluetooth.gateway_id` to the gateway id
+from the gateway's setup page and `bms_ids` to the bus addresses its links are configured
 for (e.g. `0,2,3,4,5,6`). `topology` is ignored.
 
 What you get:
@@ -391,15 +402,15 @@ What you get:
 
 ### More than one gateway
 
-On the tested board the ESP32's radio kept at most five BLE links stable
-(the sixth was refused; firmware 1.1.9 notes in `esphome/`), so a bank of six
-packs may need two gateways. Give each gateway its own gateway id on its setup
+The ESP32-S3's radio keeps at most five BLE links and refuses the sixth. With six
+packs one gateway rotates its links, so each pack is offline part of the time; use
+two gateways to keep all six connected. Give each gateway its own gateway id on its setup
 page, pick there which packs it connects to, and list the gateways in the
 add-on:
 
 ```yaml
 bluetooth:
-  gateway_id: "jk-ble-a; jk-ble-b"
+  gateway_id: "jk-ble-gateway; jk-ble-gateway-2"
 bus:
   bms_ids: 0,2,3,4,5,6
 ```
@@ -417,8 +428,8 @@ diagnostic shows which gateway serves it now.
   `BMS_4 moved from gateway … to …`. A JK BMS accepts one Bluetooth connection at
   a time, so normally only one gateway can reach it anyway.
 - To pin the split instead, give each gateway its packs:
-  `jk-ble-a: 0,2,3; jk-ble-b: 4,5,6` (every pack of `bms_ids` on exactly one
-  gateway; checked at startup). Frames of a pack from the other gateway are then
+  `jk-ble-gateway: 0,2,3; jk-ble-gateway-2: 4,5,6` (every pack of `bms_ids` on
+  exactly one gateway; checked at startup). Frames of a pack from the other gateway are then
   refused. The two forms are not mixed.
 - Ordering and freshness are checked per gateway (each ESP has its own boot id,
   sequence and clock); a gateway going offline makes only the packs it serves
@@ -436,7 +447,10 @@ sent once (never retried), and checked against the next settings readback:
 `<bms_name>/write_result` reports `VERIFIED`, `FAILED` or `UNKNOWN_OUTCOME`
 (no acknowledgement, or no readback in time). After `UNKNOWN_OUTCOME`, a
 rejection, or a setting changed outside the add-on (e.g. in the JK app), the
-pack accepts no further write until a fresh readback has arrived. One write at a
+pack accepts no further write until a fresh readback has arrived. A write is
+also refused when the last settings readback is older than 120 s. The gateway
+reads the settings on connect, after a write and once an hour by default (the BMS
+beeps at every read), so most writes are refused with that default. One write at a
 time per pack; only the JK02_32S layout is written. Every step is published on
 `<bms_name>/write_audit`. Actions that are not settings (factory reset,
 shutdown, restart, emergency, passwords, presets, calibration) and the
@@ -519,7 +533,7 @@ The catalog **never forgets** a pack. A pack that goes silent stays, marked as
 after an hour (see *Remembered packs*) only affects which packs get their
 discovery republished; the catalog keeps the pack.
 
-**Availability.** In both modes a pack is *available* while its data is
+**Availability.** In every mode a pack is *available* while its data is
 current, and *unavailable* otherwise. Its controls follow it, so a setting
 cannot be changed on a pack whose data is not current. In active polling a
 pack is unavailable until its first good read after a start, and goes
@@ -540,7 +554,7 @@ there are **Archive** and **Unarchive** buttons.
 there, so the catalog never decides by itself that a pack was replaced or
 moved. You tell it, with a button or a JSON message on
 `jkbms2mqtt/catalog/set`. These commands never touch the BMS bus and work in
-both modes:
+every mode:
 
 | Action | Message | Effect |
 |---|---|---|
@@ -570,7 +584,7 @@ Invalid messages are logged and ignored.
 From every real-time reading the add-on integrates, per pack, the DC current
 and the product voltage × current (trapezoid rule; charge and discharge are
 split at the zero crossing, so they never cancel). It does this itself, in
-both operating modes, whether or not a browser is open; the BMS's own
+every mode, whether or not a browser is open; the BMS's own
 counters are not used, so a BMS counter reset changes nothing.
 
 An interval longer than three cycles of that pack (3·T, ≈ 15 s on a JK master
@@ -797,9 +811,9 @@ default), and anything Home Assistant never recorded.
 
 Every BMS setting is **always visible** in Home Assistant as a status sensor
 showing its current value from the BMS. The tier toggles only control whether
-those entities are *writable*:
+the control next to each sensor is operable:
 
-- `enable_basic_writes: true` adds a `number` / `switch` **control** next to
+- `enable_basic_writes: true` enables the `number` / `switch` **control** of
   each basic-tier setting (charge / discharge / balance switches, balance
   thresholds, smart-sleep voltage, etc.).
 - `enable_safety_writes: true` does the same for the safety-tier settings (OVP / UVP,
@@ -835,8 +849,8 @@ follow them without being regenerated:
 | `binary_sensor.jkbms2mqtt_basic_writes` | on when `enable_basic_writes` |
 | `binary_sensor.jkbms2mqtt_safety_writes` | on when `enable_safety_writes` |
 
-The generated dashboard uses them already: each settings row is a conditional
-pair showing the twin while the tier is off and the control while it is on.
+The generated dashboard uses them already: a settings row is editable while its
+tier is on and shows the read-only value while it is off.
 
 Home Assistant cannot render a read-only `number` or `switch` (`command_topic`
 is required for both), which is why the control is a separate entity rather
@@ -875,6 +889,11 @@ units, decimals, and the tier required to write them.
   `scripts/passive_analyze.py` to see what arrives (docs/PASSIVE_CAPTURE.md).
 - **Passive listening: `sent nothing for … s; marked unavailable`** — that pack
   dropped off the master's bus, or the master stopped polling it.
+- **Bluetooth: a pack is unavailable** — open the gateway's page
+  (`http://<gateway_id>.local/`) and check the link state and frame age. Close the
+  JK app: a BMS accepts one connection. Check that `gateway_id` matches the id on
+  the gateway and that the address is in `bms_ids`. More in the
+  [gateway guide](https://github.com/basmeerman/jkbms2mqtt/blob/main/jkbms2mqtt/esphome/GATEWAY_SETUP.md).
 - **`block B / block C` debug-level errors** — non-fatal. Some BMS firmware
   versions have a memory hole at `0x1278..0x12EF` so block B reads fail; the
   bridge fills in zeros and the add-on still publishes everything in block A.

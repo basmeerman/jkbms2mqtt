@@ -273,11 +273,11 @@ class BleBridge:
 
     @property
     def gateways(self) -> list[str]:
-        """The gateways' node names, as configured."""
+        """The gateway ids, as configured."""
         return list(self._gateways)
 
     def gateway_of(self, address: int) -> str | None:
-        """The node name of the gateway that serves the pack at ``address``; None
+        """The gateway id of the gateway that serves the pack at ``address``; None
         while no gateway has delivered a frame of it."""
         return self._packs[address].gateway
 

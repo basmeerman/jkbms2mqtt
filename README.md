@@ -25,7 +25,7 @@ from Home Assistant.
   in its own database (included in Home Assistant backups).
 - **Safe by default** — every BMS setting is *visible*; you opt in (per tier) to
   make basic or safety-critical settings *editable*.
-- **Multi-pack** — up to 15 packs on one bus, over a TCP gateway or USB-RS485.
+- **Multi-pack** — up to 15 packs on one RS485 bus, over a TCP gateway or USB-RS485.
 - **Bluetooth without wiring to the BMS** — one or more ESP32-S3 gateways with
   the [firmware in this repository](jkbms2mqtt/esphome/README.md).
 
@@ -38,8 +38,8 @@ from Home Assistant.
 - **Home Assistant** with an MQTT broker (the *Mosquitto broker* add-on is the
   easy choice).
 - For RS485: one or more **JK-BMS** packs with **UART1 protocol set to `001 — JK BMS RS485
-  Modbus V1.0`** and unique DIP-switch addresses (`1..15`).
-- A **serial-over-IP gateway** (Elfin EW10/EW11, USR-W630, Waveshare, …) **or** a
+  Modbus V1.0`** and unique DIP-switch addresses (`1..15`; `0` is a JK master, for passive listening).
+- For RS485: a **serial-over-IP gateway** (Elfin EW10/EW11, USR-W630, Waveshare, …) **or** a
   **USB-to-RS485 adapter** between the bus and Home Assistant.
 - For Bluetooth instead of RS485: a Waveshare **ESP32-S3-ETH** per group of up to
   five packs — see the [gateway guide](jkbms2mqtt/esphome/README.md).
@@ -129,8 +129,8 @@ That's it. To make settings editable, enable `enable_basic_writes` /
 **Reference**
 - [Entity reference](jkbms2mqtt/docs/ENTITIES.md) — every published entity, its
   unit, and which write tier (if any) controls it.
-- [MQTT topics & write-tier policy](MIGRATION.md) — topic naming and the
-  two-tier write-safety model.
+- [Migration guide](MIGRATION.md) — upgrade notes per version, MQTT topic naming
+  and the two-tier write-safety model.
 
 **For contributors**
 - [Contributing & developer guide](CONTRIBUTING.md) — architecture, dev setup,
@@ -138,7 +138,7 @@ That's it. To make settings editable, enable `enable_basic_writes` /
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE). The wiring images under
+MIT — see [`LICENSE`](LICENSE); its scope is in [`NOTICE`](NOTICE). The wiring images under
 [`jkbms2mqtt/docs/wiring/`](jkbms2mqtt/docs/wiring/) are reused from
 [phinix-org/Multiple-JK-BMS-by-Modbus-RS485](https://github.com/phinix-org/Multiple-JK-BMS-by-Modbus-RS485)
 under the Apache License 2.0.

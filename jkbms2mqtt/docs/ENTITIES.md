@@ -2,7 +2,9 @@
 
 Every MQTT entity the add-on publishes for each BMS, with its topic, unit,
 display precision, access state, and the **HA device-page section** it lands
-in. Every register offset and encoding is calibrated against
+in. These entities exist with every protocol; the extra Bluetooth entities are
+listed in [`../esphome/BLE_FIELD_MATRIX.md`](../esphome/BLE_FIELD_MATRIX.md).
+Every register offset and encoding is calibrated against
 [`specifications/BMS.RS485.Modbus.V1.1.pdf`](specifications/BMS.RS485.Modbus.V1.1.pdf)
 (see [`specifications/README.md`](specifications/README.md)); deviations are
 documented in [`FIELD_AUDIT.md`](FIELD_AUDIT.md).
@@ -17,14 +19,12 @@ device page sorts it into one of four sections:
 | **Sensors** | (none) | Primary read-only telemetry — the values you check on the device page every day |
 | **Controls** | (none) | A writable entity with no category. Currently empty: the charging / discharging / balance switches are spec-defined configuration parameters (they tune device behaviour rather than being the pack's main power switch), so they land under **Configuration** instead. |
 | **Configuration** | `config` | The `…_control` entity of every setting and packed-bit toggle; settable thresholds, current limits, OTP / UTP thresholds, etc. Always present, and operable while its write tier is on. |
-| **Diagnostics** | `diagnostic` | Read-only debug / lifetime / static info: model, hw, sw, serial number, cycle count, cycle capacity, runtime, SoH, raw alarm bitmap, present cell count, per-cell internal resistances. Also every setting whose write tier is off: it is then a sensor, and Home Assistant does not allow `config` on sensors. |
+| **Diagnostics** | `diagnostic` | Read-only debug / lifetime / static info: model, hw, sw, serial number, cycle count, cycle capacity, runtime, SoH, raw alarm bitmap, present cell count, per-cell internal resistances. Also the read-only twin of every setting: Home Assistant does not allow `config` on sensors. |
 
-When a tier is toggled, a setting moves between `sensor` and `number` (or
-`binary_sensor` and `switch`). The bridge clears the retained discovery config
-of the other type on every start, so Home Assistant removes the old entity
-instead of keeping it as unavailable. The same happens for cells above the
-present cell count and for unverified entities when `debug_unverified_fields`
-is turned off.
+A write tier never adds or removes an entity. On every start the bridge clears
+the retained discovery configs of cells above the present cell count, of
+unverified entities while `debug_unverified_fields` is off, and of the entity
+types that versions before 2.5.0 published for a setting.
 
 See HA's own definition at
 [developers.home-assistant.io/docs/core/entity/#categorizing-entities](https://developers.home-assistant.io/docs/core/entity/#categorizing-entities).
@@ -33,7 +33,8 @@ See HA's own definition at
 
 Home Assistant derives every id from the device name plus the entity name
 (`has_entity_name`), so `BMS_1` + "Total voltage" becomes
-`sensor.bms_1_total_voltage`. The bridge suggests no id of its own.
+`sensor.bms_1_total_voltage`. The bridge sends the same id as
+`default_entity_id`, which keeps the device's area out of new ids (since 3.3.1).
 
 Renaming an entity changes its id for *new* installs only: HA never renames an
 entity it has already registered. `scripts/rename_entities.py` migrates an
@@ -133,8 +134,8 @@ and name carry a `control` suffix, so it gets its own entity id — e.g.
 | State | Meaning |
 |---|---|
 | **Read-only** | Published as an HA sensor / binary sensor. Cannot be changed from HA. |
-| **Read / write (basic)** | Always visible as a status sensor. Gains a `…_control` `number` / `switch` entity when `enable_basic_writes: true`. |
-| **Read / write (safety)** | Always visible as a status sensor. Gains a `…_control` `number` / `switch` entity when `enable_safety_writes: true`. |
+| **Read / write (basic)** | Status sensor plus a `…_control` `number` / `switch` entity, both always present. The control is available when `enable_basic_writes: true`. |
+| **Read / write (safety)** | Status sensor plus a `…_control` `number` entity, both always present. The control is available when `enable_safety_writes: true`. |
 | **Unverified** | Modbus register offset has not been confirmed against real hardware. Hidden by default; set `debug_unverified_fields: true` to surface them for experimentation. Marked ⚠ below. |
 
 A write to a parameter whose tier is disabled is rejected with a structured
@@ -224,26 +225,25 @@ correct across bridge and Home Assistant restarts.
 
 ## Availability
 
-Every entity except `last_seen` carries `availability_topic:
-jkbms2mqtt/availability` — the bridge's retained MQTT last-will. When the
-bridge process stops or loses its broker session, HA marks those entities
-**unavailable**. `last_seen` deliberately ignores it and keeps showing when data
-was last received.
+Every entity except `last_seen` follows two retained topics and is available only
+while both say `online`:
 
-While the bridge runs but a single BMS stops answering, nothing is published
-for that BMS: its entities keep their last value and `last_seen` stops
-advancing. Use `last_seen` (or the dashboard's freshness indicator) to judge
-whether a reading is current — HA's own `last_updated` only changes when the
-value changes, so it cannot tell a steady reading from a stale one.
+- `jkbms2mqtt/availability` — the bridge's MQTT last-will;
+- `<bms_name>/availability` — the pack's data is current. A pack that stops
+  answering becomes **unavailable** (all modes, since 3.0).
+
+A `…_control` entity also needs its write tier to be on. `last_seen` ignores all
+of them and keeps showing when data was last received. HA's own `last_updated`
+only changes when the value changes, so it cannot tell a steady reading from a
+stale one.
 
 ## Read / write — basic tier
 
 The read-only twins land in HA's **Diagnostics** section; their `…_control`
 entities land in **Configuration**, available while the tier is on.
 All addresses calibrated against spec V1.1 and verified against
-`scripts/captures/BMS_1.txt`. Visible as `number` / `switch` when
-`enable_basic_writes: true`, as `sensor` / `binary_sensor` otherwise (current
-value still shown). The three primary on/off controls
+`scripts/captures/BMS_1.txt`. The addresses below are the ones used on the wire
+(block base + spec byte). The three primary on/off controls
 (`charging_switch` / `discharging_switch` / `balance_switch`) are also
 configuration-tier per the spec — they tune device behaviour rather than
 being the device's main on/off switch.
@@ -257,17 +257,18 @@ being the device's main on/off switch.
 | `control/cell_request_charge_voltage` | `cell_request_charge_voltage` | V | Cell voltage requested from charger |
 | `control/cell_request_float_voltage` | `cell_request_float_voltage` | V | Cell float voltage requested |
 | `control/max_balance_current` | `max_balance_current` | A | Maximum balance current (hardware-capped at 10 A) |
-| `control/charging_switch` | `charging_switch` | — | Enable / disable the charge MOSFET (spec byte 0x70 → reg 0x1038) |
-| `control/discharging_switch` | `discharging_switch` | — | Enable / disable the discharge MOSFET (spec byte 0x74 → reg 0x103A) |
-| `control/balance_switch` | `balance_switch` | — | Enable / disable active cell balancing (spec byte 0x78 → reg 0x103C) |
+| `control/charging_switch` | `charging_switch` | — | Enable / disable the charge MOSFET (spec byte 0x70 → 0x1070) |
+| `control/discharging_switch` | `discharging_switch` | — | Enable / disable the discharge MOSFET (spec byte 0x74 → 0x1074) |
+| `control/balance_switch` | `balance_switch` | — | Enable / disable active cell balancing (spec byte 0x78 → 0x1078) |
 | `control/balance_starting_voltage` | `balance_starting_voltage` | V | Minimum cell voltage before balancing engages |
 
 ### Unverified packed-bit toggles (basic, hidden by default)
 
 Read-only twins in **Diagnostics**; their `…_control` entities in
 **Configuration** (`entity_category: config`), available while the tier is on. The
-packed-bit register at `0x1114` holds several boolean flags but the bit
-positions are not yet confirmed. Marked `verified=False`; visible only when
+packed-bit register at `0x1114` holds several boolean flags. The bit positions
+come from spec V1.1; writing them was tested on one pack
+([HW_TESTBENCH.md](HW_TESTBENCH.md)), their effect was not. Marked `verified=False`; visible only when
 `debug_unverified_fields: true`.
 
 | Topic suffix | Object id | Description |
@@ -281,8 +282,7 @@ positions are not yet confirmed. Marked `verified=False`; visible only when
 The read-only twins land in HA's **Diagnostics** section; their `…_control`
 entities land in **Configuration**, available while the tier is on.
 All addresses and encodings verified against `scripts/captures/BMS_1.txt` and
-the BMS app screenshots. Visible as `number` when `enable_safety_writes: true`,
-as `sensor` otherwise.
+the BMS app screenshots.
 
 > **Warning** — wrong values here can damage cells, cause overcurrent, or pose
 > a fire risk. Do not enable this tier unless you understand the consequences.
@@ -318,18 +318,21 @@ as `sensor` otherwise.
 | Topic | Direction | Description |
 |---|---|---|
 | `<bms_name>/error` | Bridge → MQTT | Structured JSON error for rejected writes |
-| `jkbms2mqtt/availability` | Bridge → MQTT | LWT `online` / `offline` for the bridge process; referenced as `availability_topic` by every entity except `last_seen` |
+| `jkbms2mqtt/availability` | Bridge → MQTT | LWT `online` / `offline` for the bridge process; an availability topic of every entity except `last_seen` |
+| `<bms_name>/availability` | Bridge → MQTT | `online` / `offline`: the pack's data is current |
+| `jkbms2mqtt/basic_writes`, `jkbms2mqtt/safety_writes` | Bridge → MQTT | State of the write tiers |
+| `jkbms2mqtt/mode` | Bridge → MQTT | `active_polling`, `passive_listening` or `bluetooth` |
 
-## Fields surveyed but **not** exposed
+## Fields not available over RS485
 
 These fields appear in some other JK-BMS bridges but cannot be read through
 the standard JK RS485 Modbus V1.0 / V1.1 register map (verified against
-[`specifications/`](specifications/)). They are only available on the BLE /
-UART-TTL protocol variants and so cannot be added to this bridge:
+[`specifications/`](specifications/)). With `protocol: bluetooth` the bridge
+publishes the ones the BLE frames carry
+([BLE field matrix](../esphome/BLE_FIELD_MATRIX.md)):
 
 - `charge_status` / `charge_status_time` — the "Bulk / Float" FSM state the
   BMS app shows; not in V1.1 Modbus register map at any address.
-
 - `emergency_time_countdown` — BLE-only state machine
 - `smart_sleep_countdown` — BLE-only
 - `balancer_status_bitmask` — fine-grained bitmask only on BLE (a single
@@ -341,7 +344,6 @@ UART-TTL protocol variants and so cannot be added to this bridge:
 protocol but does not appear to have a stable Modbus register address across
 firmware variants. Pending a verified register location it is not exposed.
 
-`online_status` is not a register: the bridge does not publish state messages
-while a BMS is unreachable, so its entities keep their last value. Per-BMS
-freshness is exposed as the `last_seen` timestamp instead (see
+`online_status` is not a register: whether a pack answers is exposed as its
+availability and the `last_seen` timestamp (see
 [Availability](#availability)).

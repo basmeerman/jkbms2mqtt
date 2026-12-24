@@ -1,4 +1,4 @@
-"""Hourly external statistics export (contract C8, CAP-14, PLAN §8 "Alles weg").
+"""Hourly external statistics export (contract C8, CAP-14, PLAN §8 "Everything lost").
 
 The fake Recorder in ``tests/fake_ha.py`` enforces Home Assistant's own checks for
 ``recorder/import_statistics`` and answers ``recorder/statistics_during_period`` the way
@@ -265,7 +265,7 @@ async def test_lost_cursor_resumes_from_home_assistant(writer: StoreWriter) -> N
 
 
 async def test_store_reset_continues_home_assistant_sum(writer: StoreWriter) -> None:
-    """PLAN §8 "Alles weg": a fresh store continues the sum HA already holds."""
+    """PLAN §8 "Everything lost": a fresh store continues the sum HA already holds."""
     fake = FakeRecorder()
     sid = "jkbms2mqtt:p001_charged_energy"
     fake.add_stat(sid, T0 - 30 * 24 * H, 400.0)    # an earlier month

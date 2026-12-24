@@ -48,7 +48,7 @@ SoC jumps (step 5)
     because the SoC scale itself is then in doubt; the energy integration is unaffected. The
     anchor is reset across gaps (no evaluation over unrecorded intervals).
 
-Imported runs (spec §5, §10 "optionele historische import")
+Imported runs (spec §5, §10 "optional historical import")
     A run from a history import has no configuration segment (``segment_id`` None): it predates
     monitoring. It counts in the current estimate exactly when its profile id is the current one
     and the pack's comparable period (same membership, nominal and profile) still reaches back
@@ -490,8 +490,8 @@ def current_estimate(
 
     ``preceding`` are runs from before monitoring (a history import): they carry no
     configuration segment, so ``since_utc`` does not apply to them; the profile does
-    (spec §5 "mediaan van maximaal drie laatste geldige trajecten volgens het actuele
-    profiel"). The caller passes them only while the pack's comparable period reaches
+    (spec §5 "median of up to three valid runs according to the same
+    profile"). The caller passes them only while the pack's comparable period reaches
     back to its monitoring start (``UsagePipeline.pack_estimate``).
 
     No accepted run → ``estimate_kwh is None`` and status ``No valid run yet`` (never 100 %).
