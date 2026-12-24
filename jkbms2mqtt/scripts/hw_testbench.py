@@ -80,8 +80,8 @@ from enum import Enum, unique
 from pathlib import Path
 from typing import Any, Protocol
 
+from pymodbus import FramerType
 from pymodbus.client import AsyncModbusTcpClient
-from pymodbus.framer import FramerType
 
 from jkbms2mqtt.protocol.jk_modbus import BASE_RT, RT_BLOCK_WORDS, decode_realtime
 from jkbms2mqtt.protocol.jk_settings import (
